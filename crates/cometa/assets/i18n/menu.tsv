@@ -91,7 +91,6 @@ Mi ubicación	My location	Ma position	Mein Standort	Моё местополож�
 Resultados	Results	Résultats	Ergebnisse	Результаты	Resultats	结果
 Enlaces externos	External links	Liens externes	Externe Verbindungen	Внешние подключения	Enllaços externs	外部链接
 Sal de la demo (F9) para conectar la capturadora HDMI o el módulo ELRS.	Exit the demo (F9) to connect the HDMI capture device or the ELRS module.	Quittez la démo (F9) pour connecter la capture HDMI ou le module ELRS.	Demo mit F9 beenden, um den HDMI-Capture oder das ELRS-Modul zu verbinden.	Выйдите из демо (F9), чтобы подключить HDMI-захват или модуль ELRS.	Surt de la demo (F9) per connectar la capturadora HDMI o el mòdul ELRS.	按 F9 退出演示后连接 HDMI 采集器或 ELRS 模块。
-Activar panel web local	Enable local web panel	Activer le panneau web local	Lokales Webpanel aktivieren	Включить локальную веб-панель	Activa el panell web local	启用本地网页面板
 Configurar proveedor, clave o modelo	Set up provider, key or model	Configurer le fournisseur, la clé ou le modèle	Anbieter, Schlüssel oder Modell einrichten	Настроить поставщика, ключ или модель	Configura el proveïdor, la clau o el model	配置服务商、密钥或模型
 ¿Qué tiempo hace?	What is the weather?	Quel temps fait-il ?	Wie ist das Wetter?	Какая погода?	Quin temps fa?	天气如何？
 ¿Hay espacio aéreo restringido?	Is there restricted airspace?	Y a-t-il un espace aérien restreint ?	Gibt es gesperrten Luftraum?	Есть ли ограниченное воздушное пространство?	Hi ha espai aeri restringit?	有空域限制？
@@ -148,7 +147,6 @@ Batería desconocida	Unknown battery level	Batterie inconnue	Akkustand unbekannt
 Batería sin datos recientes	Battery reading out of date	Données de batterie périmées	Akkudaten veraltet	Данные батареи устарели	Bateria sense dades recents	电池数据过期
 proveedor externo	external provider	service externe	externer Anbieter	внешний сервис	proveïdor extern	外部服务商
 Sincronización cancelada	Sync cancelled	Synchronisation annulée	Synchronisierung abgebrochen	Синхронизация отменена	Sincronització cancel·lada	同步已取消
-Archivos en pausa. Pulsa Sincronizar ahora para reanudar. La cabina en vivo sigue activa.	File sync paused. Select Sync now to resume. The live cockpit is still active.	Fichiers en pause. Sélectionnez Synchroniser maintenant pour reprendre. Le cockpit en direct reste actif.	Dateisynchronisierung pausiert. Mit Jetzt synchronisieren fortsetzen. Das Live-Cockpit bleibt aktiv.	Синхронизация файлов приостановлена. Нажмите «Синхронизировать сейчас», чтобы продолжить. Передача из кабины продолжается.	Fitxers en pausa. Prem Sincronitza ara per reprendre. La cabina en directe continua activa.	文件同步已暂停。按“立即同步”以继续。实时驾驶舱仍处于启用状态。
 Reintento en ~ s	Retrying in ~ s	Nouvel essai dans ~ s	Neuer Versuch in ~ s	Повтор через ~ с	Reintent en ~ s	~ 秒后重试
 Sin retorno	No home point	Sans retour	Kein Startpunkt	Нет точки дома	Sense retorn	无返航点
 Todos los formatos	All formats	Tous les formats	Alle Formate	Все форматы	Tots els formats	所有格式

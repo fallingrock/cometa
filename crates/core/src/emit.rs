@@ -296,7 +296,8 @@ fn valid_app(path: &str) -> bool {
     })
 }
 
-fn valid_key(key: &str) -> bool {
+/// What a publisher accepts as a stream key.
+pub fn valid_key(key: &str) -> bool {
     // Shorter secrets are not redacted by filter_ffmpeg_text, so reject them.
     (4..=128).contains(&key.len()) && key.bytes().all(|b| (0x21..=0x7e).contains(&b))
 }

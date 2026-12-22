@@ -90,6 +90,12 @@ const SCREENS = [
   'flying,vision,models,local&page=vision',
   'flying,vision,models,missing&page=vision',
   'flying,vision,models,failed&page=vision',
+  'ground&page=assistant',
+  'ground,chat,provider,voice&page=assistant',
+  'ground,needs,aierror,local-ai,download&page=assistant',
+  'ground,aierror&page=assistant',
+  'ground,streaming,nokey,listening&page=assistant',
+  'airborne,chat,voice&page=assistant',
 ]
 
 const asked = process.argv.slice(2)

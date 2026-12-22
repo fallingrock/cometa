@@ -1,12 +1,12 @@
 //! Local read-only web panel: HTTP server, pairing/session security and the
-//! Settings screen that starts and stops it. It never writes flights or sends
+//! server that starts and stops with the settings. It never writes flights or sends
 //! flight commands; mission files are only read from the configured folder.
 
 pub(crate) mod cloud;
 pub(crate) mod data;
 pub(crate) use cloud::CloudPanel;
 pub(crate) mod http;
-mod ui;
+pub(crate) mod ui;
 
 use cometa_core::cred;
 use cometa_core::settings::{Settings, WebPanelScope};
@@ -241,6 +241,25 @@ impl WebPanel {
     pub fn display_url(&self) -> Option<String> {
         let addr = self.address()?;
         Some(format!("http://{}:{}", addr.ip(), addr.port()))
+    }
+
+    /// Still looking for the address to listen on.
+    pub fn starting(&self) -> bool {
+        self.starting.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pretend_device(&mut self, id: &str, name: &str, last_seen: u64) {
+        if let Some(mut shared) = self.running.as_ref().and_then(|r| r.shared.lock().ok()) {
+            shared.devices.push(Device {
+                id: id.into(),
+                name: name.into(),
+                hash: "hash".into(),
+                created: last_seen,
+                last_seen,
+                expires: u64::MAX,
+            });
+        }
     }
 
     pub fn last_error(&self) -> Option<&str> {

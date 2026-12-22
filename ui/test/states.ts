@@ -506,6 +506,240 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       }
     }
   ],
+  "assistant": [
+    {
+      "prompts": [
+        "¿Qué tiempo hace?",
+        "¿Hay espacio aéreo restringido?",
+        "¿Hay tráfico cerca?",
+        "¿Cuál fue el último vuelo?"
+      ],
+      "provider": "none",
+      "model": "",
+      "needsKey": false,
+      "hasKey": false,
+      "ready": false,
+      "models": {
+        "loading": false,
+        "list": null,
+        "error": "HTTP 0"
+      },
+      "share": {
+        "telemetry": false,
+        "archive": false,
+        "history": false
+      },
+      "messages": [],
+      "partial": null,
+      "error": null,
+      "needsProvider": false,
+      "demo": false,
+      "voice": {
+        "on": false,
+        "state": "idle",
+        "note": "",
+        "flying": false,
+        "level": 0,
+        "seconds": 0,
+        "limit": 0,
+        "model": "missing",
+        "modelBytes": 0,
+        "canDownload": true,
+        "download": null,
+        "downloadError": "x",
+        "compiled": true
+      }
+    },
+    {
+      "prompts": [
+        "¿Qué tiempo hace?",
+        "¿Hay espacio aéreo restringido?",
+        "¿Hay tráfico cerca?",
+        "¿Cuál fue el último vuelo?"
+      ],
+      "provider": "none",
+      "model": "",
+      "needsKey": false,
+      "hasKey": false,
+      "ready": false,
+      "models": {
+        "loading": false,
+        "list": null,
+        "error": null
+      },
+      "share": {
+        "telemetry": false,
+        "archive": false,
+        "history": false
+      },
+      "messages": [],
+      "partial": null,
+      "error": null,
+      "needsProvider": false,
+      "demo": false,
+      "voice": {
+        "on": false,
+        "state": "idle",
+        "note": "",
+        "flying": false,
+        "level": 0,
+        "seconds": 0,
+        "limit": 0,
+        "model": "missing",
+        "modelBytes": 0,
+        "canDownload": true,
+        "download": null,
+        "downloadError": null,
+        "compiled": true
+      }
+    },
+    {
+      "prompts": [
+        "¿Qué tiempo hace?",
+        "¿Hay espacio aéreo restringido?",
+        "¿Hay tráfico cerca?",
+        "¿Cuál fue el último vuelo?"
+      ],
+      "provider": "none",
+      "model": "",
+      "needsKey": false,
+      "hasKey": false,
+      "ready": false,
+      "models": {
+        "loading": false,
+        "list": null,
+        "error": null
+      },
+      "share": {
+        "telemetry": false,
+        "archive": false,
+        "history": false
+      },
+      "messages": [],
+      "partial": null,
+      "error": null,
+      "needsProvider": false,
+      "demo": false,
+      "voice": {
+        "on": false,
+        "state": "idle",
+        "note": "",
+        "flying": true,
+        "level": 0,
+        "seconds": 0,
+        "limit": 0,
+        "model": "missing",
+        "modelBytes": 0,
+        "canDownload": true,
+        "download": null,
+        "downloadError": null,
+        "compiled": true
+      }
+    },
+    {
+      "prompts": [
+        "¿Qué tiempo hace?",
+        "¿Hay espacio aéreo restringido?",
+        "¿Hay tráfico cerca?",
+        "¿Cuál fue el último vuelo?"
+      ],
+      "provider": "none",
+      "model": "",
+      "needsKey": false,
+      "hasKey": false,
+      "ready": false,
+      "models": {
+        "loading": false,
+        "list": null,
+        "error": null
+      },
+      "share": {
+        "telemetry": false,
+        "archive": false,
+        "history": false
+      },
+      "messages": [],
+      "partial": null,
+      "error": null,
+      "needsProvider": false,
+      "demo": true,
+      "voice": {
+        "on": false,
+        "state": "idle",
+        "note": "",
+        "flying": false,
+        "level": 0,
+        "seconds": 0,
+        "limit": 0,
+        "model": "missing",
+        "modelBytes": 0,
+        "canDownload": true,
+        "download": null,
+        "downloadError": null,
+        "compiled": true
+      }
+    },
+    {
+      "prompts": [
+        "¿Qué tiempo hace?",
+        "¿Hay espacio aéreo restringido?",
+        "¿Hay tráfico cerca?",
+        "¿Cuál fue el último vuelo?"
+      ],
+      "provider": "ollama",
+      "model": "",
+      "needsKey": false,
+      "hasKey": false,
+      "ready": false,
+      "models": {
+        "loading": false,
+        "list": [
+          "llama"
+        ],
+        "error": null
+      },
+      "share": {
+        "telemetry": false,
+        "archive": false,
+        "history": false
+      },
+      "messages": [
+        {
+          "mine": true,
+          "text": "¿Qué tiempo hace?"
+        },
+        {
+          "mine": false,
+          "text": "Calma."
+        }
+      ],
+      "partial": null,
+      "error": {
+        "text": "respuesta vacía del proveedor",
+        "tone": "warn"
+      },
+      "needsProvider": false,
+      "demo": false,
+      "voice": {
+        "on": false,
+        "state": "listening",
+        "note": "",
+        "flying": false,
+        "level": 0,
+        "seconds": 0,
+        "limit": 0,
+        "model": "ready",
+        "modelBytes": 0,
+        "canDownload": true,
+        "download": {
+          "done": 0,
+          "total": 0
+        },
+        "downloadError": null,
+        "compiled": true
+      }
+    }
+  ],
   "basemap": [
     null,
     {
@@ -3743,6 +3977,109 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
   "hold": [
     0
   ],
+  "links": [
+    {
+      "panel": {
+        "on": false,
+        "scope": "local",
+        "port": 0,
+        "state": "off",
+        "error": null,
+        "url": null,
+        "devices": []
+      },
+      "cloud": {
+        "on": false,
+        "state": "unlinked",
+        "codeReady": false,
+        "account": null,
+        "quota": null,
+        "syncing": false,
+        "status": null,
+        "error": null,
+        "syncedAgo": null,
+        "retryIn": null,
+        "paused": false,
+        "skipped": 0,
+        "auto": true,
+        "videos": true,
+        "photos": true,
+        "sightings": true,
+        "live": false
+      }
+    },
+    {
+      "panel": {
+        "on": true,
+        "scope": "local",
+        "port": 0,
+        "state": "active",
+        "error": null,
+        "url": "http://0:0",
+        "devices": [
+          {
+            "id": "a",
+            "name": "Phone",
+            "minutes": 0,
+            "connected": false
+          }
+        ]
+      },
+      "cloud": {
+        "on": false,
+        "state": "linked",
+        "codeReady": false,
+        "account": "pilot@example.invalid",
+        "quota": {
+          "used": 0,
+          "total": 0,
+          "warn": true
+        },
+        "syncing": false,
+        "status": null,
+        "error": "Error interno",
+        "syncedAgo": 0,
+        "retryIn": 0,
+        "paused": false,
+        "skipped": 0,
+        "auto": true,
+        "videos": true,
+        "photos": true,
+        "sightings": true,
+        "live": false
+      }
+    },
+    {
+      "panel": {
+        "on": true,
+        "scope": "local",
+        "port": 0,
+        "state": "error",
+        "error": "Puerto ocupado o sin permiso.",
+        "url": null,
+        "devices": []
+      },
+      "cloud": {
+        "on": false,
+        "state": "unlinked",
+        "codeReady": false,
+        "account": null,
+        "quota": null,
+        "syncing": false,
+        "status": null,
+        "error": null,
+        "syncedAgo": null,
+        "retryIn": null,
+        "paused": false,
+        "skipped": 0,
+        "auto": true,
+        "videos": true,
+        "photos": true,
+        "sightings": true,
+        "live": false
+      }
+    }
+  ],
   "maps": [
     {
       "places": [
@@ -6740,6 +7077,153 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "trail": []
+    }
+  ],
+  "stream": [
+    {
+      "step": "edit",
+      "interrupted": false,
+      "rehearsal": false,
+      "error": null,
+      "server": "rtmp://0:0/live",
+      "keySet": false,
+      "overlay": false,
+      "size": 0,
+      "rate": 0,
+      "rates": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "elapsed": 0,
+      "cuts": 0,
+      "flying": false,
+      "video": false,
+      "link": null,
+      "metrics": null
+    },
+    {
+      "step": "edit",
+      "interrupted": false,
+      "rehearsal": false,
+      "error": null,
+      "server": "rtmp://0:0/live",
+      "keySet": false,
+      "overlay": false,
+      "size": 0,
+      "rate": 0,
+      "rates": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "elapsed": 0,
+      "cuts": 0,
+      "flying": false,
+      "video": true,
+      "link": null,
+      "metrics": null
+    },
+    {
+      "step": "edit",
+      "interrupted": false,
+      "rehearsal": false,
+      "error": null,
+      "server": "rtmp://0:0/live",
+      "keySet": false,
+      "overlay": false,
+      "size": 0,
+      "rate": 0,
+      "rates": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "elapsed": 0,
+      "cuts": 0,
+      "flying": true,
+      "video": false,
+      "link": null,
+      "metrics": null
+    },
+    {
+      "step": "edit",
+      "interrupted": false,
+      "rehearsal": true,
+      "error": null,
+      "server": "rtmp://0:0/live",
+      "keySet": false,
+      "overlay": false,
+      "size": 0,
+      "rate": 0,
+      "rates": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "elapsed": 0,
+      "cuts": 0,
+      "flying": false,
+      "video": true,
+      "link": null,
+      "metrics": null
+    },
+    {
+      "step": "failed",
+      "interrupted": false,
+      "rehearsal": false,
+      "error": "x",
+      "server": "rtmp://0:0/live",
+      "keySet": false,
+      "overlay": false,
+      "size": 0,
+      "rate": 0,
+      "rates": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "elapsed": 0,
+      "cuts": 0,
+      "flying": false,
+      "video": false,
+      "link": null,
+      "metrics": null
+    },
+    {
+      "step": "live",
+      "interrupted": false,
+      "rehearsal": false,
+      "error": null,
+      "server": "rtmp://0:0/live",
+      "keySet": false,
+      "overlay": false,
+      "size": 0,
+      "rate": 0,
+      "rates": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "elapsed": 0,
+      "cuts": 0,
+      "flying": false,
+      "video": false,
+      "link": "connecting",
+      "metrics": {
+        "kbps": 0,
+        "fps": 0,
+        "retries": 0,
+        "dropped": 0,
+        "invalid": 0,
+        "why": null
+      }
     }
   ],
   "trace": [

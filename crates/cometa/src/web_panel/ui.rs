@@ -1,16 +1,10 @@
-//! Settings screen for the local web panel (Ajustes → Sistema).
+//! Opening a web address with the system browser.
 
-pub(super) fn open_external(url: &str) -> bool {
+/// Only plain web addresses, and never through a shell.
+pub(crate) fn open_external(url: &str) -> bool {
     if !(url.starts_with("https://") || url.starts_with("http://"))
         || url.chars().any(|c| c.is_control() || c.is_whitespace())
     {
-        return false;
-    }
-    open_url(url)
-}
-
-fn open_local_url(url: &str) -> bool {
-    if !url.starts_with("http://") || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return false;
     }
     open_url(url)

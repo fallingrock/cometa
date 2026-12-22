@@ -42,7 +42,6 @@ pub struct CloudPanel {
     retry_at: Option<Instant>,
     retries: u32,
     paused: bool,
-    unlink_frame: Option<u64>,
     skipped: usize,
     hashes: Arc<Mutex<HashCache>>,
     auto_stamp: Option<u64>,
@@ -67,7 +66,6 @@ impl Default for CloudPanel {
             retry_at: None,
             retries: 0,
             paused: false,
-            unlink_frame: None,
             skipped: 0,
             hashes: Default::default(),
             auto_pending_since: None,
@@ -414,20 +412,32 @@ impl CloudPanel {
     pub fn sync_active(&self) -> bool {
         self.sync.is_some()
     }
-    pub fn last_sync_text(&self) -> String {
-        match self.last_sync {
-            Some(at) => {
-                let secs = at.elapsed().as_secs();
-                if secs < 60 {
-                    format!("hace {secs} s")
-                } else if secs < 3600 {
-                    format!("hace {} min", secs / 60)
-                } else {
-                    format!("hace {} h", secs / 3600)
-                }
-            }
-            None => "nunca".into(),
-        }
+    /// Seconds since the last finished sync of this session.
+    pub fn last_sync_age(&self) -> Option<u64> {
+        self.last_sync.map(|at| at.elapsed().as_secs())
+    }
+    /// Files left out of the last sync for lack of space.
+    pub fn skipped(&self) -> usize {
+        self.skipped
+    }
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+    /// Seconds until the automatic retry of a failed sync.
+    pub fn retry_in(&self) -> Option<u64> {
+        let left = self.retry_at?.saturating_duration_since(Instant::now());
+        (!left.is_zero()).then_some(left.as_secs() + 1)
+    }
+    /// The pilot stopped the upload: nothing restarts on its own.
+    pub fn pause(&mut self) {
+        self.cancel_sync();
+        self.paused = true;
+    }
+    /// Look at the flights folder again as soon as automatic sync allows.
+    pub fn resume(&mut self) {
+        self.paused = false;
+        self.auto_stamp = None;
+        self.retry_at = None;
     }
 
     pub fn start_login(&mut self, api_base: &str) {
@@ -513,7 +523,7 @@ impl CloudPanel {
         lock(&self.status).clear();
     }
 
-    fn cancel_sync(&mut self) {
+    pub fn cancel_sync(&mut self) {
         if let Some(job) = self.sync.take() {
             job.stop.store(true, Ordering::Relaxed);
         }
@@ -529,7 +539,6 @@ impl CloudPanel {
         self.cancel_sync();
         self.skipped = 0;
         self.paused = false;
-        self.unlink_frame = None;
         self.hashes = Default::default();
         self.cancel_login();
         if let Some(account) = self.account.take() {
@@ -565,7 +574,6 @@ impl CloudPanel {
         self.error.clear();
         lock(&self.status).clear();
         self.paused = false;
-        self.unlink_frame = None;
         if !quiet_auto {
             self.retries = 0;
         }
@@ -616,7 +624,7 @@ impl CloudPanel {
     }
 
     pub fn live_due(&mut self, settings: &Settings) -> bool {
-        if !settings.cloud_sync_enabled || self.account.is_none() {
+        if !settings.cloud_sync_enabled || !settings.cloud_live || self.account.is_none() {
             return false;
         }
         let now = Instant::now();
@@ -631,7 +639,7 @@ impl CloudPanel {
     }
 
     pub fn publish_live(&mut self, settings: &Settings, view: &LiveView) {
-        if !settings.cloud_sync_enabled {
+        if !settings.cloud_sync_enabled || !settings.cloud_live {
             return;
         }
         let Some(account) = self.account.clone() else {
@@ -772,6 +780,24 @@ impl CloudPanel {
             ctx.request_repaint_after(Duration::from_millis(200));
         }
         notice
+    }
+}
+
+#[cfg(test)]
+impl CloudPanel {
+    /// A linked account that only lives in memory: nothing is read or sent.
+    pub(crate) fn pretend_linked(&mut self, used: u64, limit: u64) {
+        self.account = Some(CloudAccount {
+            api_base: "https://example.invalid".into(),
+            token: "secret-token".into(),
+            email: "pilot@example.invalid".into(),
+            name: "Pilot".into(),
+            device_name: "Cometa".into(),
+        });
+        self.quota = Quota { used, limit };
+        self.last_sync = Some(Instant::now());
+        self.error = "Error interno".into();
+        self.retry_at = Some(Instant::now() + Duration::from_secs(30));
     }
 }
 

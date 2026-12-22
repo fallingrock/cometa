@@ -4,16 +4,16 @@
 use std::time::{Duration, Instant};
 
 const PROTOCOLS: [&str; 2] = ["RTMPS", "RTMP"];
-const SIGNALS: [&str; 2] = ["Solo cámara", "Con indicadores"];
-const SIZES: [&str; 3] = ["1080p · 30 fps", "720p · 30 fps", "480p · 30 fps"];
-const RATES: [&str; 4] = ["6000 kb/s", "4000 kb/s", "2500 kb/s", "1500 kb/s"];
-const NOTICE: &str = "Simulación local. No se envía vídeo a ningún servidor.";
+/// Lines of the picture and bits per second (in kb/s) the pilot may choose.
+const SIZES: [(u32, u32); 3] = [(1920, 1080), (1280, 720), (854, 480)];
+pub(crate) const RATES: [u32; 4] = [6000, 4000, 2500, 1500];
+/// Where a program such as OBS listens by default.
+pub(crate) const RECEIVER: &str = "rtmp://127.0.0.1:1935/live";
 
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-enum Step {
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Step {
     #[default]
     Edit,
-    Check,
     Ready,
     Failed(&'static str),
     Live,
@@ -42,6 +42,7 @@ impl Destination {
         }
     }
 
+    #[cfg(test)]
     fn set_protocol(&mut self, protocol: usize) {
         if let Some((_, address)) = self.server.split_once("://") {
             self.server = format!("{}://{address}", PROTOCOLS[protocol].to_ascii_lowercase());
@@ -97,15 +98,36 @@ impl Destination {
     }
 
     fn key_step(&self) -> Step {
-        if self.key.is_empty()
-            || self
-                .key
-                .chars()
-                .any(|c| c.is_whitespace() || c.is_control())
-        {
-            return Step::Failed("Escribe una clave ficticia sin espacios.");
+        if !cometa_core::emit::valid_key(&self.key) {
+            return Step::Failed("La clave tiene entre 4 y 128 letras o números, sin espacios.");
         }
         Step::Ready
+    }
+}
+
+/// How long the current directo has been going, cuts left out.
+#[derive(Default)]
+struct Clock {
+    elapsed: Duration,
+    since: Option<Instant>,
+}
+
+impl Clock {
+    fn run(&mut self, now: Instant) {
+        self.since.get_or_insert(now);
+    }
+
+    fn stop(&mut self, now: Instant) {
+        if let Some(start) = self.since.take() {
+            self.elapsed += now.saturating_duration_since(start);
+        }
+    }
+
+    fn read(&self, now: Instant) -> Duration {
+        self.elapsed
+            + self
+                .since
+                .map_or(Duration::ZERO, |at| now.saturating_duration_since(at))
     }
 }
 
@@ -113,13 +135,12 @@ impl Destination {
 pub struct Stream {
     step: Step,
     destination: Option<Destination>,
-    protocol: usize,
-    signal: usize,
-    resolution: usize,
-    rate: usize,
+    /// The picture carries the flight data.
+    pub(crate) overlay: bool,
+    pub(crate) size: usize,
+    pub(crate) rate: usize,
     cuts: u32,
-    elapsed: Duration,
-    since: Option<Instant>,
+    clock: Clock,
     emit: Option<cometa_core::emit::Handle>,
     in_flight: bool,
 }
@@ -131,6 +152,40 @@ impl Stream {
             step: Step::Confirm { interrupted: false },
             ..Default::default()
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn at(step: Step) -> Self {
+        Self {
+            step,
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn step(&self) -> Step {
+        self.step
+    }
+
+    pub(crate) fn server(&self) -> Option<&str> {
+        self.destination.as_ref().map(|d| d.server.as_str())
+    }
+
+    /// The key itself never leaves this file.
+    pub(crate) fn has_key(&self) -> bool {
+        self.destination.as_ref().is_some_and(|d| !d.key.is_empty())
+    }
+
+    pub(crate) fn cuts(&self) -> u32 {
+        self.cuts
+    }
+
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.clock.read(Instant::now())
+    }
+
+    /// A publisher is running: this is not a rehearsal.
+    pub(crate) fn publishing(&self) -> bool {
+        self.emit.is_some()
     }
 
     pub fn live(&self) -> bool {
@@ -154,10 +209,78 @@ impl Stream {
         }
     }
 
-    pub fn set_in_flight(&mut self, in_flight: bool) {
+    /// Every turn. In flight nothing is published; a publisher that gave up says
+    /// why, and a rehearsal ends with the simulator.
+    pub(crate) fn tick(&mut self, demo: bool, in_flight: bool) {
         self.in_flight = in_flight;
-        if in_flight {
-            self.disarm_emit();
+        let phase = self.emit_phase();
+        if self.publishing() && in_flight {
+            self.end(Step::Failed(
+                "La emisión está desactivada en vuelo. Usa el ensayo local.",
+            ));
+        } else if matches!(phase, Some(cometa_core::emit::Phase::Error)) {
+            self.end(Step::Failed(
+                "No se pudo conectar con el programa que recibe. Ábrelo y comprueba la dirección.",
+            ));
+        } else if matches!(phase, Some(cometa_core::emit::Phase::Finished)) {
+            self.end(Step::Finished);
+        } else if !demo && !self.publishing() && (self.live() || self.interrupted()) {
+            *self = Self::default();
+        }
+    }
+
+    fn end(&mut self, step: Step) {
+        self.disarm_emit();
+        self.clock.stop(Instant::now());
+        self.step = step;
+    }
+
+    /// Takes the destination as written and says whether it could be used. An
+    /// empty key keeps the one already typed; the rehearsal can do without one.
+    pub(crate) fn review(&mut self, server: &str, key: &str, demo: bool) {
+        if self.live() || self.interrupted() {
+            return;
+        }
+        let kept = self.destination.take().map(|d| d.key).unwrap_or_default();
+        let key = match key.trim() {
+            "" if !kept.is_empty() => kept,
+            "" if demo => Destination::sample(0).key,
+            typed => typed.to_owned(),
+        };
+        let dest = Destination {
+            server: server.trim().to_owned(),
+            key,
+        };
+        let local = cometa_core::emit::vet_endpoint(&dest.server)
+            .is_ok_and(|e| e.protocol == cometa_core::emit::Protocol::Rtmp);
+        self.step = if local {
+            dest.key_step()
+        } else if demo {
+            dest.check(usize::from(
+                dest.server
+                    .starts_with(&format!("{}://", PROTOCOLS[1].to_ascii_lowercase())),
+            ))
+        } else {
+            Step::Failed(
+                "Solo se puede emitir a un programa de este equipo, como rtmp://127.0.0.1:1935/live.",
+            )
+        };
+        self.destination = Some(dest);
+    }
+
+    /// Back to the form, with what was written.
+    pub(crate) fn edit(&mut self) {
+        if !self.live() && !self.interrupted() {
+            self.step = Step::Edit;
+        }
+    }
+
+    /// The press that starts: it is the consent to publish.
+    pub(crate) fn begin(&mut self, demo: bool) {
+        if demo {
+            self.start(true, Instant::now());
+        } else if self.step == Step::Ready {
+            self.arm_from_destination();
         }
     }
 
@@ -176,16 +299,10 @@ impl Stream {
         let url = format!("rtmp://127.0.0.1:{port}/{app}");
         let mut req =
             cometa_core::emit::Request::try_url(&url, key, consent).map_err(|e| e.code())?;
-        let (width, height, fps) = match self.resolution {
-            0 => (1920, 1080, 30),
-            1 => (1280, 720, 30),
-            _ => (854, 480, 30),
-        };
-        req.width = width;
-        req.height = height;
-        req.fps = fps;
-        req.bitrate_kbps = [6000, 4000, 2500, 1500][self.rate.min(3)];
-        req.hud = self.signal == 1;
+        (req.width, req.height) = SIZES[self.size.min(2)];
+        req.fps = 30;
+        req.bitrate_kbps = RATES[self.rate.min(3)];
+        req.hud = self.overlay;
         let handle = cometa_core::emit::Handle::start(req).map_err(|e| e.code())?;
         self.disarm_emit();
         self.emit = Some(handle);
@@ -202,6 +319,10 @@ impl Stream {
         self.emit.as_ref().map(|emit| emit.phase())
     }
 
+    pub(crate) fn engine(&self) -> Option<cometa_core::emit::Engine> {
+        self.emit.as_ref().map(|emit| emit.engine())
+    }
+
     pub fn emit_metrics(&self) -> Option<cometa_core::emit::Metrics> {
         self.emit.as_ref().map(|emit| emit.metrics())
     }
@@ -212,84 +333,71 @@ impl Stream {
         }
     }
 
-    pub fn leave(&mut self) {
-        if self.live() || self.interrupted() {
-            cometa_core::logbuf::info("stream", "rehearsal_left");
-        }
-        self.disarm_emit();
+    /// Leaving the page stops a real publisher and forgets what was typed; a
+    /// rehearsal goes on, and the cockpit says so. Returns whether it stopped one.
+    pub fn leave(&mut self) -> bool {
+        let stopped = self.publishing();
         self.destination = None;
-        self.step = if self.live() {
-            Step::Live
-        } else if self.interrupted() {
-            Step::Interrupted
+        if stopped {
+            cometa_core::logbuf::info("stream", "publisher_left");
+            self.end(Step::Edit);
+            self.clock = Clock::default();
+        } else if !self.live() && !self.interrupted() {
+            self.step = Step::Edit;
         } else {
-            Step::Edit
-        };
+            self.step = if self.live() {
+                Step::Live
+            } else {
+                Step::Interrupted
+            };
+        }
+        stopped
     }
 
     fn start(&mut self, demo: bool, now: Instant) {
-        cometa_core::logbuf::info(
-            "stream",
-            &format!("rehearsal_started demo={demo} protocol={}", self.protocol),
-        );
+        cometa_core::logbuf::info("stream", &format!("rehearsal_started demo={demo}"));
         if !demo || !matches!(self.step, Step::Ready | Step::Interrupted) {
             return;
         }
         if self.step == Step::Ready {
-            self.elapsed = Duration::ZERO;
+            self.clock = Clock::default();
             self.cuts = 0;
         }
         self.destination = None;
-        self.since = Some(now);
+        self.clock.run(now);
         self.step = Step::Live;
     }
 
-    fn interrupt(&mut self, now: Instant) {
-        if self.step != Step::Live {
+    /// Rehearses a lost connection.
+    pub(crate) fn interrupt(&mut self, now: Instant) {
+        if self.step != Step::Live || self.publishing() {
             return;
         }
-        if let Some(start) = self.since.take() {
-            self.elapsed += now.saturating_duration_since(start);
-        }
+        self.clock.stop(now);
         self.cuts = self.cuts.saturating_add(1);
         self.step = Step::Interrupted;
     }
 
-    fn confirm(&mut self, end: bool) {
-        if let Step::Confirm { interrupted } = self.step {
-            if end {
-                self.disarm_emit();
-            }
-            self.step = if end {
-                self.since = None;
-                self.destination = None;
-                Step::Finished
-            } else if interrupted {
-                Step::Interrupted
-            } else {
-                Step::Live
+    /// Asks to stop: only the answer to the question ends it.
+    pub(crate) fn ask_stop(&mut self) {
+        if matches!(self.step, Step::Live | Step::Interrupted) {
+            self.step = Step::Confirm {
+                interrupted: self.step == Step::Interrupted,
             };
         }
     }
 
-    fn publishing(&self) -> bool {
-        matches!(
-            self.emit_phase(),
-            Some(
-                cometa_core::emit::Phase::Preparing
-                    | cometa_core::emit::Phase::Emitting
-                    | cometa_core::emit::Phase::Retrying
-                    | cometa_core::emit::Phase::Cut
-            )
-        )
-    }
-
-    fn ready_loopback(&self) -> bool {
-        self.destination.as_ref().is_some_and(|dest| {
-            !dest.key.is_empty()
-                && cometa_core::emit::vet_endpoint(&dest.server)
-                    .is_ok_and(|endpoint| endpoint.protocol == cometa_core::emit::Protocol::Rtmp)
-        })
+    pub(crate) fn confirm(&mut self, end: bool) {
+        if let Step::Confirm { interrupted } = self.step {
+            if end {
+                self.destination = None;
+                self.end(Step::Finished);
+            } else if interrupted {
+                self.step = Step::Interrupted;
+            } else {
+                self.step = Step::Live;
+            }
+        }
     }
 
     fn arm_from_destination(&mut self) {
@@ -300,22 +408,25 @@ impl Stream {
         let Some(dest) = self.destination.as_mut() else {
             return;
         };
-        let server = dest.server.clone();
-        let key = dest.key.clone();
-        let Ok(endpoint) = cometa_core::emit::vet_endpoint(&server) else {
-            return;
-        };
-        let armed = self.arm_loopback(true, endpoint.port, &endpoint.app, &key);
-        if armed.is_ok() {
-            // Drop the key from memory only once the emitter accepted it.
-            if let Some(dest) = self.destination.as_mut() {
-                dest.key.clear();
+        // The key leaves memory here, whether or not the emitter takes it.
+        let mut key = std::mem::take(&mut dest.key).into_bytes();
+        let armed = cometa_core::emit::vet_endpoint(&dest.server)
+            .map_err(|e| e.code())
+            .and_then(|endpoint| {
+                let key = std::str::from_utf8(&key).unwrap_or_default();
+                self.arm_loopback(true, endpoint.port, &endpoint.app, key)
+            });
+        key.fill(0);
+        match armed {
+            Ok(()) => {
+                self.clock = Clock::default();
+                self.clock.run(Instant::now());
+                self.cuts = 0;
+                self.step = Step::Live;
             }
-            let mut bytes = key.into_bytes();
-            bytes.fill(0);
-        } else {
-            self.step =
-                Step::Failed("Fallo simulado. Puedes revisar los datos o repetir la prueba.");
+            Err(_) => {
+                self.step = Step::Failed("No se pudo preparar la emisión. Revisa los datos.");
+            }
         }
     }
 }
@@ -376,7 +487,7 @@ mod tests {
         stream.start(true, now + Duration::from_secs(90));
         stream.interrupt(now + Duration::from_secs(92));
         assert_eq!(stream.cuts, 2);
-        assert_eq!(stream.elapsed, Duration::from_secs(10));
+        assert_eq!(stream.clock.elapsed, Duration::from_secs(10));
         stream.step = Step::Confirm { interrupted: true };
         assert!(stream.confirming());
         stream.cancel_confirmation();
@@ -399,13 +510,67 @@ mod tests {
     #[test]
     fn flight_blocks_loopback_publishing() {
         let mut stream = Stream::default();
-        stream.set_in_flight(true);
+        stream.tick(false, true);
         let err = stream.arm_loopback(true, 1935, "live", "pilot-secret-value");
         assert_eq!(err, Err("in_flight"));
         assert!(stream.emit_phase().is_none());
-        stream.set_in_flight(false);
+        stream.tick(false, false);
         assert!(stream
             .arm_loopback(false, 1935, "live", "pilot-secret-value")
             .is_err());
+    }
+
+    #[test]
+    fn a_typed_key_is_kept_between_reviews_and_gone_once_armed() {
+        let mut stream = Stream::default();
+        stream.review(RECEIVER, "typed-secret", false);
+        assert_eq!(stream.step(), Step::Ready);
+        stream.edit();
+        stream.review("rtmp://127.0.0.1:1940/app", "", false);
+        assert!(stream.has_key() && stream.step() == Step::Ready);
+        stream.begin(false);
+        assert!(stream.live() && stream.publishing() && !stream.has_key());
+        // A real publisher cannot be told to pretend a cut.
+        stream.interrupt(Instant::now());
+        assert!(stream.live());
+        stream.ask_stop();
+        assert!(stream.confirming() && stream.publishing());
+        stream.confirm(false);
+        assert!(stream.live() && stream.publishing());
+        assert!(stream.leave() && !stream.publishing() && !stream.live());
+    }
+
+    #[test]
+    fn outside_the_simulator_only_this_computer_is_a_destination() {
+        let mut stream = Stream::default();
+        for server in ["rtmp://live.example/app", "rtmps://127.0.0.1/live", ""] {
+            stream.review(server, "testkey", false);
+            assert!(matches!(stream.step(), Step::Failed(_)), "{server}");
+            stream.begin(false);
+            assert!(!stream.publishing());
+        }
+        for key in ["with space", "abc", "clañe"] {
+            stream.review(RECEIVER, key, false);
+            assert!(matches!(stream.step(), Step::Failed(_)), "{key}");
+        }
+    }
+
+    #[test]
+    fn flight_takes_the_publisher_down_and_says_why() {
+        let mut stream = Stream::default();
+        stream.review(RECEIVER, "testkey", false);
+        stream.begin(false);
+        assert!(stream.publishing());
+        stream.tick(false, true);
+        assert!(!stream.publishing() && !stream.live());
+        assert!(matches!(stream.step(), Step::Failed(_)));
+    }
+
+    #[test]
+    fn a_picture_of_odd_size_reaches_the_publisher() {
+        let mut stream = Stream::default();
+        stream.arm_loopback(true, 65000, "live", "testkey").unwrap();
+        stream.submit_rgb(&vec![0; 1172 * 733 * 3], 1172, 733);
+        assert_eq!(stream.emit_metrics().unwrap().dropped_invalid, 0);
     }
 }

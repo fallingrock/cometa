@@ -45,6 +45,14 @@ pub fn save_key_file(provider: LlmProvider, key: &str) -> Result<(), String> {
     crate::cred::write_private(&path, key.trim()).map_err(|e| e.to_string())
 }
 
+/// Forgets the saved key. Having none is not an error.
+pub fn remove_key_file(provider: LlmProvider) -> Result<(), String> {
+    match key_file(provider).map(std::fs::remove_file) {
+        Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
 /// ¿Hay key en fichero local?
 pub fn has_key_file(provider: LlmProvider) -> bool {
     key_file(provider).map(|p| p.is_file()).unwrap_or(false)

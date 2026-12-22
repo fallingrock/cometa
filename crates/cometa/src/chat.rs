@@ -120,7 +120,7 @@ impl ChatState {
 
     pub fn preview_request(&mut self, system: String) {
         let text = self.draft.trim().to_owned();
-        if text.is_empty() || self.streaming() {
+        if self.streaming() {
             self.preview = None;
             return;
         }
@@ -134,10 +134,13 @@ impl ChatState {
             share_history: self.share_history,
             ..Default::default()
         };
-        pending.push_line(ChatLine {
-            role: ChatRole::User,
-            text,
-        });
+        // Without a question yet: what would go along with any.
+        if !text.is_empty() {
+            pending.push_line(ChatLine {
+                role: ChatRole::User,
+                text,
+            });
+        }
         pending.trim_history();
         let mut payload = system.clone();
         for line in pending.outgoing(true) {

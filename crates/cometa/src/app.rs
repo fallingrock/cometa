@@ -355,13 +355,9 @@ pub struct CometaApp {
     pub cloud_panel: crate::web_panel::CloudPanel,
     /// ASISTENTE (AJUSTES): modelos disponibles del proveedor, listados por
     /// GET /models en un hilo (refresco async, sin bloquear el frame).
-    pub llm_models: crate::menu::LlmModelsState,
+    pub assistant: assistant::Desk,
     /// Actualizaciones desde las releases de GitHub (AJUSTES · Actualizaciones).
     pub updater: cometa_core::update::Updater,
-    pub llm_key_input: String,
-    pub llm_model_input: String,
-    pub llm_model_synced_for: Option<cometa_core::settings::LlmProvider>,
-    pub llm_key_saved_flash: Option<bool>,
     /// Hold antiparpadeo de cajas. La inferencia va a 12 Hz y la UI a 60:
     /// sin hold, las cajas parpadean. (cajas, confirmadas, instante, tamaño).
     hold_state: Mutex<Option<HoldState>>,
@@ -727,7 +723,7 @@ impl CometaApp {
             voice: crate::voice::VoiceUi::default(),
             web_panel: crate::web_panel::WebPanel::default(),
             cloud_panel: crate::web_panel::CloudPanel::default(),
-            llm_models: crate::menu::LlmModelsState::default(),
+            assistant: Default::default(),
             updater: {
                 let u = cometa_core::update::Updater::default();
                 if check_updates {
@@ -735,10 +731,6 @@ impl CometaApp {
                 }
                 u
             },
-            llm_key_input: String::new(),
-            llm_model_input: String::new(),
-            llm_model_synced_for: None,
-            llm_key_saved_flash: None,
             hold_state: Mutex::new(None),
             video_src: None,
             menu_open: false,
@@ -1261,7 +1253,7 @@ impl CometaApp {
             self.snapshot.dry = self.dry;
         }
         self.sync_pip();
-        self.stream.set_in_flight(self.maybe_flying());
+        self.stream.tick(self.demo.is_some(), self.maybe_flying());
         if (!self.window_focused || !self.snapshot.control_ready())
             && matches!(
                 self.confirm.as_ref().map(|c| &c.action),
@@ -3468,7 +3460,7 @@ impl CometaApp {
         // se come aquí, antes de la pausa, el cierre o el diálogo de salida.
         if crate::voice::assistant_surface(self) {
             let path = cometa_core::voice::model_path(&self.settings.whisper_model);
-            let f12 = ctx.input(|i| i.key_down(egui::Key::F12));
+            let f12 = ctx.input(|i| i.key_down(egui::Key::F12)) || self.assistant.holding();
             let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
             let block = crate::voice::gates(self, true);
             if self.voice.on_keys(f12, esc, block, &path) {
@@ -3903,7 +3895,9 @@ impl CometaApp {
             &self.settings.llm_api_key_env,
         );
         let has_model = !self.settings.llm_model.trim().is_empty();
-        if matches!(turn, cometa_core::voice::Turn::NoMatch) && configured && has_model {
+        self.assistant.needs = matches!(turn, cometa_core::voice::Turn::NoMatch);
+        if self.assistant.needs && configured && has_model {
+            self.assistant.needs = false;
             let prompt = preview
                 .map(|(system, _)| system)
                 .unwrap_or_else(|| self.build_assistant_system_prompt());
@@ -3917,14 +3911,17 @@ impl CometaApp {
         }
         if matches!(turn, cometa_core::voice::Turn::NoMatch) && configured {
             self.chat.draft.clear();
-            let line = crate::i18n::t("Elige un modelo en «Cambiar proveedor, clave o modelo».");
+            let line = crate::i18n::t("Elige un modelo para el asistente.");
             self.chat.push_exchange(text, line.to_string());
             return;
         }
         let spoken = crate::voice::reply_template(&turn);
         self.chat.draft.clear();
         self.chat.push_exchange(text, spoken.clone());
-        crate::voice::speak_template(&spoken);
+        // Nothing talks until the pilot has turned the voice on.
+        if self.settings.voice_enabled {
+            crate::voice::speak_template(&spoken);
+        }
     }
 
     pub(crate) fn accept_transcript(&mut self, text: String) {
@@ -5468,8 +5465,11 @@ impl CometaApp {
         if self.menu_open || self.demo_paused || self.map_studio.open || self.confirm.is_some() {
             self.stop_lesson(LessonEnd::Stopped);
         }
-        if !self.in_stream_settings() {
-            self.stream.leave();
+        if !self.in_stream_settings() && self.stream.leave() {
+            self.toast(
+                t("La emisión se ha detenido al salir de Emisión."),
+                Tone::Info,
+            );
         }
         flights::tick(self, ctx);
         self.take_frame(ctx);

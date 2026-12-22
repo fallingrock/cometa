@@ -1,105 +1,9 @@
 //! Names shared by the menu pages: which page a key opens, the settings
 //! sections, the notes of each version and the searches that ignore accents.
-use std::sync::{Arc, Mutex};
 
 use cometa_core::sync::lock;
 
 use crate::app::CometaApp;
-
-/// ASISTENTE (AJUSTES): estado del listado remoto de modelos. El fetch corre
-/// en un hilo con runtime tokio propio (mismo patrón que el chat): la UI solo
-/// lee el Mutex y si falla cae al input manual — nunca un bloqueo duro.
-#[derive(Default)]
-pub struct LlmModelsState {
-    /// Modelos ordenados del proveedor actual; vacío si no cargó o falló.
-    pub models: Arc<Mutex<Vec<String>>>,
-    /// Una petición en curso (evita lanzar hilos por frame).
-    pub loading: Arc<std::sync::atomic::AtomicBool>,
-    /// Proveedor del último intento (recargar solo al cambiar de proveedor).
-    pub fetched_for: Arc<Mutex<Option<cometa_core::settings::LlmProvider>>>,
-    /// Último error del listado ("no pude listar: comprueba la key").
-    pub error: Arc<Mutex<Option<String>>>,
-    /// A refetch arrived while a request was in flight; rerun on completion.
-    pub rerun: Arc<std::sync::atomic::AtomicBool>,
-}
-
-impl LlmModelsState {
-    /// Lanza el listado si toca (proveedor nuevo o aún sin intento) y no hay
-    /// otro en curso. El resultado llega al Mutex; la UI se entera por frame.
-    pub fn ensure_fetched(&self, provider: cometa_core::settings::LlmProvider, key_env: &str) {
-        if *lock(&self.fetched_for) == Some(provider)
-            || self.loading.load(std::sync::atomic::Ordering::Relaxed)
-        {
-            return;
-        }
-        if self
-            .loading
-            .swap(true, std::sync::atomic::Ordering::Relaxed)
-        {
-            return;
-        }
-        let models = self.models.clone();
-        let error = self.error.clone();
-        let fetched_for = self.fetched_for.clone();
-        let loading = self.loading.clone();
-        let rerun = self.rerun.clone();
-        let key_env = key_env.to_string();
-        // Copias para el camino de error del spawn (las originales se mueven
-        // al hilo). Sin esto `loading` se quedaba true para siempre.
-        let loading_err = self.loading.clone();
-        let error_err = self.error.clone();
-        let fetched_for_err = self.fetched_for.clone();
-        let provider_err = provider;
-        std::thread::Builder::new()
-            .name("cometa-llm-models".into())
-            .spawn(move || {
-                let rt = match tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                {
-                    Ok(rt) => rt,
-                    Err(e) => {
-                        *lock(&error) = Some(format!("No pude arrancar el listado: {e}"));
-                        *lock(&fetched_for) = Some(provider);
-                        loading.store(false, std::sync::atomic::Ordering::Relaxed);
-                        return;
-                    }
-                };
-                let res = rt.block_on(cometa_core::llm::list_models(provider, &key_env));
-                match res {
-                    Ok(list) => {
-                        *lock(&models) = list;
-                        *lock(&error) = None;
-                    }
-                    Err(e) => {
-                        lock(&models).clear();
-                        *lock(&error) = Some(e);
-                    }
-                }
-                let pending = rerun.swap(false, std::sync::atomic::Ordering::Relaxed);
-                *lock(&fetched_for) = if pending { None } else { Some(provider) };
-                loading.store(false, std::sync::atomic::Ordering::Relaxed);
-            })
-            .map_err(|e| {
-                // Sin esto, `loading` se quedaba true y RECARGAR deshabilitado
-                // para siempre ("listando modelos…" eterno).
-                loading_err.store(false, std::sync::atomic::Ordering::Relaxed);
-                *lock(&fetched_for_err) = Some(provider_err);
-                *lock(&error_err) = Some(format!("No pude arrancar el listado: {e}"));
-            })
-            .ok();
-    }
-
-    /// Fuerza otra pasada (botón "recargar lista").
-    pub fn refetch(&self, provider: cometa_core::settings::LlmProvider, key_env: &str) {
-        *lock(&self.fetched_for) = None;
-        if self.loading.load(std::sync::atomic::Ordering::Relaxed) {
-            self.rerun.store(true, std::sync::atomic::Ordering::Relaxed);
-            return;
-        }
-        self.ensure_fetched(provider, key_env);
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Tab {
@@ -308,15 +212,6 @@ fn stick_labels(mode: u8, method: &str) -> (&'static str, &'static str) {
     }
 }
 
-/// Sugerencias del chat vacío. Cada una resuelve con las consultas locales del
-/// asistente en los siete idiomas.
-const ASSISTANT_PROMPTS: [&str; 4] = [
-    "¿Qué tiempo hace?",
-    "¿Hay espacio aéreo restringido?",
-    "¿Hay tráfico cerca?",
-    "¿Cuál fue el último vuelo?",
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,29 +289,5 @@ mod tests {
         assert_eq!(Tab::from_fkey(42), Tab::Settings);
         // Y ninguna pestaña se queda sin tecla.
         assert!(Tab::ALL.iter().all(|t| t.fkey().is_some()));
-    }
-
-    #[test]
-    fn assistant_suggestions_answer_with_local_tools_in_every_language() {
-        let raw = include_str!("../assets/i18n/menu.tsv");
-        let facts = cometa_core::voice::Facts::default();
-        for prompt in ASSISTANT_PROMPTS {
-            let row = raw
-                .lines()
-                .find(|line| line.split('\t').next() == Some(prompt))
-                .unwrap_or_else(|| panic!("falta {prompt:?} en menu.tsv"));
-            let cells: Vec<&str> = row.split('\t').collect();
-            assert_eq!(cells.len(), 7);
-            for (lang, text) in cells.iter().enumerate() {
-                let ok = matches!(
-                    cometa_core::voice::interpret(text, &facts),
-                    cometa_core::voice::Turn::Answered { .. }
-                );
-                assert!(
-                    ok,
-                    "idioma {lang}: {text:?} no resuelve con herramientas locales"
-                );
-            }
-        }
     }
 }

@@ -198,6 +198,8 @@ pub struct Settings {
     pub cloud_include_sightings: bool,
     /// Sincronizar automáticamente cuando cambian los vuelos.
     pub cloud_auto_sync: bool,
+    /// Also send the cabin's live card (battery, link, wind) while the app is open.
+    pub cloud_live: bool,
 }
 
 /// Alcance de escucha del panel web local.
@@ -386,6 +388,7 @@ impl Default for Settings {
             cloud_include_photos: true,
             cloud_include_sightings: true,
             cloud_auto_sync: true,
+            cloud_live: false,
         }
     }
 }
@@ -794,6 +797,7 @@ impl Settings {
         data.cloud_include_photos = getb("cloud_include_photos", true);
         data.cloud_include_sightings = getb("cloud_include_sightings", true);
         data.cloud_auto_sync = getb("cloud_auto_sync", true);
+        data.cloud_live = getb("cloud_live", false);
         data
     }
 
@@ -1254,6 +1258,7 @@ mod tests {
             cloud_include_photos: false,
             cloud_include_sightings: false,
             cloud_auto_sync: false,
+            cloud_live: true,
         };
         let d = serde_json::to_value(Settings::default()).unwrap();
         let want = serde_json::to_value(&s).unwrap();

@@ -120,6 +120,9 @@ pub struct VoiceUi {
     model_checked: Option<(std::path::PathBuf, Instant)>,
     allow_hardware: bool,
     injected: Vec<f32>,
+    /// Loudness of the last chunk heard, 0…1, and when the capture started.
+    level: f32,
+    since: Instant,
     #[cfg(feature = "local-voice")]
     mic: Option<MicSession>,
 }
@@ -137,6 +140,8 @@ impl Default for VoiceUi {
             model_checked: None,
             allow_hardware: !cfg!(test),
             injected: Vec::new(),
+            level: 0.0,
+            since: Instant::now(),
             #[cfg(feature = "local-voice")]
             mic: None,
         }
@@ -150,6 +155,15 @@ impl VoiceUi {
 
     pub fn holding(&self) -> bool {
         self.ptt.holding()
+    }
+
+    pub fn level(&self) -> f32 {
+        self.level
+    }
+
+    /// How long the current capture has been going on.
+    pub fn seconds(&self) -> u64 {
+        self.since.elapsed().as_secs()
     }
 
     pub fn busy(&self) -> bool {
@@ -253,6 +267,8 @@ impl VoiceUi {
         }
         if self.ptt.press(now, None).is_ok() {
             self.status = Status::Listening;
+            self.level = 0.0;
+            self.since = Instant::now();
             cometa_core::logbuf::info("voice", &voice::technical_log("capture_started"));
             if let Err(fault) = self.start_mic() {
                 self.ptt.cancel();
@@ -315,6 +331,11 @@ impl VoiceUi {
     fn push_audio(&mut self) {
         let mut pcm = std::mem::take(&mut self.injected);
         self.append_mic(&mut pcm);
+        if !pcm.is_empty() {
+            let power = pcm.iter().map(|s| s * s).sum::<f32>() / pcm.len() as f32;
+            // Speech sits far below full scale.
+            self.level = (power.sqrt() * 6.0).min(1.0);
+        }
         self.ptt.push(&pcm);
     }
 
