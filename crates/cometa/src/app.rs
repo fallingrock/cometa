@@ -3535,8 +3535,10 @@ impl CometaApp {
                 self.demo_paused = true;
             } else if self.maybe_flying() {
                 self.ask_exit();
-            } else {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else if !self.at_start() {
+                // On the ground it goes back to the menu. It never closes
+                // Cometa: from the settings, two presses would be enough.
+                self.show_start();
             }
             return;
         }
@@ -7156,10 +7158,15 @@ pub(crate) mod interaction {
         assert!(!app.demo_paused, "Esc cierra Pausa antes que F8");
         assert!(app.watched(), "volando, no");
         assert!(app.immersive);
-        // Al salir de la demo, Esc mantiene el cierre habitual fuera de vuelo.
+        // At the start there is nothing to go back to.
         key(&mut app, &ctx, Key::F9);
-        assert!(app.demo.is_none());
-        assert!(run_escape(&mut app, &ctx), "fuera de la demo Esc cierra");
+        assert!(app.demo.is_none() && app.at_start());
+        assert!(!run_escape(&mut app, &ctx) && !app.menu_open);
+        // On the ground with a link, back is the menu, and back again the cockpit.
+        app.snapshot.stage = Stage::Live;
+        assert!(!run_escape(&mut app, &ctx));
+        assert!(app.menu_open && app.menu_tab == Tab::Connection);
+        assert!(!run_escape(&mut app, &ctx) && !app.menu_open);
     }
 
     #[test]

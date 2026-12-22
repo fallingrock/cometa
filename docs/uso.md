@@ -278,7 +278,7 @@ La tabla corresponde al enlace Wi-Fi. En ELRS, revisa **Ajustes › Atajos** par
 | F1…F7 | Abrir el menú en esa pestaña |
 | F10 | Abrir Autopilot |
 | Mayús + E | Abrir el ensayo de emisión |
-| Esc | Cierra el diálogo de confirmación, luego el menú, luego el visor F8; en la demo, sin diálogo abierto, abre Pausa; en vuelo pregunta «¿SALIR EN VUELO?»; en cualquier otro caso cierra Cometa |
+| Esc | Vuelve un paso: cierra el diálogo, el menú o la imagen sola (F8). Sin nada abierto, en el simulador abre la pausa, en tierra abre el menú y en vuelo pregunta antes de salir. Nunca cierra Cometa por sí sola |
 
 Con un diálogo de confirmación abierto se ignoran T, L, R, P, K, H, M y F1…F7; F (mantener 1 s) y Tab siguen funcionando.
 
