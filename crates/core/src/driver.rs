@@ -168,12 +168,14 @@ pub trait DriverSession: Send {
         Vec::new()
     }
 
-    /// Sube una misión de waypoints al autopiloto (solo en tierra y desarmado).
+    /// Sube una misión de waypoints al autopiloto (solo en tierra y desarmado),
+    /// con la velocidad de crucero del plan en m/s.
     /// Devuelve un canal que entrega `Ok(cantidad)` al recibir `MISSION_ACK`
     /// aceptado, o `Err(motivo)` si falla o expira.
     fn upload_mission(
         &self,
         _waypoints: &[crate::mission_plan::Waypoint],
+        _cruise_speed_ms: f64,
     ) -> Result<std::sync::mpsc::Receiver<Result<usize, String>>, String> {
         Err("Este dron no soporta subida de misiones".into())
     }

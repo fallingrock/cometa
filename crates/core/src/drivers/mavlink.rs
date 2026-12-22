@@ -30,6 +30,13 @@ const LINK_LOST_TIMEOUT_S: f64 = 4.0;
 const COMMAND_ACK_TIMEOUT: Duration = Duration::from_secs(3);
 /// Timeout total de subida de misión (MISSION_COUNT → MISSION_ACK).
 const MISSION_UPLOAD_TIMEOUT: Duration = Duration::from_secs(10);
+/// Land and Disarm are resent at this cadence until the autopilot accepts them
+/// or the telemetry shows the result.
+const SAFETY_RETRY_INTERVAL: Duration = Duration::from_secs(1);
+/// Sends of one Land/Disarm order (the first plus four retries, about 5 s).
+const SAFETY_MAX_SENDS: u8 = 5;
+/// How long a Land/Disarm order may wait for a live link or a free slot.
+const SAFETY_ORDER_TTL: Duration = Duration::from_secs(10);
 /// System id del cockpit (GCS convencional: 255).
 const GCS_SYSID: u8 = 255;
 const GCS_COMPONENT: u8 = 190; // MAV_COMP_ID_MISSIONPLANNER
@@ -204,6 +211,12 @@ struct TeleState {
     bridge_at: Option<Instant>,
     /// Componente del último COMMAND_ACK entregado al motor.
     ack_component: Option<u8>,
+    /// `EXTENDED_SYS_STATE.landed_state`, si el autopiloto lo emite.
+    landed: Option<(apm::MavLandedState, Instant)>,
+    /// `autopilot` del último HEARTBEAT del vehículo.
+    autopilot: Option<apm::MavAutopilot>,
+    /// Why the last Land/Disarm order failed; the pilot must see it.
+    refusal: Option<&'static str>,
 }
 
 impl TeleState {
@@ -256,8 +269,12 @@ impl TeleState {
             .filter(|(_, a)| Self::fresh(a, now))
             .map(|(g, _)| g.clone());
         let height_rel_mm = pos.relative_alt; // mm sobre el home
-        let airborne =
-            self.system_status == apm::MavState::MAV_STATE_ACTIVE as u8 || height_rel_mm > 500;
+        let landed = self
+            .landed
+            .filter(|(_, at)| Self::fresh(at, now))
+            .map(|(state, _)| state);
+        let (on_ground, airborne) =
+            ground_state(landed, self.system_status, self.armed, height_rel_mm);
         let sats = gps
             .as_ref()
             .map(|g| g.satellites_visible)
@@ -270,7 +287,7 @@ impl TeleState {
             flyc_state: self.custom_mode.min(u8::MAX as u32) as u8,
             // `MAV_STATE` para la misma puerta que usa la cabina. El Neo no lee este campo.
             latest_cmd: self.system_status,
-            on_ground: !airborne && height_rel_mm.unsigned_abs() < 100,
+            on_ground,
             in_air: airborne,
             motor_on: self.armed,
             usonic_on: false,
@@ -328,9 +345,54 @@ impl TeleState {
         })
     }
 
+    fn landing_mode(&self) -> bool {
+        match self.autopilot {
+            // PX4 packs main mode (AUTO = 4) and sub mode (AUTO_LAND = 6) into custom_mode.
+            Some(apm::MavAutopilot::MAV_AUTOPILOT_PX4) => self.custom_mode == (4 << 16) | (6 << 24),
+            _ => self.custom_mode == ApmMode::LAND,
+        }
+    }
+
+    /// The telemetry shows the outcome of a Land/Disarm order.
+    fn safety_done(&self, kind: SafetyKind, now: Instant) -> bool {
+        self.live(now)
+            && match kind {
+                SafetyKind::Disarm => !self.armed,
+                SafetyKind::Land => !self.armed || self.landing_mode(),
+            }
+    }
+
     fn link_age_s(&self, now: Instant) -> Option<f64> {
         self.heartbeat.map(|t| now.duration_since(t).as_secs_f64())
     }
+}
+
+/// `(on_ground, in_air)`. The autopilot decides: `landed_state` first, then the
+/// heartbeat. A barometer drifts more than 10 cm, so an altitude threshold only
+/// breaks the tie for an armed vehicle the autopilot did not classify.
+fn ground_state(
+    landed: Option<apm::MavLandedState>,
+    system_status: u8,
+    armed: bool,
+    height_rel_mm: i32,
+) -> (bool, bool) {
+    use apm::MavLandedState::*;
+    match landed {
+        Some(MAV_LANDED_STATE_ON_GROUND) => return (true, false),
+        Some(MAV_LANDED_STATE_IN_AIR | MAV_LANDED_STATE_TAKEOFF | MAV_LANDED_STATE_LANDING) => {
+            return (false, true);
+        }
+        _ => {}
+    }
+    if system_status == apm::MavState::MAV_STATE_ACTIVE as u8 {
+        return (false, true);
+    }
+    // STANDBY and disarmed: the vehicle is on the ground whatever the barometer says.
+    if system_status == MAV_STATE_STANDBY && !armed {
+        return (true, false);
+    }
+    let airborne = height_rel_mm > 500;
+    (!airborne && height_rel_mm.unsigned_abs() < 100, airborne)
 }
 
 /// Fábrica MAVLink UDP para `udpin:0.0.0.0:14550` o `udpout:127.0.0.1:14550`.
@@ -408,7 +470,8 @@ pub enum Command {
     Land,
     /// Armado explícito y, solo tras estado armado, `MAV_CMD_NAV_TAKEOFF`.
     Takeoff,
-    UploadMission(Vec<crate::mission_plan::Waypoint>, Reply),
+    /// Waypoints and the plan's cruise speed in m/s.
+    UploadMission(Vec<crate::mission_plan::Waypoint>, f64, Reply),
 }
 
 /// Sesión MAVLink: hilo propio con `Shared` (contrato idéntico al driver Neo).
@@ -489,7 +552,7 @@ impl MavlinkSession {
     /// Encola un comando para el engine (thread-safe, callable desde la UI).
     pub fn push(&self, cmd: Command) {
         if crate::sync::lock(&self.shared.snapshot).stage != Stage::Live {
-            if let Command::UploadMission(_, reply) = cmd {
+            if let Command::UploadMission(_, _, reply) = cmd {
                 let _ = reply.try_send(Err("Sin enlace MAVLink activo".into()));
             }
             return;
@@ -744,8 +807,10 @@ impl DriverSession for MavlinkSession {
     fn upload_mission(
         &self,
         waypoints: &[crate::mission_plan::Waypoint],
+        cruise_speed_ms: f64,
     ) -> Result<std::sync::mpsc::Receiver<Result<usize, String>>, String> {
         validate_upload(waypoints)?;
+        validate_speed(cruise_speed_ms)?;
         let snap = self.snapshot();
         if !mission_upload_allowed(mission_upload_facts(
             snap.stage == Stage::Live,
@@ -760,7 +825,11 @@ impl DriverSession for MavlinkSession {
             );
         }
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        self.push(Command::UploadMission(waypoints.to_vec(), tx));
+        self.push(Command::UploadMission(
+            waypoints.to_vec(),
+            cruise_speed_ms,
+            tx,
+        ));
         Ok(rx)
     }
 }
@@ -1167,6 +1236,87 @@ fn validate_upload(waypoints: &[crate::mission_plan::Waypoint]) -> Result<u16, S
     u16::try_from(waypoints.len()).map_err(|_| "Demasiados waypoints para MAVLink".into())
 }
 
+fn validate_speed(speed_ms: f64) -> Result<(), String> {
+    if speed_ms.is_finite() && speed_ms > 0.0 && speed_ms <= f64::from(f32::MAX) {
+        Ok(())
+    } else {
+        Err("La velocidad de crucero de la misión no es válida".into())
+    }
+}
+
+/// The items a vehicle gets, in sequence order. ArduPilot reserves item 0 for the
+/// home position and overwrites it, so the plan is shifted by one there; PX4 has
+/// no home item. The plan's cruise speed goes before the first waypoint.
+/// shortcut: the item 0 position is the vehicle's, ArduPilot ignores it; use the
+/// real home if a vehicle ever honours it.
+fn mission_items(
+    waypoints: &[crate::mission_plan::Waypoint],
+    speed_ms: f64,
+    autopilot: Option<apm::MavAutopilot>,
+    home: (i32, i32),
+) -> Vec<apm::MISSION_ITEM_INT_DATA> {
+    let item =
+        |command, frame, x, y, z, param1, param2, param3, param4| apm::MISSION_ITEM_INT_DATA {
+            param1,
+            param2,
+            param3,
+            param4,
+            x,
+            y,
+            z,
+            seq: 0,
+            command,
+            target_system: 0,
+            target_component: 0,
+            frame,
+            current: 0,
+            autocontinue: 1,
+        };
+    let mut items = Vec::with_capacity(waypoints.len() + 2);
+    if autopilot == Some(apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA) {
+        items.push(item(
+            apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+            apm::MavFrame::MAV_FRAME_GLOBAL,
+            home.0,
+            home.1,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ));
+    }
+    // Ground speed (param1 = 1), the requested m/s, no throttle change (-1).
+    items.push(item(
+        apm::MavCmd::MAV_CMD_DO_CHANGE_SPEED,
+        apm::MavFrame::MAV_FRAME_MISSION,
+        0,
+        0,
+        0.0,
+        1.0,
+        speed_ms as f32,
+        -1.0,
+        0.0,
+    ));
+    for wp in waypoints {
+        items.push(item(
+            apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+            apm::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+            (wp.lat * 1e7).round() as i32,
+            (wp.lon * 1e7).round() as i32,
+            wp.alt_m as f32,
+            wp.hold_s.max(0.0) as f32,
+            0.0,
+            0.0,
+            f32::NAN,
+        ));
+    }
+    for (seq, it) in items.iter_mut().enumerate() {
+        it.seq = seq as u16;
+    }
+    items
+}
+
 type Reply = std::sync::mpsc::SyncSender<Result<usize, String>>;
 
 struct ControlGate {
@@ -1185,6 +1335,14 @@ enum TakeoffPhase {
 /// Solo una operación a la vez. Ni la espera de ACK ni la transferencia de
 /// waypoints pueden retener el candado de la cola ni bloquear la telemetría.
 enum Transaction {
+    /// Land or Disarm: resent until accepted or confirmed by the telemetry.
+    Safety {
+        peer: Peer,
+        kind: SafetyKind,
+        sends: u8,
+        next_send: Instant,
+        deadline: Instant,
+    },
     Command {
         peer: Peer,
         cmd: apm::MavCmd,
@@ -1198,11 +1356,91 @@ enum Transaction {
     },
     Upload {
         peer: Peer,
-        waypoints: Vec<crate::mission_plan::Waypoint>,
+        items: Vec<apm::MISSION_ITEM_INT_DATA>,
+        /// Waypoints of the plan, the number the caller is told on success.
+        waypoints: usize,
         next: u16,
         reply: Reply,
         deadline: Instant,
     },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SafetyKind {
+    Land,
+    Disarm,
+}
+
+impl SafetyKind {
+    fn of(cmd: &Command) -> Option<Self> {
+        match cmd {
+            Command::Land => Some(Self::Land),
+            Command::Disarm => Some(Self::Disarm),
+            _ => None,
+        }
+    }
+
+    fn command(self) -> apm::MavCmd {
+        match self {
+            Self::Land => apm::MavCmd::MAV_CMD_NAV_LAND,
+            Self::Disarm => apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+        }
+    }
+
+    /// `confirmation` counts the resends, as the MAVLink command protocol asks.
+    fn message(self, peer: Peer, confirmation: u8) -> apm::MavMessage {
+        let mut msg = match self {
+            Self::Land => command_long(peer, self.command(), 0.0, 0.0, f32::NAN, 0.0),
+            Self::Disarm => arm_command(peer, false),
+        };
+        if let apm::MavMessage::COMMAND_LONG(body) = &mut msg {
+            body.confirmation = confirmation;
+        }
+        msg
+    }
+
+    fn rejected_text(self) -> &'static str {
+        match self {
+            Self::Land => "El autopiloto rechazó el aterrizaje",
+            Self::Disarm => "El autopiloto rechazó el desarmado",
+        }
+    }
+
+    fn unconfirmed_text(self) -> &'static str {
+        match self {
+            Self::Land => "Aterrizaje sin confirmar por el autopiloto",
+            Self::Disarm => "Desarmado sin confirmar por el autopiloto",
+        }
+    }
+}
+
+/// What a new Land/Disarm order does with the transaction in flight.
+#[derive(Debug, PartialEq, Eq)]
+enum SafetySlot {
+    Start,
+    /// Cancels the active transaction (an upload, an arm, a takeoff).
+    Replace,
+    /// The same order is already being retried.
+    Duplicate,
+    /// A Land in progress outranks a Disarm: keep the Disarm queued.
+    Wait,
+}
+
+fn safety_slot(active: Option<&Transaction>, kind: SafetyKind) -> SafetySlot {
+    match active {
+        None => SafetySlot::Start,
+        Some(Transaction::Safety { kind: k, .. }) if *k == kind => SafetySlot::Duplicate,
+        Some(Transaction::Safety {
+            kind: SafetyKind::Land,
+            ..
+        }) => SafetySlot::Wait,
+        Some(_) => SafetySlot::Replace,
+    }
+}
+
+/// Land and Disarm orders outlive a link flicker; everything else is dropped.
+fn survives_link_loss(cmd: &Command) -> bool {
+    SafetyKind::of(cmd).is_some()
 }
 
 fn arm_confirmed(tele: &TeleState) -> bool {
@@ -1241,13 +1479,25 @@ impl Transaction {
         let now = Instant::now();
         let peer = tele.peer.filter(|_| tele.live(now))?;
         match cmd {
-            Command::UploadMission(waypoints, reply) => {
-                let count = match validate_upload(&waypoints) {
-                    Ok(n) => n,
-                    Err(error) => {
-                        let _ = reply.try_send(Err(error));
-                        return None;
-                    }
+            Command::UploadMission(waypoints, speed_ms, reply) => {
+                if let Err(error) = validate_upload(&waypoints).and(validate_speed(speed_ms)) {
+                    let _ = reply.try_send(Err(error));
+                    return None;
+                }
+                let home = tele
+                    .pos
+                    .as_ref()
+                    .map(|(p, _)| (p.lat, p.lon))
+                    .unwrap_or_else(|| {
+                        (
+                            (waypoints[0].lat * 1e7).round() as i32,
+                            (waypoints[0].lon * 1e7).round() as i32,
+                        )
+                    });
+                let items = mission_items(&waypoints, speed_ms, tele.autopilot, home);
+                let Ok(count) = u16::try_from(items.len()) else {
+                    let _ = reply.try_send(Err("Demasiados waypoints para MAVLink".into()));
+                    return None;
                 };
                 if !tele.can_upload(now) {
                     log.info("[mavlink] mission_upload_blocked reason=gate");
@@ -1266,23 +1516,18 @@ impl Transaction {
                 }
                 Some(Self::Upload {
                     peer,
-                    waypoints,
+                    items,
+                    waypoints: waypoints.len(),
                     next: 0,
                     reply,
                     deadline: now + MISSION_UPLOAD_TIMEOUT,
                 })
             }
             Command::Land if tele.to_osd(now).is_some_and(|osd| osd.motors_running()) => {
-                let msg =
-                    command_long(peer, apm::MavCmd::MAV_CMD_NAV_LAND, 0.0, 0.0, f32::NAN, 0.0);
-                emit(wire, peer, &msg, log).then(|| Self::Command {
-                    peer,
-                    cmd: apm::MavCmd::MAV_CMD_NAV_LAND,
-                    arm: false,
-                    deadline: now + COMMAND_ACK_TIMEOUT,
-                })
+                Self::begin_safety(SafetyKind::Land, wire, tele, log)
             }
             Command::Land => None,
+            Command::Disarm => Self::begin_safety(SafetyKind::Disarm, wire, tele, log),
             Command::Arm | Command::Takeoff if gate.dry => {
                 log.warn("[mavlink] command_blocked reason=safe");
                 None
@@ -1298,7 +1543,6 @@ impl Transaction {
                 None
             }
             Command::Arm => Self::send_simple(wire, tele, peer, arm_command(peer, true), log),
-            Command::Disarm => Self::send_simple(wire, tele, peer, arm_command(peer, false), log),
             Command::Takeoff => {
                 let msg = arm_command(peer, true);
                 if !emit(wire, peer, &msg, log) {
@@ -1312,6 +1556,35 @@ impl Transaction {
                     deadline: now + COMMAND_ACK_TIMEOUT,
                 })
             }
+        }
+    }
+
+    fn begin_safety(
+        kind: SafetyKind,
+        wire: &mut Wire,
+        tele: &mut TeleState,
+        log: &LogSink,
+    ) -> Option<Self> {
+        let now = Instant::now();
+        let peer = tele.peer.filter(|_| tele.live(now))?;
+        if !emit(wire, peer, &kind.message(peer, 0), log) {
+            return None;
+        }
+        tele.ack = None;
+        tele.refusal = None;
+        Some(Self::Safety {
+            peer,
+            kind,
+            sends: 1,
+            next_send: now + SAFETY_RETRY_INTERVAL,
+            deadline: now + SAFETY_ORDER_TTL,
+        })
+    }
+
+    /// Tells the owner of a cancelled transaction that it will not finish.
+    fn superseded(self) {
+        if let Self::Upload { reply, .. } = self {
+            let _ = reply.try_send(Err("Subida cancelada por una orden de seguridad".into()));
         }
     }
 
@@ -1348,6 +1621,66 @@ impl Transaction {
     ) -> bool {
         let now = Instant::now();
         match self {
+            Self::Safety {
+                peer,
+                kind,
+                sends,
+                next_send,
+                deadline,
+            } => {
+                if tele.peer != Some(*peer) || now >= *deadline {
+                    log.warn(&format!("[mavlink] safety_order_expired kind={kind:?}"));
+                    tele.refusal = Some(kind.unconfirmed_text());
+                    return true;
+                }
+                // A flicker keeps the order alive: nothing is sent until the link is back.
+                if !tele.live(now) {
+                    return false;
+                }
+                if tele.safety_done(*kind, now) {
+                    log.info(&format!("[mavlink] safety_confirmed kind={kind:?}"));
+                    return true;
+                }
+                if let Some(apm::MavMessage::COMMAND_ACK(ack)) = msg {
+                    let trusted =
+                        tele.bridge_at.is_none() || tele.ack_component == Some(AUTOPILOT_COMPONENT);
+                    if ack.command == kind.command() && trusted {
+                        use apm::MavResult::*;
+                        match ack.result {
+                            MAV_RESULT_IN_PROGRESS => {}
+                            MAV_RESULT_ACCEPTED => {
+                                tele.ack = Some((ack.command, ack.result, now));
+                                return true;
+                            }
+                            // Retried: the autopilot is busy, not refusing.
+                            MAV_RESULT_TEMPORARILY_REJECTED => {
+                                tele.ack = Some((ack.command, ack.result, now));
+                            }
+                            _ => {
+                                log.warn(&format!(
+                                    "[mavlink] safety_rejected kind={kind:?} result={:?}",
+                                    ack.result
+                                ));
+                                tele.ack = Some((ack.command, ack.result, now));
+                                tele.refusal = Some(kind.rejected_text());
+                                return true;
+                            }
+                        }
+                    }
+                }
+                if now >= *next_send {
+                    if *sends >= SAFETY_MAX_SENDS {
+                        log.warn(&format!("[mavlink] safety_unconfirmed kind={kind:?}"));
+                        tele.refusal = Some(kind.unconfirmed_text());
+                        return true;
+                    }
+                    if emit(wire, *peer, &kind.message(*peer, *sends), log) {
+                        *sends += 1;
+                        *next_send = now + SAFETY_RETRY_INTERVAL;
+                    }
+                }
+                false
+            }
             Self::Command {
                 peer,
                 cmd,
@@ -1389,6 +1722,7 @@ impl Transaction {
             ),
             Self::Upload {
                 peer,
+                items,
                 waypoints,
                 next,
                 reply,
@@ -1404,11 +1738,11 @@ impl Transaction {
                             "Misión rechazada por el autopiloto: {:?}",
                             ack.mavtype
                         ))
-                    } else if usize::from(*next) != waypoints.len() {
+                    } else if usize::from(*next) != items.len() {
                         // Un ACK de una operación anterior no completa la actual.
                         return false;
                     } else {
-                        Ok(waypoints.len())
+                        Ok(*waypoints)
                     }
                 } else {
                     #[allow(deprecated)]
@@ -1421,7 +1755,7 @@ impl Transaction {
                     if seq > *next || next.saturating_sub(seq) > 1 {
                         return false;
                     }
-                    match send_mission_item(wire, *peer, seq, waypoints) {
+                    match send_mission_item(wire, *peer, seq, items) {
                         Ok(()) => {
                             if seq == *next {
                                 *next += 1;
@@ -1581,8 +1915,11 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             // Pérdida de heartbeat: SEGURO, cola vacía y ningún stick deflectado.
             log.warn("[mavlink] link_lost action=safe_neutral");
             crate::sync::lock(&shared.controls).dry = true;
-            crate::sync::lock(&pending).clear();
-            active = None;
+            // A Land/Disarm order waits for the link to come back (it expires on its own).
+            crate::sync::lock(&pending).retain(|(_, cmd)| survives_link_loss(cmd));
+            if !matches!(active, Some(Transaction::Safety { .. })) {
+                active = None;
+            }
             neutral_open = false;
             neutral_since = None;
             tele = TeleState {
@@ -1708,10 +2045,43 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
         let requests = std::mem::take(&mut *crate::sync::lock(&pending));
         for (enqueued, cmd) in requests {
             // Disarm is always allowed: only arm/takeoff are blocked in SEGURO.
+            if let Some(kind) = SafetyKind::of(&cmd) {
+                let now = Instant::now();
+                let osd = tele.to_osd(now);
+                let slot = safety_slot(active.as_ref(), kind);
+                if enqueued.elapsed() >= SAFETY_ORDER_TTL {
+                    log.warn(&format!("[mavlink] safety_order_dropped kind={kind:?}"));
+                } else if slot == SafetySlot::Duplicate {
+                    // The order in flight already covers it.
+                } else if !tele.live(now)
+                    || slot == SafetySlot::Wait
+                    || (kind == SafetyKind::Land && osd.is_none())
+                {
+                    deferred.push_back((enqueued, cmd));
+                } else if kind == SafetyKind::Land
+                    && osd.as_ref().is_some_and(|o| !o.motors_running())
+                {
+                    log.info("[mavlink] land_dropped reason=no_motors");
+                } else {
+                    if slot == SafetySlot::Replace {
+                        log.warn(&format!(
+                            "[mavlink] safety_replaces_transaction kind={kind:?}"
+                        ));
+                        if let Some(op) = active.take() {
+                            op.superseded();
+                        }
+                    }
+                    active = Transaction::begin_safety(kind, &mut wire, &mut tele, log);
+                    if active.is_none() {
+                        deferred.push_back((enqueued, cmd));
+                    }
+                }
+                continue;
+            }
             let flight = matches!(cmd, Command::Arm | Command::Takeoff);
             let needs_neutral = matches!(cmd, Command::Arm | Command::Takeoff);
             if active.is_some() || !tele.live(now) {
-                if let Command::UploadMission(_, reply) = cmd {
+                if let Command::UploadMission(_, _, reply) = cmd {
                     let _ = reply.try_send(Err(
                         "Subida cancelada. Revisa la conexión y las operaciones pendientes.".into(),
                     ));
@@ -1719,7 +2089,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                 continue;
             }
             if enqueued.elapsed() >= COMMAND_ACK_TIMEOUT {
-                if let Command::UploadMission(_, reply) = cmd {
+                if let Command::UploadMission(_, _, reply) = cmd {
                     let _ = reply.try_send(Err(
                         "Subida cancelada. Revisa la conexión y las operaciones pendientes.".into(),
                     ));
@@ -1747,6 +2117,9 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                 queue.push_front(item);
             }
         }
+        if let Some(text) = tele.refusal.take() {
+            crate::sync::lock(&shared.snapshot).takeoff_refusal = text.into();
+        }
         publish(&shared, &tele, &wire, now, session_t0, neutral_open);
         std::thread::sleep(Duration::from_millis(ENGINE_TICK_MS));
     }
@@ -1758,6 +2131,7 @@ fn ingest(tele: &mut TeleState, msg: &apm::MavMessage, now: Instant) {
     match msg {
         apm::MavMessage::HEARTBEAT(hb) => {
             tele.heartbeat = Some(now);
+            tele.autopilot = Some(hb.autopilot);
             tele.custom_mode = hb.custom_mode;
             tele.system_status = hb.system_status as u8;
             tele.armed = hb
@@ -1781,6 +2155,7 @@ fn ingest(tele: &mut TeleState, msg: &apm::MavMessage, now: Instant) {
                 now,
             ));
         }
+        apm::MavMessage::EXTENDED_SYS_STATE(e) => tele.landed = Some((e.landed_state, now)),
         apm::MavMessage::STATUSTEXT(st) => {
             if let Ok(text) = st.text.to_str() {
                 tele.statustext = Some((text.to_string(), now));
@@ -1794,30 +2169,29 @@ fn send_mission_item(
     wire: &mut Wire,
     peer: Peer,
     seq: u16,
-    waypoints: &[crate::mission_plan::Waypoint],
+    items: &[apm::MISSION_ITEM_INT_DATA],
 ) -> Result<(), String> {
-    let wp = waypoints
-        .get(seq as usize)
-        .ok_or_else(|| format!("El autopiloto pidió el waypoint fuera de rango #{seq}"))?;
-    let item = apm::MavMessage::MISSION_ITEM_INT(apm::MISSION_ITEM_INT_DATA {
-        param1: wp.hold_s.max(0.0) as f32,
-        param2: 0.0,
-        param3: 0.0,
-        param4: f32::NAN,
-        x: (wp.lat * 1e7).round() as i32,
-        y: (wp.lon * 1e7).round() as i32,
-        z: wp.alt_m as f32,
-        seq,
-        command: apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
-        target_system: peer.system,
-        target_component: peer.component,
-        frame: apm::MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
-        current: 0,
-        autocontinue: 1,
-    });
-    wire.send(peer, &item)
+    let mut item = items
+        .get(usize::from(seq))
+        .cloned()
+        .ok_or_else(|| format!("El autopiloto pidió el elemento fuera de rango #{seq}"))?;
+    item.target_system = peer.system;
+    item.target_component = peer.component;
+    wire.send(peer, &apm::MavMessage::MISSION_ITEM_INT(item))
         .map_err(|e| format!("Error enviando MISSION_ITEM_INT #{seq}: {e}"))?;
     Ok(())
+}
+
+/// HOME_POSITION is sent when home is set or on request, not continuously, so
+/// its age says nothing about validity: keep it for as long as the link lives.
+fn published_home(tele: &TeleState, live: bool) -> Option<HomePoint> {
+    tele.home.filter(|_| live).map(|(h, _)| h)
+}
+
+/// The HUD gate (`control_ready`) needs `Granted`. It depends on the vehicle
+/// link only: SEGURO is `Snapshot.dry`, and leaving SEGURO needs this gate open.
+pub fn vehicle_authority(live: bool, has_osd: bool) -> Option<LinkState> {
+    (live && has_osd).then_some(LinkState::Granted)
 }
 
 /// Construye el Snapshot desde TeleState (publicación en el Shared, sin locks vivos).
@@ -1881,12 +2255,7 @@ fn publish(
     s.land_ready = land_ready;
     s.stage = if live { Stage::Live } else { Stage::Connecting };
     s.status_text = status;
-    // Autoridad de control: el gate del HUD (control_ready) exige Granted.
-    s.authority = if live && !dry && osd.is_some() {
-        Some(LinkState::Granted)
-    } else {
-        None
-    };
+    s.authority = vehicle_authority(live, osd.is_some());
     s.osd = osd;
     s.osd_age_s = tele
         .pos
@@ -1901,10 +2270,7 @@ fn publish(
         .as_ref()
         .map(|(_, at)| now.duration_since(*at).as_secs_f64());
     s.batt = batt;
-    s.home = tele
-        .home
-        .filter(|(_, at)| live && now.duration_since(*at).as_secs_f64() < 60.0)
-        .map(|(h, _)| h);
+    s.home = published_home(tele, live);
     s.tx_packets = wire.tx;
     s.rx_packets = wire.rx;
     s.link_age_s = link_age;
@@ -1925,7 +2291,7 @@ mod tests {
     use super::*;
     use crate::session::LogSink;
     use crate::sticks::{GamepadProvider, GamepadReading, NullSticks};
-    use std::sync::atomic::AtomicU64;
+    use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, AtomicU8};
 
     /// MAVLink usa el mismo gate (y el mismo texto) que el FC MSP.
     #[test]
@@ -2049,7 +2415,7 @@ mod tests {
         }
         let snap = session.snapshot();
         assert_eq!(snap.stage, Stage::Live);
-        assert!(snap.dry && snap.authority.is_none() && snap.osd.is_some());
+        assert!(snap.dry && snap.authority == Some(LinkState::Granted) && snap.osd.is_some());
         assert_eq!(read_message(&remote), gcs_heartbeat());
         session.stop();
     }
@@ -2300,7 +2666,7 @@ mod tests {
         );
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let mut op = Transaction::begin(
-            Command::UploadMission(vec![waypoint(); 2], tx),
+            Command::UploadMission(vec![waypoint(); 2], 5.0, tx),
             &mut wire,
             &mut tele,
             ControlGate {
@@ -2313,9 +2679,10 @@ mod tests {
         let apm::MavMessage::MISSION_COUNT(count) = read_message(&sock) else {
             panic!("mission count")
         };
+        // ArduPilot: home item, speed item and the two waypoints.
         assert_eq!(
             (count.target_system, count.target_component, count.count),
-            (23, 1, 2)
+            (23, 1, 4)
         );
         let req = |seq, target_system, target_component| {
             apm::MavMessage::MISSION_REQUEST_INT(apm::MISSION_REQUEST_INT_DATA {
@@ -2339,7 +2706,7 @@ mod tests {
         assert!(!op.poll(&mut wire, &mut tele, Some(&ack), &log));
         assert!(!op.poll(&mut wire, &mut tele, Some(&req(1, GCS_SYSID, 0)), &log));
         assert_eq!(wire.tx, 1);
-        for seq in [0, 0, 1] {
+        for seq in [0, 0, 1, 2, 3] {
             assert!(!op.poll(&mut wire, &mut tele, Some(&req(seq, GCS_SYSID, 0)), &log));
             let apm::MavMessage::MISSION_ITEM_INT(item) = read_message(&sock) else {
                 panic!("requested item")
@@ -2352,7 +2719,18 @@ mod tests {
                     item.current,
                     item.command
                 ),
-                (23, 1, seq, 0, apm::MavCmd::MAV_CMD_NAV_WAYPOINT)
+                (
+                    23,
+                    1,
+                    seq,
+                    0,
+                    [
+                        apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+                        apm::MavCmd::MAV_CMD_DO_CHANGE_SPEED,
+                        apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+                        apm::MavCmd::MAV_CMD_NAV_WAYPOINT,
+                    ][usize::from(seq)]
+                )
             );
             if seq == 0 {
                 assert!(!op.poll(&mut wire, &mut tele, Some(&ack), &log));
@@ -2508,7 +2886,7 @@ mod tests {
         while s.snapshot().osd.is_none() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
-        let rx = s.upload_mission(&[waypoint()]).unwrap();
+        let rx = s.upload_mission(&[waypoint()], 5.0).unwrap();
         while s.snapshot().tx_packets == 0 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -2521,6 +2899,8 @@ mod tests {
         assert!(s.snapshot().dry);
     }
 
+    type SeenItem = (u16, u16, i32, i32, f32, f32, f32, u8);
+
     #[derive(Default)]
     struct Observed {
         heartbeats: AtomicU64,
@@ -2531,7 +2911,36 @@ mod tests {
         nonneutral: AtomicU64,
         arms: AtomicU64,
         takeoffs: AtomicU64,
+        /// NAV_LAND commands that reached the vehicle, applied or not.
+        land_sends: AtomicU64,
+        /// NAV_LAND commands the vehicle applied.
+        lands: AtomicU64,
+        /// COMMAND_LONGs still to lose before the vehicle sees them.
+        cmd_drop: AtomicU64,
+        /// COMMAND_ACKs still to swallow after the command took effect.
+        ack_drop: AtomicU64,
+        /// Raw `MAV_RESULT` for NAV_LAND / DISARM; negative means ACCEPTED.
+        deny_with: AtomicI32,
+        /// `custom_mode` the vehicle reports; NAV_LAND moves it to LAND.
+        mode: AtomicU32,
+        /// Raw `MAV_AUTOPILOT` of the heartbeat.
+        autopilot: AtomicU8,
+        /// (seq, command, x, y, z, param1, param2, frame) of every MISSION_ITEM_INT.
+        items: Mutex<Vec<SeenItem>>,
+        /// `count` of the last MISSION_COUNT.
+        count: AtomicU32,
         ids: Mutex<Vec<u32>>,
+    }
+
+    impl Observed {
+        fn new() -> Self {
+            Self {
+                deny_with: AtomicI32::new(-1),
+                mode: AtomicU32::new(2),
+                autopilot: AtomicU8::new(apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA as u8),
+                ..Default::default()
+            }
+        }
     }
 
     /// Vehículo mock: escucha en un puerto efímero, manda HEARTBEAT+telemetría
@@ -2564,7 +2973,7 @@ mod tests {
             let pause2 = pause.clone();
             let motors = Arc::new(AtomicBool::new(armed));
             let airborne = Arc::new(AtomicBool::new(armed));
-            let observed = Arc::new(Observed::default());
+            let observed = Arc::new(Observed::new());
             let received = observed.clone();
             let handle = std::thread::Builder::new()
                 .name("mock-vehicle".into())
@@ -2594,9 +3003,15 @@ mod tests {
                             apm::MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
                         };
                         let hb = apm::MavMessage::HEARTBEAT(apm::HEARTBEAT_DATA {
-                            custom_mode: 2, // ALT_HOLD
+                            custom_mode: received.mode.load(Ordering::SeqCst),
                             mavtype: apm::MavType::MAV_TYPE_QUADROTOR,
-                            autopilot: apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+                            autopilot: if received.autopilot.load(Ordering::SeqCst)
+                                == apm::MavAutopilot::MAV_AUTOPILOT_PX4 as u8
+                            {
+                                apm::MavAutopilot::MAV_AUTOPILOT_PX4
+                            } else {
+                                apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA
+                            },
                             base_mode,
                             system_status: if in_air {
                                 apm::MavState::MAV_STATE_ACTIVE
@@ -2788,8 +3203,30 @@ mod tests {
                 if forced {
                     observed.forced.store(true, Ordering::SeqCst);
                 }
+                if cmd == apm::MavCmd::MAV_CMD_NAV_LAND {
+                    observed.land_sends.fetch_add(1, Ordering::SeqCst);
+                }
+                let command_lost = observed
+                    .cmd_drop
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                    .is_ok();
+                if command_lost {
+                    return;
+                }
+                let deny = observed.deny_with.load(Ordering::SeqCst);
                 let result = if forbidden || forced {
                     apm::MavResult::MAV_RESULT_DENIED
+                } else if deny >= 0
+                    && matches!(
+                        cmd,
+                        apm::MavCmd::MAV_CMD_NAV_LAND | apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM
+                    )
+                    && !(cmd == apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM && param1 >= 0.5)
+                {
+                    match deny {
+                        1 => apm::MavResult::MAV_RESULT_TEMPORARILY_REJECTED,
+                        _ => apm::MavResult::MAV_RESULT_DENIED,
+                    }
                 } else {
                     match cmd {
                         apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM if param1 >= 0.5 => {
@@ -2808,20 +3245,40 @@ mod tests {
                         }
                         apm::MavCmd::MAV_CMD_NAV_LAND => {
                             airborne.store(false, Ordering::SeqCst);
+                            observed.lands.fetch_add(1, Ordering::SeqCst);
+                            observed.mode.store(
+                                if observed.autopilot.load(Ordering::SeqCst)
+                                    == apm::MavAutopilot::MAV_AUTOPILOT_PX4 as u8
+                                {
+                                    (4 << 16) | (6 << 24)
+                                } else {
+                                    ApmMode::LAND
+                                },
+                                Ordering::SeqCst,
+                            );
                         }
                         _ => {}
                     }
                     apm::MavResult::MAV_RESULT_ACCEPTED
                 };
-                let ack = apm::MavMessage::COMMAND_ACK(apm::COMMAND_ACK_DATA {
-                    command: cmd,
-                    result,
-                });
-                send_raw(socket, dst, &header, &ack);
+                let lost = observed
+                    .ack_drop
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                    .is_ok();
+                if !lost {
+                    let ack = apm::MavMessage::COMMAND_ACK(apm::COMMAND_ACK_DATA {
+                        command: cmd,
+                        result,
+                    });
+                    send_raw(socket, dst, &header, &ack);
+                }
             }
             44 if p.len() >= 2 => {
                 // MISSION_COUNT: count (u16 LE)
                 *mission_expected = u16::from_le_bytes([p[0], p[1]]);
+                observed
+                    .count
+                    .store(u32::from(*mission_expected), Ordering::SeqCst);
                 *mission_received = 0;
                 if *mission_expected > 0 {
                     let req = apm::MavMessage::MISSION_REQUEST_INT(apm::MISSION_REQUEST_INT_DATA {
@@ -2833,6 +3290,22 @@ mod tests {
                 }
             }
             73 => {
+                // Payload fields in wire order; v2 trims trailing zeros, so pad.
+                let mut f = [0u8; 40];
+                let n = usize::from(frame[1]).min(f.len());
+                f[..n].copy_from_slice(&p[..n]);
+                let f32_at = |i: usize| f32::from_le_bytes([f[i], f[i + 1], f[i + 2], f[i + 3]]);
+                let i32_at = |i: usize| i32::from_le_bytes([f[i], f[i + 1], f[i + 2], f[i + 3]]);
+                observed.items.lock().unwrap().push((
+                    u16::from_le_bytes([f[28], f[29]]),
+                    u16::from_le_bytes([f[30], f[31]]),
+                    i32_at(16),
+                    i32_at(20),
+                    f32_at(24),
+                    f32_at(0),
+                    f32_at(4),
+                    f[34],
+                ));
                 // MISSION_ITEM_INT recibido → pedir siguiente o enviar MISSION_ACK.
                 *mission_received += 1;
                 if *mission_received < *mission_expected {
@@ -2945,7 +3418,8 @@ mod tests {
         session.push(Command::Arm);
         session.push(Command::Takeoff);
         session.push(Command::Land);
-        assert!(snap.authority.is_none());
+        // SEGURO is `dry`; the vehicle link is what grants the authority.
+        assert_eq!(snap.authority, Some(LinkState::Granted));
         let before = seen.heartbeats.load(Ordering::SeqCst);
         while seen.heartbeats.load(Ordering::SeqCst) == before && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
@@ -3064,7 +3538,7 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert!(s_armed.upload_mission(&wps).is_err());
+        assert!(s_armed.upload_mission(&wps, 5.0).is_err());
         s_armed.stop();
 
         // 2. Vehículo en tierra y desarmado → handshake completo hasta MISSION_ACK.
@@ -3079,7 +3553,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         let rx = s_ground
-            .upload_mission(&wps)
+            .upload_mission(&wps, 5.0)
             .expect("en tierra debe encolar subida");
         let res = rx
             .recv_timeout(Duration::from_secs(5))
@@ -3793,5 +4267,400 @@ mod tests {
         }
         assert_eq!(session.snapshot().fc_ack.map(|ack| ack.0), Some(0));
         session.stop();
+    }
+
+    /// Polls `cond` for up to `secs` seconds.
+    fn wait_until(secs: u64, cond: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        while Instant::now() < deadline {
+            if cond() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        cond()
+    }
+
+    /// A session with SEGURO off, live telemetry and the neutral gate open.
+    fn flying_session(vehicle: &MockVehicle, tag: &str) -> MavlinkSession {
+        let mut session = MavlinkSession::new(vehicle.endpoint(), test_cfg(tag));
+        session.start();
+        assert!(
+            wait_until(6, || {
+                let snap = session.snapshot();
+                snap.stage == Stage::Live && snap.osd.is_some() && !snap.awaiting_neutral
+            }),
+            "sin telemetría ni neutro"
+        );
+        session
+    }
+
+    #[test]
+    fn safe_publishes_the_authority_that_leaving_safe_needs() {
+        let vehicle = MockVehicle::spawn_with(true, false);
+        let mut cfg = test_cfg("safe-authority");
+        cfg.dry = true;
+        let mut session = MavlinkSession::new(vehicle.endpoint(), cfg);
+        session.start();
+        assert!(wait_until(6, || {
+            let snap = session.snapshot();
+            snap.stage == Stage::Live && snap.osd.is_some()
+        }));
+        let snap = session.snapshot();
+        assert!(snap.dry);
+        assert_eq!(snap.authority, Some(LinkState::Granted));
+        assert!(snap.control_ready(), "SEGURO must not hide a live vehicle");
+        session.stop();
+    }
+
+    #[test]
+    fn land_is_resent_when_the_command_is_lost() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let session = flying_session(&vehicle, "land-lost");
+        vehicle.observed.cmd_drop.store(1, Ordering::SeqCst);
+        session.request_land();
+        let seen = &vehicle.observed;
+        assert!(
+            wait_until(4, || seen.lands.load(Ordering::SeqCst) == 1),
+            "land never reached the vehicle: {} sends",
+            seen.land_sends.load(Ordering::SeqCst)
+        );
+        assert_eq!(seen.land_sends.load(Ordering::SeqCst), 2);
+        assert!(wait_until(2, || session.snapshot().fc_ack.map(|a| a.0) == Some(0)));
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(
+            seen.land_sends.load(Ordering::SeqCst),
+            2,
+            "no more sends once accepted"
+        );
+    }
+
+    #[test]
+    fn land_stops_resending_when_the_telemetry_shows_landing() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let session = flying_session(&vehicle, "land-telemetry");
+        vehicle.observed.ack_drop.store(100, Ordering::SeqCst);
+        session.request_land();
+        let seen = &vehicle.observed;
+        assert!(wait_until(3, || seen.lands.load(Ordering::SeqCst) == 1));
+        std::thread::sleep(Duration::from_millis(2500));
+        assert_eq!(seen.land_sends.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn rejected_land_is_shown_and_not_repeated() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let session = flying_session(&vehicle, "land-denied");
+        vehicle.observed.deny_with.store(0, Ordering::SeqCst);
+        session.request_land();
+        assert!(wait_until(3, || {
+            session.snapshot().takeoff_refusal.contains("rechazó")
+        }));
+        assert_eq!(session.snapshot().fc_ack.map(|a| a.0), Some(2));
+        std::thread::sleep(Duration::from_millis(2500));
+        assert_eq!(vehicle.observed.land_sends.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn temporarily_rejected_land_is_retried_until_accepted() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let session = flying_session(&vehicle, "land-busy");
+        vehicle.observed.deny_with.store(1, Ordering::SeqCst);
+        session.request_land();
+        let seen = &vehicle.observed;
+        assert!(wait_until(4, || seen.land_sends.load(Ordering::SeqCst) >= 2));
+        seen.deny_with.store(-1, Ordering::SeqCst);
+        assert!(wait_until(4, || seen.lands.load(Ordering::SeqCst) == 1));
+    }
+
+    #[test]
+    fn land_gives_up_after_the_written_number_of_sends() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let session = flying_session(&vehicle, "land-silent");
+        vehicle.observed.cmd_drop.store(1000, Ordering::SeqCst);
+        session.request_land();
+        assert!(wait_until(9, || session
+            .snapshot()
+            .takeoff_refusal
+            .contains("sin confirmar")));
+        assert_eq!(
+            vehicle.observed.land_sends.load(Ordering::SeqCst),
+            u64::from(SAFETY_MAX_SENDS)
+        );
+    }
+
+    #[test]
+    fn land_replaces_a_transaction_waiting_for_its_ack() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let session = flying_session(&vehicle, "land-replaces");
+        // The arm command is lost: its transaction waits 3 s for an ACK.
+        vehicle.observed.cmd_drop.store(1, Ordering::SeqCst);
+        session.push(Command::Arm);
+        assert!(wait_until(2, || vehicle
+            .observed
+            .commands
+            .load(Ordering::SeqCst)
+            == 1));
+        session.request_land();
+        assert!(
+            wait_until(2, || vehicle.observed.lands.load(Ordering::SeqCst) == 1),
+            "land waited behind the arm transaction"
+        );
+    }
+
+    #[test]
+    fn land_ordered_while_the_link_is_down_goes_out_when_it_returns() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let session = flying_session(&vehicle, "land-flicker");
+        vehicle.pause.store(true, Ordering::SeqCst);
+        assert!(wait_until(8, || session.snapshot().stage != Stage::Live));
+        crate::sync::lock(&session.pending).push_back((Instant::now(), Command::Land));
+        // Several engine ticks pass with the link still down before it returns.
+        std::thread::sleep(Duration::from_millis(400));
+        vehicle.pause.store(false, Ordering::SeqCst);
+        assert!(
+            wait_until(8, || vehicle.observed.lands.load(Ordering::SeqCst) == 1),
+            "the order was lost with the link"
+        );
+    }
+
+    #[test]
+    fn safety_orders_arbitrate_with_the_transaction_in_flight() {
+        let (tx, _rx) = std::sync::mpsc::sync_channel(1);
+        let peer = Peer {
+            addr: "127.0.0.1:1".parse().unwrap(),
+            system: 1,
+            component: 1,
+        };
+        let soon = Instant::now() + Duration::from_secs(3);
+        let safety = |kind| Transaction::Safety {
+            peer,
+            kind,
+            sends: 1,
+            next_send: soon,
+            deadline: soon,
+        };
+        let upload = Transaction::Upload {
+            peer,
+            items: Vec::new(),
+            waypoints: 0,
+            next: 0,
+            reply: tx,
+            deadline: soon,
+        };
+        assert_eq!(safety_slot(None, SafetyKind::Land), SafetySlot::Start);
+        assert_eq!(
+            safety_slot(Some(&upload), SafetyKind::Land),
+            SafetySlot::Replace
+        );
+        assert_eq!(
+            safety_slot(Some(&safety(SafetyKind::Land)), SafetyKind::Land),
+            SafetySlot::Duplicate
+        );
+        assert_eq!(
+            safety_slot(Some(&safety(SafetyKind::Land)), SafetyKind::Disarm),
+            SafetySlot::Wait
+        );
+        assert_eq!(
+            safety_slot(Some(&safety(SafetyKind::Disarm)), SafetyKind::Land),
+            SafetySlot::Replace
+        );
+        assert!(survives_link_loss(&Command::Land));
+        assert!(survives_link_loss(&Command::Disarm));
+        assert!(!survives_link_loss(&Command::Arm));
+        assert!(!survives_link_loss(&Command::Takeoff));
+    }
+
+    #[test]
+    fn landing_mode_is_read_per_autopilot() {
+        let mut tele = TeleState {
+            autopilot: Some(apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA),
+            custom_mode: 9,
+            ..Default::default()
+        };
+        assert!(tele.landing_mode());
+        tele.autopilot = Some(apm::MavAutopilot::MAV_AUTOPILOT_PX4);
+        assert!(!tele.landing_mode(), "9 is not a PX4 landing mode");
+        tele.custom_mode = (4 << 16) | (6 << 24);
+        assert!(tele.landing_mode());
+    }
+
+    fn two_waypoints() -> Vec<crate::mission_plan::Waypoint> {
+        vec![
+            crate::mission_plan::Waypoint {
+                lat: 40.4167,
+                lon: -3.7037,
+                alt_m: 35.0,
+                hold_s: 2.0,
+                photo: false,
+            },
+            crate::mission_plan::Waypoint {
+                lat: 40.4172,
+                lon: -3.7031,
+                alt_m: 40.0,
+                hold_s: 0.0,
+                photo: false,
+            },
+        ]
+    }
+
+    /// Uploads `two_waypoints` at 7.5 m/s to a grounded mock and returns what it saw.
+    fn upload_to_mock(autopilot: apm::MavAutopilot) -> (usize, Arc<Observed>) {
+        let vehicle = MockVehicle::spawn_with(true, false);
+        vehicle
+            .observed
+            .autopilot
+            .store(autopilot as u8, Ordering::SeqCst);
+        let mut session = MavlinkSession::new(vehicle.endpoint(), test_cfg("upload-items"));
+        session.start();
+        assert!(wait_until(6, || {
+            let snap = session.snapshot();
+            snap.stage == Stage::Live && snap.osd.is_some()
+        }));
+        let rx = session.upload_mission(&two_waypoints(), 7.5).unwrap();
+        let done = rx.recv_timeout(Duration::from_secs(6)).unwrap().unwrap();
+        session.stop();
+        (done, vehicle.observed.clone())
+    }
+
+    #[test]
+    fn ardupilot_mission_starts_with_the_home_item_and_the_plan_speed() {
+        let (done, seen) = upload_to_mock(apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA);
+        assert_eq!(done, 2, "the caller counts waypoints, not items");
+        assert_eq!(seen.count.load(Ordering::SeqCst), 4);
+        let items = seen.items.lock().unwrap().clone();
+        let seqs: Vec<u16> = items.iter().map(|i| i.0).collect();
+        assert_eq!(seqs, [0, 1, 2, 3]);
+        // Item 0 is the home slot ArduPilot overwrites, not the first waypoint.
+        assert_eq!(items[0].1, apm::MavCmd::MAV_CMD_NAV_WAYPOINT as u16);
+        assert_eq!(items[0].7, apm::MavFrame::MAV_FRAME_GLOBAL as u8);
+        assert_eq!(items[1].1, apm::MavCmd::MAV_CMD_DO_CHANGE_SPEED as u16);
+        assert_eq!((items[1].5, items[1].6), (1.0, 7.5));
+        assert_eq!((items[2].2, items[2].3), (404_167_000, -37_037_000));
+        assert_eq!(items[2].4, 35.0);
+        assert_eq!((items[3].2, items[3].3), (404_172_000, -37_031_000));
+    }
+
+    #[test]
+    fn px4_mission_has_no_home_item_but_keeps_the_plan_speed() {
+        let (done, seen) = upload_to_mock(apm::MavAutopilot::MAV_AUTOPILOT_PX4);
+        assert_eq!(done, 2);
+        assert_eq!(seen.count.load(Ordering::SeqCst), 3);
+        let items = seen.items.lock().unwrap().clone();
+        assert_eq!(items[0].1, apm::MavCmd::MAV_CMD_DO_CHANGE_SPEED as u16);
+        assert_eq!(items[0].6, 7.5);
+        assert_eq!(items[1].1, apm::MavCmd::MAV_CMD_NAV_WAYPOINT as u16);
+        assert_eq!((items[1].0, items[1].2), (1, 404_167_000));
+        assert_eq!(items[2].0, 2);
+    }
+
+    #[test]
+    fn mission_speed_must_be_a_positive_finite_number() {
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e300] {
+            assert!(validate_speed(bad).is_err(), "{bad}");
+        }
+        assert!(validate_speed(0.5).is_ok());
+    }
+
+    fn osd_at(tele: &TeleState, now: Instant) -> Osd {
+        tele.to_osd(now).expect("position and heartbeat are fresh")
+    }
+
+    fn grounded_tele(relative_alt_mm: i32, now: Instant) -> TeleState {
+        let mut tele = TeleState {
+            peer: Some(Peer {
+                addr: "127.0.0.1:1".parse().unwrap(),
+                system: 1,
+                component: 1,
+            }),
+            ..Default::default()
+        };
+        ingest(&mut tele, &heartbeat(), now);
+        ingest(
+            &mut tele,
+            &apm::MavMessage::GLOBAL_POSITION_INT(apm::GLOBAL_POSITION_INT_DATA {
+                relative_alt: relative_alt_mm,
+                ..Default::default()
+            }),
+            now,
+        );
+        tele
+    }
+
+    #[test]
+    fn barometer_drift_on_the_ground_never_blocks_the_upload_gate() {
+        let now = Instant::now();
+        for drift_mm in [-400, -150, 120, 300, 800] {
+            let tele = grounded_tele(drift_mm, now);
+            let osd = osd_at(&tele, now);
+            assert!(
+                osd.on_ground && !osd.in_air,
+                "{drift_mm} mm: STANDBY and disarmed is on the ground"
+            );
+            assert!(tele.can_upload(now), "{drift_mm} mm");
+        }
+    }
+
+    #[test]
+    fn landed_state_from_the_autopilot_overrides_the_altitude() {
+        let now = Instant::now();
+        let mut tele = grounded_tele(800, now);
+        tele.armed = true;
+        tele.landed = Some((apm::MavLandedState::MAV_LANDED_STATE_ON_GROUND, now));
+        let osd = osd_at(&tele, now);
+        assert!(osd.on_ground && !osd.in_air);
+        tele.landed = Some((apm::MavLandedState::MAV_LANDED_STATE_IN_AIR, now));
+        tele.pos.as_mut().unwrap().0.relative_alt = 0;
+        let osd = osd_at(&tele, now);
+        assert!(!osd.on_ground && osd.in_air);
+        // A stale landed_state is ignored: armed STANDBY at 0 m falls back to the height rule.
+        tele.landed = Some((
+            apm::MavLandedState::MAV_LANDED_STATE_IN_AIR,
+            now - Duration::from_secs(30),
+        ));
+        let osd = osd_at(&tele, now);
+        assert!(osd.on_ground && !osd.in_air);
+    }
+
+    #[test]
+    fn an_armed_unclassified_vehicle_keeps_the_height_rule() {
+        assert_eq!(
+            ground_state(None, MAV_STATE_STANDBY, true, 50),
+            (true, false)
+        );
+        assert_eq!(
+            ground_state(None, MAV_STATE_STANDBY, true, 300),
+            (false, false)
+        );
+        assert_eq!(
+            ground_state(None, MAV_STATE_STANDBY, true, 900),
+            (false, true)
+        );
+        assert_eq!(
+            ground_state(None, apm::MavState::MAV_STATE_ACTIVE as u8, true, 0),
+            (false, true)
+        );
+    }
+
+    #[test]
+    fn home_survives_the_minute_after_it_was_announced() {
+        let t0 = Instant::now();
+        let mut tele = grounded_tele(0, t0);
+        ingest(
+            &mut tele,
+            &apm::MavMessage::HOME_POSITION(apm::HOME_POSITION_DATA {
+                latitude: 404_167_750,
+                longitude: -37_037_920,
+                ..Default::default()
+            }),
+            t0,
+        );
+        // Two minutes later the heartbeat is fresh but HOME_POSITION never repeated.
+        let later = t0 + Duration::from_secs(120);
+        ingest(&mut tele, &heartbeat(), later);
+        assert!(tele.live(later));
+        let home = published_home(&tele, true).expect("home must outlive 60 s");
+        assert!((home.lat - 40.416775).abs() < 1e-6);
+        assert!(published_home(&tele, false).is_none(), "no link, no home");
     }
 }

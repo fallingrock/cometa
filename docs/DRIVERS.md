@@ -36,7 +36,7 @@ El controlador (`crates/cometa/src/controller.rs`) elige el camino según `Conne
 
 - **DJI Neo**: el controlador abre la sesión del motor del Neo directamente (`drivers/neo.rs`), con reintento en frío (2 reintentos, 2 s de pausa). El tipo `NeoDriver` existe, pero la app no pasa por él.
 - **ELRS / CRSF**. `start_crsf_session` interrumpe la sesión anterior e inicia el driver en modo SEGURO. Los datos válidos del módulo y la controladora se procesan por separado.
-- **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual.
+- **F1 → Betaflight** abre el banco USB de solo lectura, sin pilotaje. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Con un perfil DroneBridge o SITL y telemetría de vehículo se puede quitar SEGURO: tras 0,25 s de neutro los sticks pilotan por `MANUAL_CONTROL`, y el despegue y el aterrizaje son órdenes explícitas. Sin ese perfil se queda en SEGURO. No está validado en vuelo.
 - La barra superior identifica la sesión activa. Muestra DEMO en sesiones simuladas, ELRS para CRSF y el driver correspondiente para BLE, Wi-Fi, UDP, MSP y MAVLink. Sin sesión muestra SIN DRON.
 
 Para añadir un driver nuevo: implementar `DroneDriver` y `DriverSession`, añadir una variante a `ConnectKind`, una rama en el controlador y un panel en CONEXIÓN. Los gates de despegue de la UI (`format.rs`) saltan las comprobaciones de home y GPS cuando el método es `msp` o `mavlink`.
@@ -127,7 +127,9 @@ El driver de vuelo antiguo sigue en `crates/core/src/drivers/betaflight.rs`, per
 
 ## MAVLink (ArduPilot / PX4)
 
-La interfaz abre una sesión UDP mediante `ConnectKind::Mavlink`. La sesión de la app se mantiene en **SEGURO**. Recibe telemetría y conserva el intercambio de mensajes de presencia. El transmisor bloquea las órdenes de armado y los ejes del mando en ese estado. La transferencia de misiones tiene sus propias comprobaciones y requiere que el vehículo esté en tierra y desarmado.
+La interfaz abre una sesión UDP mediante `ConnectKind::Mavlink`. La sesión de la app arranca en **SEGURO**. Recibe telemetría y conserva el intercambio de mensajes de presencia. Mientras dure SEGURO, el transmisor bloquea las órdenes de armado y los ejes del mando; el desarmado nunca se bloquea y el aterrizaje solo pide motores en marcha. SEGURO se quita solo con un perfil DroneBridge (`udpout:<ip>:14550`) o SITL, telemetría de vehículo fresca y la capacidad de sticks. El enlace con telemetría fresca basta para dar la autoridad de control: no depende de SEGURO. Tras 0,25 s de neutro los ejes salen como `MANUAL_CONTROL`, y armar y despegar son órdenes explícitas. Una orden de aterrizar o desarmar sustituye a la operación en curso (por ejemplo, una subida de misión) y se reenvía cada segundo, hasta 5 envíos, hasta que el autopiloto la acepta o la telemetría la confirma. Un rechazo se muestra al piloto, y si el enlace se pierde un momento la orden espera hasta 10 s a que vuelva. La transferencia de misiones tiene sus propias comprobaciones y requiere que el vehículo esté en tierra y desarmado.
+
+La subida de misión envía antes del primer waypoint un `DO_CHANGE_SPEED` con la velocidad de crucero del plan. En ArduPilot (según el `autopilot` del HEARTBEAT) antepone además el elemento 0 de casa, que el autopiloto sobrescribe, y desplaza el resto; en PX4 no hay elemento de casa. `MISSION_COUNT` y las peticiones `seq` cuentan esos elementos, y la respuesta a la interfaz sigue contando solo los waypoints del plan. La altura de retorno, el rumbo de rejilla y el margen de despeje del plan no se envían al autopiloto.
 
 Las [pruebas locales](SITL.md) usan un vehículo simulado. Queda pendiente validar la integración con ArduPilot SITL y con hardware. El vídeo externo se gestiona por separado.
 

@@ -3163,7 +3163,10 @@ fn dock_plan(app: &mut CometaApp, ui: &mut Ui, canvas_rect: Rect, home_fix: Opti
                         app.map_studio.upload_seal = None;
                         app.map_studio.error = "La evaluación ya no coincide con la misión.".into();
                     } else if let Some(sess) = &app.controller.session {
-                        match sess.upload_mission(&app.map_studio.active_plan.waypoints) {
+                        match sess.upload_mission(
+                            &app.map_studio.active_plan.waypoints,
+                            app.map_studio.active_plan.cruise_speed_ms,
+                        ) {
                             Ok(rx) => {
                                 app.map_studio.upload_rx = Some(rx);
                                 app.map_studio.note = "Subiendo misión al autopiloto…".into();

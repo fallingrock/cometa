@@ -32,7 +32,7 @@ Guía de Cometa 1.13.4. [Primer vuelo](primer-vuelo.md) · [Instalación](instal
 
 - **DJI Neo (Wi-Fi):** el único verificado en campo, con el dron en el suelo según el autor. El vuelo libre no está validado. Conecta sin el **RC-N3**: si el mando DJI está enlazado al Neo, el dron usa su enlace propietario del mando y Cometa no puede verlo por Bluetooth ni por la Wi-Fi del dron. Apaga el mando o desenlázalo del Neo y reinicia el dron antes de usar Cometa.
 - **ELRS / CRSF** se conecta por una interfaz serie compatible. Se probó en banco, sin hélices, el 2026-12-18; falta validarlo en vuelo. El perfil BETAFPV separa la entrada de vídeo y la de radio. No permite despegue, aterrizaje automático ni retorno.
-- **F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual.
+- **F1 → Betaflight** abre el banco USB de solo lectura, sin pilotaje. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Con un perfil DroneBridge o SITL y telemetría de vehículo se puede quitar SEGURO: tras 0,25 s de neutro los sticks pilotan por `MANUAL_CONTROL`, y el despegue y el aterrizaje son órdenes explícitas. Sin ese perfil se queda en SEGURO. No está validado en vuelo.
 
 Más detalle en [DRIVERS.md](DRIVERS.md).
 
