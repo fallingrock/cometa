@@ -1,0 +1,93 @@
+Abriendo el vuelo…	Opening the flight…	Ouverture du vol…	Flug wird geöffnet…	Открываем полёт…	S’està obrint el vol…	正在打开飞行记录…
+Abrir el archivo	Open the file	Ouvrir le fichier	Datei öffnen	Открыть файл	Obre el fitxer	打开文件
+Abrir el GeoJSON	Open the GeoJSON	Ouvrir le GeoJSON	GeoJSON öffnen	Открыть GeoJSON	Obre el GeoJSON	打开 GeoJSON
+Abrir el PDF	Open the PDF	Ouvrir le PDF	PDF öffnen	Открыть PDF	Obre el PDF	打开 PDF
+Abrir la carpeta	Open the folder	Ouvrir le dossier	Ordner öffnen	Открыть папку	Obre la carpeta	打开文件夹
+Abrir un CSV de telemetría	Open a telemetry CSV	Ouvrir un CSV de télémétrie	Telemetrie-CSV öffnen	Открыть CSV с телеметрией	Obre un CSV de telemetria	打开遥测 CSV
+Altura del vuelo	Height profile	Profil de hauteur	Höhenverlauf	Профиль высоты	Perfil d’altura	高度曲线
+Altura máx.	Max height	Haut. max.	Max. Höhe	Макс. высота	Altura màx.	最大高度
+Altura, batería, posición y enlace de cada vuelo, en este equipo	Height, battery, position and link of every flight, on this computer	Hauteur, batterie, position et liaison de chaque vol, sur cet ordinateur	Höhe, Akku, Position und Funk jedes Flugs, auf diesem Rechner	Высота, заряд, положение и связь каждого полёта на этом компьютере	Altura, bateria, posició i enllaç de cada vol, en aquest equip	每次飞行的高度、电量、位置和链路，保存在本机
+Altura, velocidad, batería y retraso sobre el vídeo. Sin posiciones	Height, speed, battery and delay over the video. No positions	Hauteur, vitesse, batterie et retard sur la vidéo. Sans positions	Höhe, Tempo, Akku und Verzögerung im Video. Ohne Positionen	Высота, скорость, заряд и задержка поверх видео. Без координат	Altura, velocitat, bateria i retard sobre el vídeo. Sense posicions	视频上的高度、速度、电量和延迟。不含位置
+Aquí aparecerá cada vuelo	Every flight will show up here	Chaque vol apparaîtra ici	Hier erscheint jeder Flug	Здесь появится каждый полёт	Aquí apareixerà cada vol	每次飞行都会显示在这里
+Buscar vuelos	Search flights	Chercher un vol	Flüge suchen	Поиск полётов	Cerca vols	搜索飞行记录
+Cargando el vídeo…	Loading the video…	Chargement de la vidéo…	Video wird geladen…	Загружаем видео…	S’està carregant el vídeo…	正在加载视频…
+Con datos	With data	Avec données	Mit Daten	С данными	Amb dades	带数据
+Con el dron en el aire no se reproduce vídeo	Video does not play while the drone is in the air	La vidéo n’est pas lue tant que le drone est en vol	Solange die Drohne fliegt, läuft kein Video	Пока дрон в воздухе, видео не воспроизводится	Amb el dron a l’aire no es reprodueix vídeo	无人机在空中时不播放视频
+Con el registro encendido, Cometa guarda la altura, la batería, la posición y el enlace de cada vuelo. También puedes abrir un CSV de telemetría.	With the log on, Cometa saves the height, battery, position and link of every flight. You can also open a telemetry CSV.	Avec le journal activé, Cometa enregistre la hauteur, la batterie, la position et la liaison de chaque vol. Vous pouvez aussi ouvrir un CSV de télémétrie.	Bei eingeschaltetem Protokoll speichert Cometa Höhe, Akku, Position und Funkverbindung jedes Flugs. Du kannst auch eine Telemetrie-CSV öffnen.	Когда журнал включён, Cometa сохраняет высоту, заряд, положение и связь каждого полёта. Можно также открыть CSV с телеметрией.	Amb el registre activat, Cometa desa l’altura, la bateria, la posició i l’enllaç de cada vol. També pots obrir un CSV de telemetria.	开启记录后，Cometa 会保存每次飞行的高度、电量、位置和链路。也可以打开遥测 CSV。
+Con la fecha y las posiciones. Se guardan en la carpeta de vuelos	With date and positions. Saved in the flights folder	Avec la date et les positions. Enregistrés dans le dossier des vols	Mit Datum und Positionen. Im Flugordner gespeichert	С датой и координатами. Сохраняются в папке полётов	Amb la data i les posicions. Es desen a la carpeta de vols	含日期和位置。保存在飞行文件夹
+Con las lecturas	With the readings	Avec les mesures	Mit Messwerten	С измерениями	Amb les lectures	包含读数
+Con vídeo	With video	Avec vidéo	Mit Video	С видео	Amb vídeo	有视频
+Conectar un dron	Connect a drone	Connecter un drone	Drohne verbinden	Подключить дрон	Connecta un dron	连接无人机
+Crear de nuevo	Make it again	Créer à nouveau	Neu erstellen	Создать заново	Torna’l a crear	重新生成
+Crear el informe	Make the report	Créer le rapport	Bericht erstellen	Создать отчёт	Crea l’informe	生成报告
+Datos	Data	Données	Daten	Данные	Dades	数据
+El archivo ya no está disponible	The file is no longer available	Le fichier n’est plus disponible	Die Datei ist nicht mehr verfügbar	Файл больше недоступен	El fitxer ja no està disponible	该文件已不可用
+El CSV ha cambiado. Ábrelo otra vez desde la lista.	The CSV has changed. Open it again from the list.	Le CSV a changé. Rouvrez-le depuis la liste.	Die CSV wurde geändert. Öffne sie erneut aus der Liste.	CSV-файл изменился. Откройте его снова из списка.	El CSV ha canviat. Torna a obrir-lo des de la llista.	CSV 文件已更改。请从列表中重新打开。
+El grabador descartó ~ fotogramas	The recorder dropped ~ frames	L’enregistreur a perdu ~ images	Der Rekorder hat ~ Bilder verworfen	Регистратор пропустил кадров: ~	El gravador va descartar ~ fotogrames	录制器丢弃了 ~ 帧
+El registro está apagado: los próximos vuelos no se guardarán	The log is off: the next flights will not be saved	Le journal est désactivé : les prochains vols ne seront pas enregistrés	Das Protokoll ist aus: Die nächsten Flüge werden nicht gespeichert	Журнал выключен: следующие полёты не сохранятся	El registre està apagat: els propers vols no es desaran	记录已关闭：之后的飞行不会保存
+En este momento no hay vídeo	There is no video at this moment	Pas de vidéo à cet instant	Zu diesem Zeitpunkt gibt es kein Video	В этот момент видео нет	En aquest moment no hi ha vídeo	此时刻没有视频
+En este vuelo no se guardó ninguna foto	No photo was saved on this flight	Aucune photo enregistrée pendant ce vol	In diesem Flug wurde kein Foto gespeichert	В этом полёте фото не сохранялись	En aquest vol no es va desar cap foto	本次飞行没有保存照片
+Encender el registro	Turn the log on	Activer le journal	Protokoll einschalten	Включить журнал	Activa el registre	开启记录
+Este vuelo no tiene posición GPS	This flight has no GPS position	Ce vol n’a pas de position GPS	Dieser Flug hat keine GPS-Position	У этого полёта нет GPS-позиции	Aquest vol no té posició GPS	此飞行没有 GPS 位置
+Este vuelo no tiene vídeo	This flight has no video	Ce vol n’a pas de vidéo	Dieser Flug hat kein Video	У этого полёта нет видео	Aquest vol no té vídeo	此飞行没有视频
+Fecha	Date	Date	Datum	Дата	Data	日期
+Fecha o nombre	Date or name	Date ou nom	Datum oder Name	Дата или имя	Data o nom	日期或名称
+Foto anterior	Previous photo	Photo précédente	Vorheriges Foto	Предыдущее фото	Foto anterior	上一张
+Foto del instante ~	Photo at ~	Photo à ~	Foto bei ~	Фото на ~	Foto de l’instant ~	~ 时的照片
+Foto siguiente	Next photo	Photo suivante	Nächstes Foto	Следующее фото	Foto següent	下一张
+Fotos	Photos	Photos	Fotos	Фото	Fotos	照片
+Grabando este vuelo: ~ lecturas	Logging this flight: ~ readings	Enregistrement de ce vol : ~ mesures	Dieser Flug wird protokolliert: ~ Messwerte	Запись этого полёта: ~ измерений	S’està registrant aquest vol: ~ lectures	正在记录本次飞行：~ 条读数
+Guardado: ~	Saved: ~	Enregistré : ~	Gespeichert: ~	Сохранено: ~	Desat: ~	已保存：~
+hasta ~ de altura	up to ~ high	jusqu’à ~ de hauteur	bis ~ Höhe	высота до ~	fins a ~ d’altura	最高 ~
+Hay más incidencias de las que se enseñan	There are more incidents than shown	Il y a plus d’incidents que ceux affichés	Es gibt mehr Vorfälle als angezeigt	Происшествий больше, чем показано	Hi ha més incidències de les que es mostren	事件多于所显示的
+Hora estimada	Estimated time	Heure estimée	Zeit geschätzt	Время оценочное	Hora estimada	时间为估计值
+Incompleto	Incomplete	Incomplet	Unvollständig	Неполное	Incomplet	不完整
+Informe PDF y recorrido GeoJSON	PDF report and GeoJSON track	Rapport PDF et parcours GeoJSON	PDF-Bericht und GeoJSON-Strecke	Отчёт PDF и маршрут GeoJSON	Informe PDF i recorregut GeoJSON	PDF 报告和 GeoJSON 轨迹
+Ir a este momento	Go to this moment	Aller à cet instant	Zu diesem Moment	Перейти к этому моменту	Ves a aquest moment	跳到此刻
+Ir a un instante	Go to a time	Aller à un instant	Zu einem Zeitpunkt springen	Перейти к моменту	Ves a un instant	跳到指定时间
+Lecturas	Readings	Mesures	Messwerte	Измерения	Lectures	读数
+Leyendo los vuelos guardados…	Reading the saved flights…	Lecture des vols enregistrés…	Gespeicherte Flüge werden gelesen…	Читаем сохранённые полёты…	S’estan llegint els vols desats…	正在读取已保存的飞行…
+Llevarse el vuelo	Export the flight	Exporter le vol	Flug exportieren	Экспорт полёта	Exporta el vol	导出飞行
+Los archivos	The files	Les fichiers	Die Dateien	Файлы	Els fitxers	文件
+Los originales del vuelo, tal como están en este equipo	The originals of the flight, as they are on this computer	Les originaux du vol, tels qu’ils sont sur cet ordinateur	Die Originale des Flugs, so wie sie auf diesem Rechner liegen	Оригиналы полёта, как они лежат на этом компьютере	Els originals del vol, tal com són en aquest equip	本次飞行的原始文件，保持本机原样
+Momento del vuelo	Moment of the flight	Instant du vol	Zeitpunkt im Flug	Момент полёта	Moment del vol	飞行时刻
+Más del vuelo	More about the flight	Plus sur le vol	Mehr zum Flug	Ещё о полёте	Més del vol	更多飞行信息
+Ningún vuelo coincide	No flight matches	Aucun vol ne correspond	Kein Flug passt	Нет подходящих полётов	Cap vol coincideix	没有匹配的飞行
+No se ha anotado ninguna incidencia	Nothing was noted	Aucun incident noté	Keine Vorfälle vermerkt	Происшествий не отмечено	No s’ha anotat cap incidència	没有记录到任何事件
+No se ha podido cambiar el registro: ~	The log could not be changed: ~	Impossible de modifier le journal : ~	Das Protokoll ließ sich nicht ändern: ~	Не удалось изменить журнал: ~	No s’ha pogut canviar el registre: ~	无法更改记录：~
+Para una grabación HEVC que se cortó. Crea un MP4 al lado y no toca el original	For an HEVC recording that was cut off. Makes an MP4 next to it and leaves the original alone	Pour un enregistrement HEVC interrompu. Crée un MP4 à côté sans toucher à l’original	Für eine abgebrochene HEVC-Aufnahme. Erstellt daneben eine MP4 und lässt das Original unverändert	Для прерванной записи HEVC. Создаёт MP4 рядом, не трогая оригинал	Per a un enregistrament HEVC que es va tallar. Crea un MP4 al costat i no toca l’original	用于中断的 HEVC 录像。在旁边生成 MP4，不改动原文件
+Qué fotos se ven	Which photos are shown	Photos affichées	Welche Fotos angezeigt werden	Какие фото показать	Quines fotos es veuen	显示哪些照片
+Qué imagen se ve	Which picture is shown	Image affichée	Welches Bild gezeigt wird	Какое изображение показать	Quina imatge es veu	显示哪个画面
+Qué pasó	Events	Journal	Ereignisse	События	Incidències	事件
+Qué se dibuja	What is drawn	Ce qui est tracé	Was gezeichnet wird	Что показать на графике	Què es dibuixa	绘制内容
+Qué vuelos se ven	Which flights are shown	Vols affichés	Welche Flüge angezeigt werden	Какие полёты показать	Quins vols es veuen	显示哪些飞行
+Recorrido del vuelo	Flight track	Parcours du vol	Flugstrecke	Маршрут полёта	Recorregut del vol	飞行轨迹
+Recuperando el vídeo…	Recovering the video…	Récupération de la vidéo…	Video wird gerettet…	Восстанавливаем видео…	S’està recuperant el vídeo…	正在恢复视频…
+Recuperar un vídeo interrumpido	Recover an interrupted video	Récupérer une vidéo interrompue	Abgebrochenes Video retten	Восстановить прерванное видео	Recupera un vídeo interromput	恢复中断的视频
+Recuperar un vídeo…	Recover a video…	Récupérer une vidéo…	Video retten…	Восстановить видео…	Recupera un vídeo…	恢复视频…
+Registro de vuelos	Flight log	Journal des vols	Flugprotokoll	Журнал полётов	Registre de vols	飞行记录
+Registro y recuperación	Log and recovery	Journal et récupération	Protokoll und Rettung	Журнал и восстановление	Registre i recuperació	记录与恢复
+Resumen JSON	JSON summary	Résumé JSON	JSON-Zusammenfassung	Сводка JSON	Resum JSON	JSON 摘要
+Retraso	Delay	Retard	Verzögerung	Задержка	Retard	延迟
+Retraso del enlace	Link delay	Retard de la liaison	Funkverzögerung	Задержка связи	Retard de l’enllaç	链路延迟
+Se enseña una lectura de cada ~	Showing one reading of every ~	Une mesure sur ~ est affichée	Angezeigt wird jeder ~. Messwert	Показано каждое ~-е измерение	Es mostra una lectura de cada ~	每 ~ 条读数显示一条
+Sin altura	No height	Sans hauteur	Keine Höhe	Нет высоты	Sense altura	无高度
+Sin fecha	No date	Sans date	Ohne Datum	Без даты	Sense data	无日期
+Sin posiciones, fecha ni nombres. Siempre en un archivo nuevo	No positions, date or names. Always a new file	Sans positions, date ni noms. Toujours dans un nouveau fichier	Ohne Positionen, Datum oder Namen. Immer eine neue Datei	Без координат, даты и имён. Всегда в новый файл	Sense posicions, data ni noms. Sempre en un fitxer nou	不含位置、日期和名称。总是新文件
+Todos los vuelos	All flights	Tous les vols	Alle Flüge	Все полёты	Tots els vols	所有飞行
+Un segundo adelante	Forward one second	Avancer d’une seconde	Eine Sekunde vor	На секунду вперёд	Endavant un segon	前进 1 秒
+Un segundo atrás	Back one second	Reculer d’une seconde	Eine Sekunde zurück	На секунду назад	Enrere un segon	后退 1 秒
+Valores del vuelo	Flight values	Valeurs du vol	Flugwerte	Значения полёта	Valors del vol	飞行数值
+Ver en plano	Flat map	Carte à plat	Flache Karte	Плоская карта	Mapa pla	平面地图
+Ver en su carpeta	Show in its folder	Voir dans son dossier	Im Ordner zeigen	Показать в папке	Mostra a la carpeta	在文件夹中显示
+Ver la altura en 3D	Show height in 3D	Voir la hauteur en 3D	Höhe in 3D zeigen	Показать высоту в 3D	Mostra l’altura en 3D	以 3D 查看高度
+Ver los valores	Show the values	Voir les valeurs	Werte anzeigen	Показать значения	Mostra els valors	查看数值
+Ver todo el recorrido	Show the whole track	Voir tout le parcours	Ganze Strecke zeigen	Показать весь маршрут	Mostra tot el recorregut	显示完整轨迹
+Ver todos los vuelos	Show all flights	Voir tous les vols	Alle Flüge zeigen	Показать все полёты	Mostra tots els vols	显示所有飞行
+Vuelo sin fecha	Flight without a date	Vol sans date	Flug ohne Datum	Полёт без даты	Vol sense data	无日期的飞行
+Vídeo ~	Video ~	Vidéo ~	Video ~	Видео ~	Vídeo ~	视频 ~
+~ de ~ vuelos	~ of ~ flights	~ vols sur ~	~ von ~ Flügen	~ из ~ полётов	~ de ~ vols	~ / ~ 次飞行
+~ segundos adelante	Forward ~ seconds	Avancer de ~ s	~ Sekunden vor	Вперёд на ~ с	Endavant ~ segons	前进 ~ 秒
+~ segundos atrás	Back ~ seconds	Reculer de ~ s	~ Sekunden zurück	Назад на ~ с	Enrere ~ segons	后退 ~ 秒
+~ vuelos	~ flights	~ vols	~ Flüge	Полётов: ~	~ vols	~ 次飞行
+~ vídeos no se pueden leer	~ videos cannot be read	~ vidéos illisibles	~ Videos nicht lesbar	Не читается видео: ~	~ vídeos no es poden llegir	~ 个视频无法读取

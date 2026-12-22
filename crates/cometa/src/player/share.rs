@@ -4,14 +4,11 @@ use super::{
     review::{merged_samples, Review, STALE_MS},
     subtitles, Mission, Sample,
 };
-use crate::i18n::t;
-use futures::{future::BoxFuture, FutureExt};
 use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
     thread::JoinHandle,
-    time::Duration,
 };
 
 const SOURCE_CHANGED: &str = "Los datos del vuelo han cambiado. Vuelve a abrir la sesión.";
@@ -146,9 +143,32 @@ fn bounded_json(extract: &Extract<'_>, limit: usize) -> Result<String, &'static 
     String::from_utf8(out.bytes).map_err(|_| FAILED)
 }
 
-enum Export {
+pub(crate) enum Export {
+    /// The review of the flight as JSON, with or without its readings.
     Summary { details: bool },
+    /// The subtitles of one view of one clip.
     Subtitles { index: usize, hud: bool },
+}
+
+impl Export {
+    pub(crate) fn extension(&self) -> &'static str {
+        match self {
+            Self::Summary { .. } => "json",
+            Self::Subtitles { .. } => "srt",
+        }
+    }
+
+    /// The name the save dialog starts with: it says nothing about the flight.
+    pub(crate) fn file_name(&self) -> String {
+        match self {
+            Self::Summary { .. } => "cometa-review.json".to_owned(),
+            Self::Subtitles { index, hud } => format!(
+                "cometa-{:02}-{}.srt",
+                index + 1,
+                if *hud { "hud" } else { "clean" }
+            ),
+        }
+    }
 }
 
 type ResultText = Result<(), &'static str>;
@@ -187,194 +207,64 @@ fn journal_path(path: &Path) -> bool {
     protected
 }
 
-fn selected_path(selection: Option<rfd::FileHandle>) -> Option<PathBuf> {
-    selection.map(|file| file.path().to_owned())
-}
-
-struct Choice {
-    path: BoxFuture<'static, Option<PathBuf>>,
-    what: Export,
-    mission: Arc<Mission>,
-    review: Arc<Review>,
-    ext: &'static str,
-}
-
-#[cfg(test)]
-type TestDialog = (
-    &'static str,
-    futures::channel::oneshot::Receiver<Option<PathBuf>>,
-);
-
 #[derive(Default)]
-pub(super) struct Share {
-    include_readings: bool,
-    choosing: Option<Choice>,
-    // Dropping the Rust future does not dismiss an OS dialog. Wait for
-    // dismissal before offering a new one, without retaining flight data.
-    previous_dialog: Option<BoxFuture<'static, Option<PathBuf>>>,
+pub(crate) struct Share {
     job: Option<JoinHandle<ResultText>>,
+    /// Where the running job writes.
+    target: PathBuf,
     discard_result: bool,
     result: Option<ResultText>,
-    #[cfg(test)]
-    test_dialog: Option<TestDialog>,
 }
 
 impl Share {
-    pub fn close_panel(&mut self) {
-        self.include_readings = false;
-        // A write can finish while the timeline is open. Retain its status
-        // until another export starts or the session changes.
-    }
-
-    pub fn reset(&mut self) {
-        self.close_panel();
-        // An unconfirmed choice belongs to the old mission. A confirmed
-        // write owns its immutable snapshot and may finish independently.
-        if let Some(old) = self.choosing.take() {
-            self.previous_dialog = Some(old.path);
-        }
+    pub(crate) fn reset(&mut self) {
+        // A confirmed write owns its snapshot and may finish on its own.
         self.discard_result = self.job.is_some();
         self.result = None;
     }
 
-    fn busy(&self) -> bool {
-        self.previous_dialog.is_some() || self.choosing.is_some() || self.job.is_some()
+    pub(crate) fn busy(&self) -> bool {
+        self.job.is_some()
     }
 
-    fn poll_choice(&mut self) {
-        if let Some(dialog) = &mut self.previous_dialog {
-            if dialog.as_mut().now_or_never().is_some() {
-                self.previous_dialog = None;
-            }
-            return;
-        }
-        let Some(mut pending) = self.choosing.take() else {
-            return;
-        };
-        match pending.path.as_mut().now_or_never() {
-            None => self.choosing = Some(pending),
-            Some(None) => (),
-            Some(Some(path)) => self.write(
-                pending.what,
-                pending.mission,
-                pending.review,
-                path,
-                pending.ext,
-            ),
-        }
-    }
-
-    fn complete_write(&mut self) -> Option<&'static str> {
+    fn complete_write(&mut self) -> Option<Result<PathBuf, &'static str>> {
         let job = self.job.take()?;
         let result = job.join().unwrap_or(Err(FAILED));
         let previous = std::mem::take(&mut self.discard_result);
         self.result = (!previous).then_some(result);
         match result {
-            Err(_) if previous => Some("Falló la exportación del vuelo anterior."),
-            _ => result.err(),
+            Err(_) if previous => Some(Err("Falló la exportación del vuelo anterior.")),
+            Ok(()) if previous => None,
+            _ => Some(result.map(|()| std::mem::take(&mut self.target))),
         }
     }
 
-    pub fn finish(&mut self) {
-        // Collect a choice already confirmed before closing. Never wait for
-        // a native dialog, which on macOS needs this very event loop.
-        self.poll_choice();
-        self.choosing = None;
-        self.previous_dialog = None;
+    pub(crate) fn finish(&mut self) {
         self.complete_write();
     }
 
-    pub fn poll(&mut self, ctx: &egui::Context, same_session: bool) -> Option<&'static str> {
+    pub(crate) fn poll(&mut self, same_session: bool) -> Option<Result<PathBuf, &'static str>> {
         if !same_session {
             self.reset();
         }
-        self.poll_choice();
         if self.job.as_ref().is_some_and(|j| j.is_finished()) {
             return self.complete_write();
-        }
-        if self.busy() {
-            ctx.request_repaint_after(Duration::from_millis(80));
         }
         None
     }
 
-    fn save(&mut self, what: Export, m: Arc<Mission>, review: Arc<Review>) {
-        #[cfg(test)]
-        if let Some((expected, response)) = self.test_dialog.take() {
-            self.save_with(what, m, review, |file, ext| {
-                assert_eq!(file, expected);
-                assert_eq!(ext, expected.rsplit_once('.').unwrap().1);
-                response.map(|answer| answer.unwrap())
-            });
-            return;
-        }
-        self.save_with(what, m, review, |file, ext| {
-            // Start the native sheet on the UI thread. Polling its result
-            // must not stall live video or the paired recorder.
-            rfd::AsyncFileDialog::new()
-                .set_title(t("Guardar con un nombre nuevo"))
-                .set_file_name(file)
-                .add_filter(ext, &[ext])
-                .save_file()
-                .map(selected_path)
-        });
-    }
-
-    #[cfg(test)]
-    pub(super) fn choose_test_summary(
-        &mut self,
-        rx: futures::channel::oneshot::Receiver<Option<PathBuf>>,
-    ) {
-        self.save_with(
-            Export::Summary { details: false },
-            Arc::default(),
-            Arc::default(),
-            |_, _| rx.map(|v| v.unwrap()),
-        );
-    }
-
-    fn save_with<F>(
+    /// Writes on its own thread, never over anything. One at a time.
+    pub(crate) fn write(
         &mut self,
         what: Export,
         m: Arc<Mission>,
         review: Arc<Review>,
-        choose: impl FnOnce(&str, &str) -> F,
-    ) where
-        F: std::future::Future<Output = Option<PathBuf>> + Send + 'static,
-    {
+        path: PathBuf,
+    ) {
         if self.busy() {
             return;
         }
-        self.result = None;
-        let (ext, file) = match what {
-            Export::Summary { .. } => ("json", "cometa-review.json".to_owned()),
-            Export::Subtitles { index, hud } => (
-                "srt",
-                format!(
-                    "cometa-{:02}-{}.srt",
-                    index + 1,
-                    if hud { "hud" } else { "clean" }
-                ),
-            ),
-        };
-        self.choosing = Some(Choice {
-            path: choose(&file, ext).boxed(),
-            what,
-            mission: m,
-            review,
-            ext,
-        });
-        self.poll_choice();
-    }
-
-    fn write(
-        &mut self,
-        what: Export,
-        m: Arc<Mission>,
-        review: Arc<Review>,
-        path: std::path::PathBuf,
-        ext: &str,
-    ) {
+        let ext = what.extension();
         self.result = None;
         // A picker may append the extension before returning. A complete
         // filename does not prove which file (if any) the user saw.
@@ -386,6 +276,7 @@ impl Share {
                 return;
             }
         };
+        self.target = path.clone();
         let job = std::thread::Builder::new()
             .name("cometa-review-export".into())
             .spawn(move || {
@@ -540,88 +431,6 @@ mod tests {
     }
 
     #[test]
-    fn session_switch_waits_for_the_old_dialog_before_offering_another() {
-        let dir = tempfile::tempdir().unwrap();
-        let ctx = egui::Context::default();
-        for accept in [false, true] {
-            let path = dir.path().join("old.json");
-            let mut share = Share::default();
-            let (tx, rx) = futures::channel::oneshot::channel();
-            share.choose_test_summary(rx);
-            // Repeated resets happen while the new selection is loading.
-            for _ in 0..3 {
-                share.poll(&ctx, false);
-            }
-            share.save_with(
-                Export::Summary { details: false },
-                Arc::default(),
-                Arc::default(),
-                |_, _| -> std::future::Ready<Option<PathBuf>> { panic!("a second dialog opened") },
-            );
-            tx.send(accept.then_some(path.clone())).unwrap();
-            assert_eq!(share.poll(&ctx, true), None);
-            assert!(!path.exists() && share.result.is_none() && share.job.is_none());
-            let next = dir.path().join(format!("new-{accept}.json"));
-            share.save_with(
-                Export::Summary { details: false },
-                Arc::default(),
-                Arc::default(),
-                |_, _| std::future::ready(Some(next.clone())),
-            );
-            share.finish();
-            assert!(next.exists() && !path.exists());
-        }
-    }
-
-    #[test]
-    fn chooser_keeps_ui_responsive_and_never_redirects_to_another_session() {
-        let dir = tempfile::tempdir().unwrap();
-        let ctx = egui::Context::default();
-        for action in ["cancel", "switch", "close", "save"] {
-            let path = dir.path().join(format!("{action}.json"));
-            let mut share = Share::default();
-            let (tx, rx) = futures::channel::oneshot::channel::<Option<PathBuf>>();
-            share.save_with(
-                Export::Summary { details: false },
-                Arc::default(),
-                Arc::default(),
-                |_, _| rx.map(|v| v.unwrap()),
-            );
-            for _ in 0..10 {
-                assert!(share.poll(&ctx, true).is_none());
-                assert!(share.choosing.is_some() && share.job.is_none());
-            }
-            // No second dialog can start while the first is outstanding.
-            share.save_with(
-                Export::Summary { details: true },
-                Arc::default(),
-                Arc::default(),
-                |_, _| -> std::future::Ready<Option<PathBuf>> { panic!("duplicate chooser") },
-            );
-            match action {
-                "cancel" => tx.send(None).unwrap(),
-                "switch" => {
-                    share.poll(&ctx, false);
-                    assert!(share.choosing.is_none() && share.busy());
-                    tx.send(Some(path.clone())).unwrap();
-                }
-                "close" => {
-                    share.finish();
-                    assert!(tx.send(Some(path.clone())).is_err());
-                }
-                _ => {
-                    share.close_panel();
-                    tx.send(Some(path.clone())).unwrap();
-                }
-            }
-            share.finish();
-            assert!(share.choosing.is_none() && share.job.is_none());
-            assert_eq!(path.exists(), action == "save");
-            assert_eq!(share.result, (action == "save").then_some(Ok(())));
-        }
-    }
-
-    #[test]
     fn failures_are_reported_if_the_panel_is_closed_but_never_left_on_another_flight() {
         let dir = tempfile::tempdir().unwrap();
         let blocked = dir.path().join("not-a-directory");
@@ -636,18 +445,15 @@ mod tests {
                 Arc::default(),
                 Arc::default(),
                 blocked.join("result.json"),
-                "json",
             );
-            panel.close_panel();
-            let end = std::time::Instant::now() + Duration::from_secs(5);
-            let ctx = egui::Context::default();
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
             let mut alert = None;
             while panel.job.is_some() {
                 assert!(std::time::Instant::now() < end);
-                alert = panel.poll(&ctx, same);
+                alert = panel.poll(same);
                 std::thread::yield_now();
             }
-            assert_eq!(alert, Some(expected));
+            assert_eq!(alert, Some(Err(expected)));
             assert_eq!(panel.result, same.then_some(Err(FAILED)));
         }
         assert_eq!(std::fs::read(&blocked).unwrap(), b"sentinel");
@@ -669,7 +475,6 @@ mod tests {
             Arc::default(),
             Arc::default(),
             path.clone(),
-            "json",
         );
         panel.finish();
         assert_eq!(std::fs::read_to_string(path).unwrap(), "original");
@@ -687,31 +492,27 @@ mod tests {
         let mut panel = Share::default();
         let summary = || Export::Summary { details: false };
         let dest = dir.path().join("review.JSON");
-        panel.save_with(summary(), m.clone(), r.clone(), |file, ext| {
-            assert_eq!((file, ext), ("cometa-review.json", "json"));
-            std::future::ready(Some(dest.clone()))
-        });
+        panel.write(summary(), m.clone(), r.clone(), dest.clone());
         panel.reset();
         panel.finish();
         assert!(dest.exists() && panel.result.is_none());
-        panel.save_with(summary(), m.clone(), r.clone(), |_, _| {
-            std::future::ready(Some(dir.path().join("second.json")))
-        });
+        panel.write(
+            summary(),
+            m.clone(),
+            r.clone(),
+            dir.path().join("second.json"),
+        );
         panel.finish();
         assert_eq!(panel.result, Some(Ok(())));
-        panel.save_with(
-            Export::Subtitles {
-                index: 1,
-                hud: true,
-            },
-            m,
-            r,
-            |file, ext| {
-                assert_eq!((file, ext), ("cometa-02-hud.srt", "srt"));
-                std::future::ready(None)
-            },
+        let second = Export::Subtitles {
+            index: 1,
+            hud: true,
+        };
+        assert_eq!(
+            (second.file_name().as_str(), second.extension()),
+            ("cometa-02-hud.srt", "srt")
         );
-        assert!(panel.job.is_none() && panel.result.is_none());
+        assert_eq!(summary().file_name(), "cometa-review.json");
     }
 
     #[test]
@@ -722,11 +523,11 @@ mod tests {
         let path = folder.join("flight-original.json");
         std::fs::write(&path, "original").unwrap();
         let mut panel = Share::default();
-        panel.save_with(
+        panel.write(
             Export::Summary { details: false },
             Arc::default(),
             Arc::default(),
-            |_, _| std::future::ready(Some(path.clone())),
+            path.clone(),
         );
         panel.finish();
         assert_eq!(
@@ -747,7 +548,6 @@ mod tests {
             Arc::default(),
             Arc::default(),
             folder.join("flight.json"),
-            "json",
         );
         panel.finish();
         assert_eq!(panel.result, Some(Err(FAILED)));
@@ -760,14 +560,14 @@ mod tests {
         let path = dir.path().join("existing.SRT");
         std::fs::write(&path, "previous subtitles").unwrap();
         let mut panel = Share::default();
-        panel.save_with(
+        panel.write(
             Export::Subtitles {
                 index: 0,
                 hud: false,
             },
             Arc::default(),
             Arc::default(),
-            |_, _| std::future::ready(Some(path.clone())),
+            path.clone(),
         );
         panel.finish();
         assert_eq!(panel.result, Some(Err(CONFLICT)));
@@ -784,11 +584,11 @@ mod tests {
             br#"{"id":1,"model":"DeepForest","session":"session","ts":"2026-01-21 11:25:01"}"#;
         std::fs::write(&dest, original).unwrap();
         let mut panel = Share::default();
-        panel.save_with(
+        panel.write(
             Export::Summary { details: false },
             Arc::default(),
             Arc::default(),
-            |_, _| std::future::ready(Some(dest.clone())),
+            dest.clone(),
         );
         panel.finish();
         assert_eq!(std::fs::read(dest).unwrap(), original);
@@ -800,11 +600,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("cometa-review.json");
         let mut panel = Share::default();
-        let (tx, rx) = futures::channel::oneshot::channel();
-        panel.choose_test_summary(rx);
-        tx.send(Some(dest.clone())).unwrap();
-        // Another process creates the destination before the next UI tick.
+        // Another program creates the destination between the dialog and the write.
         std::fs::write(&dest, "other program").unwrap();
+        panel.write(
+            Export::Summary { details: false },
+            Arc::default(),
+            Arc::default(),
+            dest.clone(),
+        );
         panel.finish();
         assert_eq!(std::fs::read_to_string(dest).unwrap(), "other program");
         assert_eq!(panel.result, Some(Err(CONFLICT)));
@@ -816,11 +619,11 @@ mod tests {
         let stem = dir.path().join("Resum de vol 演示");
         let mut panel = Share::default();
         let mut save = |path: PathBuf| {
-            panel.save_with(
+            panel.write(
                 Export::Summary { details: false },
                 Arc::default(),
                 Arc::default(),
-                |_, _| std::future::ready(Some(path)),
+                path,
             );
             panel.finish();
             panel.result.unwrap()
@@ -846,16 +649,11 @@ mod tests {
         change: impl FnOnce(),
     ) -> ResultText {
         let mut panel = Share::default();
-        let (tx, rx) = futures::channel::oneshot::channel();
-        panel.save_with(
-            what,
-            Arc::new(m.clone()),
-            Arc::new(Review::new(m)),
-            |_, _| rx.map(|v| v.unwrap()),
-        );
-        assert!(panel.choosing.is_some());
+        let m = Arc::new(m.clone());
+        let review = Arc::new(Review::new(&m));
+        // The files change while the save dialog is still open.
         change();
-        tx.send(Some(destination.to_owned())).unwrap();
+        panel.write(what, m, review, destination.to_owned());
         panel.finish();
         let result = panel.result.unwrap();
         assert_eq!(destination.exists(), result.is_ok());
@@ -1029,16 +827,101 @@ mod tests {
         let summary = || Export::Summary { details: false };
         let csv = dir.path().join("input.csv");
         std::fs::write(&csv, "original").unwrap();
-        panel.write(summary(), m.clone(), review.clone(), csv.clone(), "json");
+        panel.write(summary(), m.clone(), review.clone(), csv.clone());
         assert!(panel.result.unwrap().is_err());
         assert_eq!(std::fs::read_to_string(csv).unwrap(), "original");
         let path = dir.path().join("review.json");
-        panel.write(summary(), m, review, path.clone(), "json");
+        panel.write(summary(), m, review, path.clone());
         panel.finish();
         assert_eq!(panel.result, Some(Ok(())));
         let result: serde_json::Value =
             serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         assert_eq!(result["format"], "cometa.review.v1");
+    }
+
+    #[test]
+    #[ignore = "requires scripts/replay-fixture.py via COMETA_REPLAY"]
+    fn export_fixture() {
+        use crate::player::subtitle_track;
+
+        let input = std::path::PathBuf::from(std::env::var_os("COMETA_REPLAY").unwrap());
+        let mut m = Mission::csv(&input).unwrap();
+        m.attach(input.parent().unwrap());
+        // Synthetic identifying data, including a position during the video gap
+        // where readings come from the CSV.
+        m.source = "private-test-source".into();
+        m.id = "private-test-id".into();
+        m.samples[12].gps = Some([41.12345, 2.56789]);
+        m.samples[12].sats = Some(9);
+        assert_eq!(m.reading_at(12.).unwrap().gps, Some([41.12345, 2.56789]));
+        let r = Arc::new(Review::new(&m));
+        assert_eq!(r.events().len(), 1);
+        assert_eq!(r.events()[0].inspect(), 12.5);
+        // A conflicting CSV row must not replace the first frame of clip 2.
+        let mut conflict = m.clone();
+        conflict.samples[15].altitude = Some(998.);
+        let detail = json(&conflict, &r, true).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&detail).unwrap();
+        assert_eq!(v["readings"][15]["elapsed_s"], 15.);
+        assert_eq!(v["readings"][15]["altitude_m"], 15.);
+        assert_eq!(subtitle_track(&m, 3., false), Some((0, false)));
+        assert_eq!(subtitle_track(&m, 12.5, true), None);
+        assert_eq!(subtitle_track(&m, 18., true), Some((1, true)));
+        let m = Arc::new(m);
+        let dir = tempfile::tempdir().unwrap();
+        let out = std::env::var_os("COMETA_REVIEW_OUT")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| dir.path().join("review"));
+        std::fs::create_dir(&out).unwrap();
+        let mut panel = Share::default();
+        let mut write = |what: Export, path: std::path::PathBuf| {
+            panel.write(what, m.clone(), r.clone(), path);
+            panel.finish();
+            panel.result.unwrap()
+        };
+        let summary = |details| Export::Summary { details };
+        let clean = || Export::Subtitles {
+            index: 0,
+            hud: false,
+        };
+        let hud = || Export::Subtitles {
+            index: 1,
+            hud: true,
+        };
+        // Keep the four canonical outputs for verify_flight_review.py.
+        for (what, name) in [
+            (summary(false), "review"),
+            (summary(true), "readings"),
+            (clean(), "clean-01"),
+            (hud(), "hud-02"),
+        ] {
+            let path = out.join(name).with_extension(what.extension());
+            assert_eq!(write(what, out.join(name)), Ok(()), "{name}");
+            let s = std::fs::read_to_string(&path).unwrap();
+            assert!(!s.contains("17917945") && !s.contains("test flight") && !s.contains("gps"));
+            if path.extension().is_some_and(|e| e == "srt") {
+                assert!(s.contains("00:00:00,000 -->"));
+                assert!(s.contains(" --> 00:00:10,000"));
+            } else {
+                let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+                assert_eq!(v["review"]["events"][0]["kind"], "no_video");
+                assert_eq!(v.get("readings").is_some(), name == "readings");
+            }
+        }
+        // A Unicode name without an extension that another writer has taken:
+        // it is kept, and a free name gets the same subtitles.
+        let stem = dir.path().join("Vídeo de prova 演示");
+        let occupied = stem.with_extension("srt");
+        std::fs::write(&occupied, b"keep").unwrap();
+        assert_eq!(write(clean(), stem.clone()), Err(CONFLICT));
+        assert!(!stem.exists());
+        let retry = dir.path().join("Vídeo de prova 演示 2");
+        assert_eq!(write(hud(), retry.clone()), Ok(()));
+        assert_eq!(std::fs::read(&occupied).unwrap(), b"keep");
+        assert_eq!(
+            std::fs::read(retry.with_extension("srt")).unwrap(),
+            std::fs::read(out.join("hud-02.srt")).unwrap()
+        );
     }
 
     #[test]
@@ -1084,17 +967,10 @@ mod tests {
                 assert!(v.get("readings").is_none());
             }
         }
-        let mut panel = Share {
-            include_readings: true,
-            ..Default::default()
-        };
-        panel.reset();
-        assert!(!panel.include_readings);
     }
 
     #[test]
-    fn rfd_handles_respect_volume_aliases_and_retry_without_clobbering() {
-        assert!(selected_path(None).is_none());
+    fn volume_aliases_are_respected_and_a_retry_never_clobbers() {
         // APFS and NTFS volumes can differ in case and Unicode equivalence.
         // Ask this directory which names denote the existing file.
         for (picked, resolved) in [
@@ -1110,12 +986,11 @@ mod tests {
             let alias = destination.try_exists().unwrap();
             let mut panel = Share::default();
             let mut save = |name: &str| {
-                let handle = rfd::FileHandle::from(dir.path().join(name));
-                panel.save_with(
+                panel.write(
                     Export::Summary { details: false },
                     Arc::default(),
                     Arc::default(),
-                    |_, _| std::future::ready(Some(handle)).map(selected_path),
+                    dir.path().join(name),
                 );
                 panel.finish();
                 panel.result.unwrap()

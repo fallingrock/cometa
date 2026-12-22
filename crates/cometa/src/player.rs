@@ -3,18 +3,18 @@
 //! receiver, so a late reply can never appear in a different session.
 use crate::mission::{clock_sum, Mission, Sample, Track};
 use cometa_core::mp4_reader::{VideoFrame, VideoReader};
-use egui::{ColorImage, TextureHandle};
+use cometa_core::video::RgbFrame;
 use std::{
     path::PathBuf,
-    sync::mpsc,
+    sync::{mpsc, Arc},
     time::{Duration, Instant},
 };
 
-mod clock;
-mod inspector;
+pub(crate) mod clock;
 mod review;
 pub(crate) use review::{Cause, Review};
 mod share;
+pub(crate) use share::Export;
 mod subtitles;
 
 struct Worker {
@@ -72,20 +72,21 @@ impl Worker {
 #[derive(Default)]
 pub struct MissionPlayer {
     identity: Option<(String, u64)>,
-    inspector: inspector::Inspector,
-    details: Option<bool>,
-    playing: bool,
-    speed_index: usize,
-    hud: bool,
+    pub(crate) share: share::Share,
+    pub(crate) playing: bool,
+    /// Times the recorded speed; zero until chosen.
+    pub(crate) speed: f64,
+    pub(crate) hud: bool,
     last_tick: Option<Instant>,
     worker: Option<Worker>,
-    texture: Option<TextureHandle>,
+    /// The decoded image of the instant shown.
+    pub(crate) picture: Option<Arc<RgbFrame>>,
     shown_pts: Option<f64>,
     completed: Option<f64>,
-    error: Option<String>,
+    pub(crate) error: Option<String>,
 }
 
-const SPEEDS: [(&str, f64); 4] = [("1×", 1.), ("0.5×", 0.5), ("2×", 2.), ("4×", 4.)];
+pub(crate) const SPEEDS: [f64; 4] = [0.5, 1., 2., 4.];
 
 fn stale_age(s: &Sample) -> Option<f64> {
     s.link_age_ms.filter(|ms| *ms > review::STALE_MS)
@@ -116,20 +117,19 @@ fn simultaneous_reading(m: &Mission, elapsed: f64) -> Option<Sample> {
 }
 
 impl MissionPlayer {
-    fn same_session(&self, revision: u64) -> bool {
-        self.identity.as_ref().is_some_and(|(_, r)| *r == revision)
+    /// What a finished export left: where it was written, or what went wrong.
+    pub(crate) fn poll_export(&mut self, revision: u64) -> Option<Result<PathBuf, &'static str>> {
+        let same = self.identity.as_ref().is_some_and(|(_, r)| *r == revision);
+        self.share.poll(same)
     }
 
-    pub fn poll_export(&mut self, ctx: &egui::Context, revision: u64) -> Option<&'static str> {
-        self.inspector.poll_export(ctx, self.same_session(revision))
-    }
-
-    pub fn finish_export(&mut self, revision: u64) {
-        self.inspector.finish_export(self.same_session(revision));
+    /// Waits for a write that was already started.
+    pub(crate) fn finish_export(&mut self) {
+        self.share.finish();
     }
 
     fn clear(&mut self) {
-        self.texture = None;
+        self.picture = None;
         self.shown_pts = None;
         self.completed = None;
         self.error = None;
@@ -137,10 +137,14 @@ impl MissionPlayer {
     pub fn suspend(&mut self) {
         self.playing = false;
         self.last_tick = None;
+        self.release_film();
+    }
+    /// Drops the decoder and its picture; the clock goes on.
+    pub(crate) fn release_film(&mut self) {
         self.worker = None;
         self.clear();
     }
-    fn select(&mut self, mission: &Mission, revision: u64) {
+    pub(crate) fn select(&mut self, mission: &Mission, revision: u64) {
         if self
             .identity
             .as_ref()
@@ -148,17 +152,16 @@ impl MissionPlayer {
         {
             self.suspend();
             self.identity = Some((mission.id.clone(), revision));
-            self.inspector.reset();
-            self.details = None;
+            self.share.reset();
             self.hud = false;
         }
     }
-    fn advance(&mut self, time: &mut f64, duration: f64, ctx: &egui::Context) {
+    pub(crate) fn advance(&mut self, time: &mut f64, duration: f64, ctx: &egui::Context) {
         *time = time.clamp(0., duration);
         if self.playing {
             let now = Instant::now();
             if let Some(last) = self.last_tick {
-                let delta = now.duration_since(last).as_secs_f64() * SPEEDS[self.speed_index].1;
+                let delta = now.duration_since(last).as_secs_f64() * self.speed();
                 *time = (*time + delta).min(duration);
             }
             self.playing = *time < duration;
@@ -168,7 +171,14 @@ impl MissionPlayer {
             self.last_tick = None;
         }
     }
-    fn seek(&mut self, time: &mut f64, target: f64) {
+    pub(crate) fn speed(&self) -> f64 {
+        if self.speed > 0. {
+            self.speed
+        } else {
+            1.
+        }
+    }
+    pub(crate) fn seek(&mut self, time: &mut f64, target: f64) {
         self.playing = false;
         self.last_tick = None;
         *time = target;
@@ -190,19 +200,7 @@ impl MissionPlayer {
                         let frame = result?;
                         self.error = None;
                         self.shown_pts = Some(frame.time_s);
-                        let image = ColorImage::from_rgb(
-                            [frame.width as usize, frame.height as usize],
-                            &frame.rgb,
-                        );
-                        if let Some(tex) = &mut self.texture {
-                            tex.set(image, egui::TextureOptions::LINEAR);
-                        } else {
-                            self.texture = Some(ctx.load_texture(
-                                "mission-frame",
-                                image,
-                                egui::TextureOptions::LINEAR,
-                            ));
-                        }
+                        self.picture = Some(Arc::new(frame.into()));
                     }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -215,7 +213,7 @@ impl MissionPlayer {
             .completed
             .is_some_and(|last| (last - at).abs() > tolerance)
         {
-            self.texture = None;
+            self.picture = None;
             self.shown_pts = None;
             self.error = None;
         }
@@ -240,7 +238,7 @@ impl MissionPlayer {
         }
         Ok(())
     }
-    fn poll(&mut self, m: &Mission, at: f64, ctx: &egui::Context) {
+    pub(crate) fn poll(&mut self, m: &Mission, at: f64, ctx: &egui::Context) {
         let Some((clip, track)) = m.playback_clip_at(at, self.hud) else {
             self.worker = None;
             self.clear();
@@ -255,7 +253,7 @@ impl MissionPlayer {
             self.error = Some(message);
         }
     }
-    fn reading(&self, m: &Mission, at: f64) -> (Option<Sample>, bool) {
+    pub(crate) fn reading(&self, m: &Mission, at: f64) -> (Option<Sample>, bool) {
         if let Some((clip, _)) = m.playback_clip_at(at, self.hud) {
             if m.standalone.is_some() {
                 // Standalone samples are copies of the frame rows. They can
@@ -300,6 +298,14 @@ impl MissionPlayer {
         }
         (m.reading_at(at).and_then(visible_reading), false)
     }
+}
+
+/// The clip and view whose subtitles go with what is on screen.
+pub(crate) fn subtitle_track(mission: &Mission, time: f64, hud: bool) -> Option<(usize, bool)> {
+    let (clip, track) = mission.playback_clip_at(time, hud)?;
+    let index = mission.videos.iter().position(|v| std::ptr::eq(v, clip))?;
+    let hud = clip.hud.as_ref().is_some_and(|h| h.path == track.path);
+    Some((index, hud))
 }
 
 #[cfg(test)]

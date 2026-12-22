@@ -59,6 +59,20 @@ const SCREENS = [
   'maps,forest,result&page=maps',
   'maps,forest,busy&page=maps',
   'maps,forest,nosheets&page=maps',
+  'ground&page=flights',
+  'ground,open&page=flights',
+  'ground,nodata&page=flights',
+  'ground,reading&page=flights',
+  'ground,thousands&page=flights',
+  'ground,recording,journaloff,recovering&page=flights',
+  'ground,open,novideo&page=flights',
+  'ground,open,nogps&page=flights',
+  'ground,open,blank&page=flights',
+  'ground,failed&page=flights',
+  'ground,opening&page=flights',
+  'ground,open,report&page=flights',
+  'ground,open,broken&page=flights',
+  'flying,open&page=flights',
 ]
 
 const asked = process.argv.slice(2)

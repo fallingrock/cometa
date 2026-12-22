@@ -1,5 +1,8 @@
 import type { Trace } from '../bridge/types'
 
+/** A `null` height is a gap of a recorded flight: the thread stops and starts again. */
+export type Drawn = Omit<Trace, 'heights'> & { heights: (number | null)[] }
+
 const W = 1280
 const H = 44
 const BASE = 40
@@ -12,18 +15,28 @@ export const END = LAST / W
  * the edge between the picture and the instruments; in a list, the portrait of
  * a flight; in the player, its time bar.
  */
-export function threadPath(heights: number[], top: number): { line: string; at: (x: number) => number } {
+export function threadPath(
+  heights: (number | null)[],
+  top: number,
+): { line: string; at: (x: number) => number } {
   const y = (h: number) => BASE - Math.min(1, Math.max(0, h / Math.max(top, 1))) * (BASE - 4)
   const n = heights.length
+  const across = (i: number) => ((i / Math.max(1, n - 1)) * LAST).toFixed(1)
   const line = n
     ? heights
-        .map((h, i) => `${i ? 'L' : 'M'}${((i / Math.max(1, n - 1)) * LAST).toFixed(1)} ${y(h).toFixed(1)}`)
+        .map((h, i) => {
+          if (h === null) return ''
+          const starts = i === 0 || heights[i - 1] === null
+          // A lonely reading is a dot: the round end of a line without length.
+          const lonely = starts && heights[i + 1] == null && n > 1 ? 'h0.01' : ''
+          return `${starts ? 'M' : 'L'}${across(i)} ${y(h).toFixed(1)}${lonely}`
+        })
         .join('')
     : `M0 ${BASE}H${LAST}`
   return { line, at: (x) => (n ? y(heights[Math.round(x * (n - 1))] ?? 0) : BASE) }
 }
 
-export function Thread({ trace, solid, class: cls }: { trace: Trace; solid?: string; class?: string }) {
+export function Thread({ trace, solid, class: cls }: { trace: Drawn; solid?: string; class?: string }) {
   const { line, at } = threadPath(trace.heights, trace.top)
   /** A piece of the thread, a little below it. */
   const under = (from: number, to: number) => {
@@ -52,6 +65,7 @@ export function Thread({ trace, solid, class: cls }: { trace: Trace; solid?: str
         stroke="var(--color-flare)"
         stroke-width="2.5"
         stroke-linejoin="round"
+        stroke-linecap="round"
         vector-effect="non-scaling-stroke"
       />
       {trace.photos.map((x) => (

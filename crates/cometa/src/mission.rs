@@ -58,6 +58,9 @@ pub struct Mission {
     pub(crate) telemetry_file: Option<SourceFile>,
     #[serde(skip)]
     pub skipped: usize,
+    /// What the list of flights draws of it, worked out off the app's thread.
+    #[serde(skip)]
+    pub(crate) card: Option<Arc<crate::missions_ui::Card>>,
 }
 
 fn pos(a: Option<f64>, b: Option<f64>) -> Option<Point> {
@@ -265,63 +268,26 @@ impl Mission {
         })
     }
 
+    /// What of the folder's dated photos falls inside this flight.
     fn photo_candidates(&self, root: &Path) -> Vec<Photo> {
-        let mut photos = vec![];
         // A relative or mixed clock cannot establish ownership of dated media.
         if self.samples.first().is_none_or(|s| s.time < FIRST_DATE_S) {
-            return photos;
+            return Vec::new();
         }
-        for entry in entries(root) {
-            let Some(file) = entry.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if let Some(ts) = file
-                .strip_prefix("foto-")
-                .and_then(|n| n.strip_suffix(".png"))
-                .and_then(|v| local_time(v, "%Y%m%d-%H%M%S-%3f"))
-            {
-                let Some(sample) = self.photo_sample(ts, false) else {
-                    continue;
-                };
-                photos.push(Photo {
-                    time: ts,
-                    gps: sample
+        dated_media(root)
+            .into_iter()
+            .filter_map(|mut photo| {
+                let sighting = photo.confidence.is_some();
+                let sample = self.photo_sample(photo.time, sighting)?;
+                if !sighting {
+                    photo.gps = sample
                         .for_review()
                         .gps
-                        .filter(|_| (sample.time - ts).abs() < 1.5),
-                    path: entry,
-                    model: String::new(),
-                    confidence: None,
-                });
-            }
-        }
-        for folder in entries(&root.join("avistamientos")) {
-            // JSON is published last. A transaction for one sighting
-            // must not hide all other observations in the same folder.
-            for path in entries(&folder) {
-                if path.extension().is_none_or(|e| e != "json") {
-                    continue;
+                        .filter(|_| (sample.time - photo.time).abs() < 1.5);
                 }
-                let Some(event) =
-                    read_json(&path).and_then(|b| serde_json::from_slice::<Sighting>(&b).ok())
-                else {
-                    continue;
-                };
-                let Some(ts) = local_time(&event.ts, "%Y-%m-%d %H:%M:%S")
-                    .filter(|v| self.photo_sample(*v, true).is_some())
-                else {
-                    continue;
-                };
-                photos.push(Photo {
-                    time: ts,
-                    gps: pos(event.lat, event.lon),
-                    path: path.with_extension("png"),
-                    confidence: Some(event.conf),
-                    model: event.model,
-                });
-            }
-        }
-        photos
+                Some(photo)
+            })
+            .collect()
     }
 
     pub fn attach(&mut self, root: &Path) {
@@ -375,6 +341,97 @@ impl Mission {
         }
         self.videos = videos;
     }
+}
+
+/// Manual photos and sightings of a folder with the time written in them.
+fn dated_media(root: &Path) -> Vec<Photo> {
+    let mut photos = vec![];
+    for entry in entries(root) {
+        let Some(file) = entry.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if let Some(time) = file
+            .strip_prefix("foto-")
+            .and_then(|n| n.strip_suffix(".png"))
+            .and_then(|v| local_time(v, "%Y%m%d-%H%M%S-%3f"))
+        {
+            photos.push(Photo {
+                time,
+                gps: None,
+                path: entry,
+                model: String::new(),
+                confidence: None,
+            });
+        }
+    }
+    for folder in entries(&root.join("avistamientos")) {
+        // JSON is published last. A transaction for one sighting
+        // must not hide all other observations in the same folder.
+        for path in entries(&folder) {
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let Some(event) =
+                read_json(&path).and_then(|b| serde_json::from_slice::<Sighting>(&b).ok())
+            else {
+                continue;
+            };
+            let Some(time) = local_time(&event.ts, "%Y-%m-%d %H:%M:%S") else {
+                continue;
+            };
+            photos.push(Photo {
+                time,
+                gps: pos(event.lat, event.lon),
+                path: path.with_extension("png"),
+                confidence: Some(event.conf),
+                model: event.model,
+            });
+        }
+    }
+    photos
+}
+
+/// For the list: how many recordings, photos and sightings of the folder each
+/// flight would take with it. As in `attach`, what two flights could claim
+/// belongs to neither. Missions outside `root` are counted when they are opened.
+pub(crate) fn media_counts(root: &Path, list: &[Mission]) -> Vec<(bool, usize, usize)> {
+    let mut counts = vec![(false, 0, 0); list.len()];
+    let local: Vec<_> = list
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| {
+            m.standalone.is_none()
+                && m.csv_path
+                    .as_deref()
+                    .and_then(Path::parent)
+                    .is_none_or(|folder| folder == root)
+        })
+        .collect();
+    let only = |claims: &mut dyn Iterator<Item = usize>| {
+        let first = claims.next()?;
+        claims.next().is_none().then_some(first)
+    };
+    for recording in Recording::all(root) {
+        let mut claims = local
+            .iter()
+            .filter(|(_, m)| recording.belongs(m))
+            .map(|(i, _)| *i);
+        if let Some(i) = only(&mut claims) {
+            counts[i].0 = true;
+        }
+    }
+    for photo in dated_media(root) {
+        let sighting = photo.confidence.is_some();
+        let mut claims = local
+            .iter()
+            .filter(|(_, m)| m.photo_sample(photo.time, sighting).is_some())
+            .map(|(i, _)| *i);
+        if let Some(i) = only(&mut claims) {
+            counts[i].1 += 1;
+            counts[i].2 += usize::from(sighting);
+        }
+    }
+    counts
 }
 
 fn entries(root: &Path) -> impl Iterator<Item = PathBuf> {

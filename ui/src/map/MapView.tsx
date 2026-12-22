@@ -60,7 +60,9 @@ export function MapView({
   look: Look
   over?: Over
   /** Where the camera starts. Later moves go through `useMap`. */
-  start: { bounds: [Place, Place] } | { center: Place; zoom: number; bearing?: number; pitch?: number }
+  start:
+    | { bounds: [Place, Place]; padding?: { top: number; bottom: number; left: number; right: number } }
+    | { center: Place; zoom: number; bearing?: number; pitch?: number }
   children?: ComponentChildren
   class?: string
 }) {
@@ -88,7 +90,7 @@ export function MapView({
         container: box.current,
         style,
         ...start,
-        ...('bounds' in start && { fitBoundsOptions: { padding: 56, maxZoom: 17 } }),
+        ...('bounds' in start && { fitBoundsOptions: { padding: start.padding ?? 56, maxZoom: 17 } }),
         minZoom: 1.5,
         maxZoom: 21,
         maxPitch: LEAN,

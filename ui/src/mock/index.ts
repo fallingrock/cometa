@@ -1,6 +1,6 @@
 import { feed, setSlice, setStandIn } from '../bridge/client'
 import type { Page, SettingsPage, Slices } from '../bridge/types'
-import { HEADER, INSET, MAIN } from '../bridge/video'
+import { HEADER, INSET, MAIN, REPLAY } from '../bridge/video'
 import type { Family } from '../connect/types'
 import { type Lang, setLanguage } from '../lib/t'
 import * as bench from './bench'
@@ -371,6 +371,7 @@ async function picture(channel: number, src: string, w: number, h: number) {
 const LAKE = 'grafito/Embalse.jpg'
 if (!has('novideo') && !mav) picture(MAIN, has('forest') ? 'grafito/Encinar.png' : LAKE, 1280, 720)
 if (has('inset')) picture(INSET, LAKE, 640, 360)
+if (query.get('page') === 'flights') picture(REPLAY, LAKE, 960, 540)
 
 if (has('move')) {
   const start = performance.now()

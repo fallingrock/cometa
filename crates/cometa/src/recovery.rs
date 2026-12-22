@@ -1,10 +1,8 @@
-//! Offline recovery of the original stream. Never run a modal file picker or
-//! FFmpeg on the frame loop, and let an already started conversion finish.
+//! Offline recovery of the original stream. Never run FFmpeg on the frame loop,
+//! and let an already started conversion finish.
 use crate::{app::CometaApp, i18n::t, theme::Tone};
-use futures::{future::BoxFuture, FutureExt};
-use std::{path::PathBuf, thread::JoinHandle, time::Duration};
+use std::{path::PathBuf, thread::JoinHandle};
 
-const TITLE: &str = "Recuperar MP4";
 const OFFLINE: &str = "Desconecta el dron y la capturadora para recuperar vídeo.";
 const FAILED: &str = "No se pudo crear el MP4. Comprueba el HEVC y el espacio disponible.";
 const EXISTS: &str = "La copia recuperada ya existe. Se ha conservado.";
@@ -12,12 +10,11 @@ const SAVED: &str = "MP4 guardado junto al original.";
 
 #[derive(Default)]
 pub struct Recovery {
-    picker: Option<BoxFuture<'static, Option<PathBuf>>>,
     worker: Option<JoinHandle<Result<PathBuf, &'static str>>>,
     result: Option<Result<PathBuf, &'static str>>,
 }
 
-fn available(app: &CometaApp) -> bool {
+pub(crate) fn available(app: &CometaApp) -> bool {
     app.controller.idle_for_demo()
         && !app.snapshot.recording
         && !app.recorder.active()
@@ -39,52 +36,55 @@ fn recover(path: PathBuf) -> Result<PathBuf, &'static str> {
 }
 
 impl Recovery {
-    fn poll(&mut self, offline: bool) -> Option<(&'static str, Tone)> {
-        if let Some(picker) = &mut self.picker {
-            let path = picker.as_mut().now_or_never()?;
-            self.picker = None;
-            let path = path?;
-            if !offline {
-                self.result = Some(Err(OFFLINE));
-                return Some((OFFLINE, Tone::Warn));
+    pub(crate) fn busy(&self) -> bool {
+        self.worker.is_some()
+    }
+
+    /// Converts the file the pilot picked. `offline`: nothing is connected now.
+    pub(crate) fn start(&mut self, path: PathBuf, offline: bool) -> Option<(&'static str, Tone)> {
+        if !offline {
+            self.result = Some(Err(OFFLINE));
+            return Some((OFFLINE, Tone::Warn));
+        }
+        if self.worker.is_some() {
+            return None;
+        }
+        match std::thread::Builder::new()
+            .name("cometa-recover".into())
+            .spawn(move || recover(path))
+        {
+            Ok(worker) => {
+                self.worker = Some(worker);
+                None
             }
-            match std::thread::Builder::new()
-                .name("cometa-recover".into())
-                .spawn(move || recover(path))
-            {
-                Ok(worker) => self.worker = Some(worker),
-                Err(_) => {
-                    self.result = Some(Err(FAILED));
-                    return Some((FAILED, Tone::Warn));
-                }
+            Err(_) => {
+                self.result = Some(Err(FAILED));
+                Some((FAILED, Tone::Warn))
             }
         }
-        if self.worker.as_ref().is_some_and(|job| job.is_finished()) {
-            self.finish();
-            return Some(match self.result.as_ref()? {
-                Ok(_) => (SAVED, Tone::Ok),
-                Err(reason) => (*reason, Tone::Warn),
-            });
+    }
+
+    fn poll(&mut self) -> Option<(&'static str, Tone)> {
+        if !self.worker.as_ref().is_some_and(|job| job.is_finished()) {
+            return None;
         }
-        None
+        self.finish();
+        Some(match self.result.as_ref()? {
+            Ok(_) => (SAVED, Tone::Ok),
+            Err(reason) => (*reason, Tone::Warn),
+        })
     }
 
     pub fn finish(&mut self) {
-        self.picker = None;
         if let Some(job) = self.worker.take() {
             self.result = Some(job.join().unwrap_or(Err(FAILED)));
         }
     }
 }
 
-pub fn tick(app: &mut CometaApp, ctx: &egui::Context) {
-    if app.recovery.picker.is_none() && app.recovery.worker.is_none() {
-        return;
-    }
-    if let Some((message, tone)) = app.recovery.poll(available(app)) {
+pub fn tick(app: &mut CometaApp) {
+    if let Some((message, tone)) = app.recovery.poll() {
         app.toast(t(message), tone);
-    } else {
-        ctx.request_repaint_after(Duration::from_millis(100));
     }
 }
 
@@ -93,19 +93,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cancelled_picker_or_new_live_session_cannot_launch_conversion() {
+    fn a_session_opened_while_choosing_the_file_stops_the_conversion() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("flight.hevc");
         std::fs::write(&path, b"recording").unwrap();
-        let mut task = Recovery {
-            picker: Some(std::future::ready(None).boxed()),
-            ..Default::default()
-        };
-        assert_eq!(task.poll(true), None);
-        assert!(task.picker.is_none() && task.worker.is_none());
-        task.picker = Some(std::future::ready(Some(path.clone())).boxed());
-        assert_eq!(task.poll(false), Some((OFFLINE, Tone::Warn)));
-        assert!(task.worker.is_none());
+        let mut task = Recovery::default();
+        assert_eq!(task.start(path.clone(), false), Some((OFFLINE, Tone::Warn)));
+        assert!(!task.busy());
         assert_eq!(std::fs::read(path).unwrap(), b"recording");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
@@ -135,14 +129,12 @@ mod tests {
             .unwrap()
             .success());
         let raw = std::fs::read(&src).unwrap();
-        let mut task = Recovery {
-            picker: Some(std::future::ready(Some(src.clone())).boxed()),
-            ..Default::default()
-        };
-        let until = std::time::Instant::now() + Duration::from_secs(10);
-        while task.poll(true).is_none() {
+        let mut task = Recovery::default();
+        assert_eq!(task.start(src.clone(), true), None);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while task.poll().is_none() {
             assert!(std::time::Instant::now() < until);
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let out = task.result.unwrap().unwrap();
         assert_eq!(out, src.with_extension("recovered.mp4"));
@@ -195,11 +187,8 @@ mod tests {
         let copy = path.with_extension("recovered.mp4");
         std::fs::write(&path, b"original").unwrap();
         std::fs::write(&copy, b"previous").unwrap();
-        let mut task = Recovery {
-            picker: Some(std::future::ready(Some(path.clone())).boxed()),
-            ..Default::default()
-        };
-        task.poll(true);
+        let mut task = Recovery::default();
+        task.start(path.clone(), true);
         task.finish();
         assert_eq!(task.result, Some(Err(EXISTS)));
         assert_eq!(std::fs::read(copy).unwrap(), b"previous");

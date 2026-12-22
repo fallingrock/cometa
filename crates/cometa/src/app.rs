@@ -375,9 +375,6 @@ pub struct CometaApp {
     pub weather: crate::weather::Weather,
     /// ADS-B opt-in: sin red hasta que el piloto lo activa.
     pub traffic: crate::traffic::Traffic,
-    /// MISIÓN → Historial: búsqueda y filtro de galería.
-    pub mission_query: String,
-    pub mission_filter: String,
     /// Endpoint MAVLink del panel de conexión (udpin/udpout).
     pub mavlink_endpoint: String,
     /// Host del preset DroneBridge. El endpoint resultante es `udpout:<host>:14550`.
@@ -419,6 +416,7 @@ pub struct CometaApp {
     real_flight_min_cell_mv: Option<u32>,
     pub recorder: crate::record::Recorder,
     pub recovery: crate::recovery::Recovery,
+    pub(crate) flights: flights::Flights,
     pub layout: crate::layout::Editor,
     /// Pilot position, the drone's last known one and the HUD minimap.
     pub tracker: crate::minimap::Tracker,
@@ -748,8 +746,6 @@ impl CometaApp {
             stream: Default::default(),
             weather: Default::default(),
             traffic: Default::default(),
-            mission_query: String::new(),
-            mission_filter: "Todos".to_string(),
             mavlink_endpoint: link.0,
             dronebridge_host: link.1,
             revisions: cometa_core::sync::RevisionBus::new(),
@@ -804,6 +800,7 @@ impl CometaApp {
             real_flight_min_cell_mv: None,
             recorder: crate::record::Recorder::default(),
             recovery: crate::recovery::Recovery::default(),
+            flights: Default::default(),
             layout: crate::layout::Editor::load(),
             tracker,
             lab: crate::lab::Lab::new(),
@@ -888,6 +885,7 @@ impl CometaApp {
         }
         if let Some(csv) = opts.start_replay.filter(|_| app.bench.is_none()) {
             app.missions.select_csv(&csv);
+            app.flights.open = true;
             app.menu_open = true;
             app.menu_tab = Tab::Replay;
         }
@@ -1319,15 +1317,19 @@ impl CometaApp {
                     {
                         if let Some(mission) = report.completed.take() {
                             self.missions.choose(mission);
-                            self.missions.page = crate::atlas_ui::Page::History;
+                            self.flights.open = true;
                             self.show_tab(Tab::Replay);
                         }
                     }
                     report.apply(&mut self.missions);
+                    self.flights.exporting = None;
                     self.toast("Informe PDF y GeoJSON guardados", Tone::Info);
                 }
                 Ok(None) => {}
-                Err(e) => self.toast(format!("Informe · {e}"), Tone::Warn),
+                Err(e) => {
+                    self.flights.exporting = None;
+                    self.toast(format!("Informe · {e}"), Tone::Warn);
+                }
             }
         }
         if self.recorder.active() && !self.video_live && self.capture.is_none() {
@@ -3268,17 +3270,6 @@ impl CometaApp {
         open_path(&cred::config_dir());
     }
 
-    pub fn pick_replay(&mut self) {
-        let file = rfd::FileDialog::new()
-            .set_title("Abrir telemetría CSV")
-            .set_directory(cred::flights_dir())
-            .add_filter("CSV de telemetría", &["csv"])
-            .add_filter("Todos", &["*"])
-            .pick_file();
-        let Some(path) = file else { return };
-        self.missions.select_csv(&path);
-    }
-
     pub fn confirm_steam(&mut self) {
         self.open_confirm(
             t("¿Cerrar Steam?"),
@@ -3447,14 +3438,6 @@ impl CometaApp {
     // ------------------------------------------------------------------
     // Teclado
     // ------------------------------------------------------------------
-
-    fn player_visible(&self) -> bool {
-        self.menu_open
-            && self.menu_tab == Tab::Replay
-            && !self.reviewing_lesson()
-            && self.missions.page == crate::atlas_ui::Page::Player
-            && !self.map_studio.open
-    }
 
     fn in_stream_settings(&self) -> bool {
         self.menu_open
@@ -5473,10 +5456,7 @@ impl CometaApp {
         self.keep_trace();
         connect::tick(self);
         plan::tick(self);
-        crate::recovery::tick(self, ctx);
-        if let Some(error) = self.player.poll_export(ctx, self.missions.selection) {
-            self.toast(crate::i18n::t(error).to_owned(), Tone::Warn);
-        }
+        crate::recovery::tick(self);
         // El mando no debe ejecutar Y/B/Vista mientras haya un diálogo o el
         // menú abierto: el piloto está respondiendo a algo.
         self.sync_modal(ctx);
@@ -5488,9 +5468,7 @@ impl CometaApp {
         if !self.in_stream_settings() {
             self.stream.leave();
         }
-        if !self.player_visible() {
-            self.player.suspend();
-        }
+        flights::tick(self, ctx);
         self.take_frame(ctx);
         self.chat.tick();
         if let Some(t) = self.demo_toast.take() {
@@ -5553,7 +5531,7 @@ impl CometaApp {
         }
         self.journal.close();
         self.updater.shutdown();
-        self.player.finish_export(self.missions.selection);
+        self.player.finish_export();
         self.recovery.finish();
     }
 }

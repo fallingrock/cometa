@@ -133,7 +133,9 @@ export const PROBE = `(() => {
     const style = getComputedStyle(el)
     const box = el.getBoundingClientRect()
     if (box.width < 2 || el.disabled || !el.checkVisibility() || style.pointerEvents === 'none' || el.closest('.sr-only, [aria-hidden=true], .maplibregl-marker')) continue
-    if (covered(el)) bad.push('covered: ' + (el.getAttribute('aria-label') ?? el.textContent.trim()).slice(0, 50))
+    // A mark without words may be drawn under a control.
+    const name = el.getAttribute('aria-label') || el.textContent.trim()
+    if ((name || !el.matches('span, p')) && covered(el)) bad.push('covered: ' + (name || el.tagName).slice(0, 50))
   }
   for (const el of document.querySelectorAll('button, p, h1, h2, h3, label, dt, dd, span, legend')) {
     const style = getComputedStyle(el)

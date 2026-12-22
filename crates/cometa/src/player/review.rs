@@ -237,13 +237,14 @@ impl Review {
         &self.events
     }
 
+    #[cfg(test)]
     pub(super) fn has_video_gap(&self) -> bool {
         !self.by_kind[Cause::NoVideo as usize].is_empty()
     }
 
     // Intervals of one kind do not overlap. Search each series separately:
     // a short, expired warning must not hide a longer active interval.
-    pub(super) fn current_event(&self, time: f64) -> Option<&Event> {
+    pub(crate) fn current_event(&self, time: f64) -> Option<&Event> {
         [
             Cause::RecorderDrop,
             Cause::StaleTelemetry,

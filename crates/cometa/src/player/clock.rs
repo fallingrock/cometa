@@ -2,7 +2,7 @@
 
 /// Use the same millisecond grid as dt_text_ms. Only the leading component
 /// can exceed 59. Never truncate a paste or silently clamp an invalid request.
-pub(super) fn parse(input: &str, duration: f64) -> Option<f64> {
+pub(crate) fn parse(input: &str, duration: f64) -> Option<f64> {
     fn number(part: &str) -> Option<u64> {
         if !part.bytes().all(|c| c.is_ascii_digit()) {
             return None;

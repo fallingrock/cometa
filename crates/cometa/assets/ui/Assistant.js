@@ -1,1 +1,1 @@
-import{P as e,a as t,w as n}from"./layout.js";function r(){return n(t,{title:e(`Asistente`),children:null})}export{r as default};
+import{I as e,a as t,w as n}from"./layout.js";function r(){return n(t,{title:e(`Asistente`),children:null})}export{r as default};

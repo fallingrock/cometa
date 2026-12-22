@@ -73,7 +73,7 @@ fn wait_for(p: &mut MissionPlayer, m: &Mission, at: f64, ctx: &egui::Context) {
     let since = Instant::now();
     loop {
         p.poll(m, at, ctx);
-        if p.texture.is_some() || p.error.is_some() {
+        if p.picture.is_some() || p.error.is_some() {
             break;
         }
         assert!(since.elapsed() < Duration::from_secs(8), "timeout at {at}");
@@ -212,10 +212,10 @@ fn final_stop_holds_the_last_image_and_offers_subtitles_on_the_actual_track() {
     assert_eq!(at, end);
     assert!(!p.playing);
     wait_for(&mut p, &m, at, &ctx);
-    assert!(p.texture.is_some(), "{:?}", p.error);
+    assert!(p.picture.is_some(), "{:?}", p.error);
     assert!((p.shown_pts.unwrap() - 3.917).abs() < 0.000_001);
     assert_eq!(p.reading(&m, at).0.unwrap().battery, Some(81.));
-    let (index, hud) = inspector::subtitle_track(&m, at, p.hud).unwrap();
+    let (index, hud) = subtitle_track(&m, at, p.hud).unwrap();
     assert_eq!((index, hud), (0, false));
     let captions = subtitles::srt(&m, index, hud).unwrap();
     assert!(
@@ -292,14 +292,14 @@ fn seeking_to_end_preserves_interior_gaps_and_trailing_telemetry() {
         p.hud = hud;
         p.seek(&mut at, m.playback_duration());
         wait_for(&mut p, &m, at, &ctx);
-        assert!(p.texture.is_some(), "{:?}", p.error);
-        assert_eq!(inspector::subtitle_track(&m, at, hud), Some((1, hud)));
+        assert!(p.picture.is_some(), "{:?}", p.error);
+        assert_eq!(subtitle_track(&m, at, hud), Some((1, hud)));
         assert!(subtitles::srt(&m, 1, hud).is_ok());
         for gap in [10., 12., 14.999] {
             p.seek(&mut at, gap);
             p.poll(&m, at, &ctx);
-            assert!(p.texture.is_none() && p.worker.is_none());
-            assert!(inspector::subtitle_track(&m, at, hud).is_none());
+            assert!(p.picture.is_none() && p.worker.is_none());
+            assert!(subtitle_track(&m, at, hud).is_none());
         }
     }
     // At a nonzero offset, subtraction would put 18.95 just inside 3.95.
@@ -308,7 +308,7 @@ fn seeking_to_end_preserves_interior_gaps_and_trailing_telemetry() {
     second.hud.as_mut().unwrap().duration = 3.95;
     for gap in [18.95, 19., 25.] {
         assert!(m.playback_clip_at(gap, false).is_none());
-        assert!(inspector::subtitle_track(&m, gap, true).is_none());
+        assert!(subtitle_track(&m, gap, true).is_none());
     }
     m.samples.truncate(20);
     m.samples.last_mut().unwrap().time = EPOCH as f64 + 18.95;
@@ -406,33 +406,33 @@ fn paired_clips_use_presentation_time_and_clear_late_frames() {
     assert_eq!(p.shown_pts, Some(5.), "{:?}", p.error);
     assert_eq!(p.reading(&m, 5.).0.unwrap().battery, Some(87.));
     p.poll(&m, 12., &ctx);
-    assert!(p.texture.is_none() && p.worker.is_none());
+    assert!(p.picture.is_none() && p.worker.is_none());
     assert_eq!(p.reading(&m, 12.).0.unwrap().battery, Some(87.));
     assert!(!p.reading(&m, 12.).1);
     wait_for(&mut p, &m, 18., &ctx);
     assert_eq!(p.shown_pts, Some(3.));
     p.hud = true;
     p.poll(&m, 18., &ctx);
-    assert!(p.texture.is_none());
+    assert!(p.picture.is_none());
     wait_for(&mut p, &m, 18., &ctx);
     assert!(p.worker.as_ref().unwrap().path.ends_with("hud.mp4"));
     let mut cursor = 18.;
     p.playing = true;
     p.seek(&mut cursor, 2.1);
-    assert!(p.texture.is_none() && !p.playing);
+    assert!(p.picture.is_none() && !p.playing);
     p.poll(&m, cursor, &ctx);
     assert!(p.worker.as_ref().unwrap().pending.is_some());
     let other = Mission::default();
     p.select(&other, 2);
     p.poll(&other, 0., &ctx);
-    assert!(p.texture.is_none() && p.worker.is_none());
+    assert!(p.picture.is_none() && p.worker.is_none());
     p.select(&m, 3);
     wait_for(&mut p, &m, 5., &ctx);
     assert_eq!(p.shown_pts, Some(5.));
     let mut missing = m.videos[0].clean.clone().unwrap();
     missing.path = dir.join("missing.mp4");
     assert!(p.load(&missing, 1., &ctx).is_ok());
-    assert!(p.texture.is_none());
+    assert!(p.picture.is_none());
     p.suspend();
     remove_playback_fixture(dir);
 }
@@ -454,7 +454,7 @@ fn same_duration_replacement_cannot_reuse_old_frame_data_or_subtitles() {
     let ctx = egui::Context::default();
     wait_for(&mut p, &m, 5., &ctx);
     assert_eq!(p.error.as_deref(), Some(changed));
-    assert!(p.texture.is_none() && p.shown_pts.is_none());
+    assert!(p.picture.is_none() && p.shown_pts.is_none());
     p.suspend();
     remove_playback_fixture(dir);
 }
@@ -719,6 +719,152 @@ fn reverse_seek_matches_continuous_playback() {
         assert!(reader.frame_at(-0.1).is_err());
         assert!(reader.frame_at(11.).is_err());
     }
+}
+
+/// Run against the same paired recording on Windows and macOS without a
+/// display, a controller, or a connection to an aircraft. Ten complete cycles
+/// through the orders of the page. The default is thirty minutes, a short
+/// rehearsal is available for CI.
+#[test]
+#[ignore = "30-minute desktop soak; requires scripts/replay-fixture.py"]
+fn review_soak() {
+    use crate::app::CometaApp;
+    use crate::bridge::Args;
+    use crate::menu::Tab;
+    use serde_json::{json, Value};
+    let path = PathBuf::from(std::env::var_os("COMETA_REPLAY").expect("synthetic replay path"));
+    let seconds = std::env::var("COMETA_SOAK_SECONDS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(1800)
+        .clamp(10, 7200);
+    let mut system = sysinfo::System::new();
+    let pid = sysinfo::get_current_pid().unwrap();
+    let (mut app, ctx) = crate::app::interaction::isolated_app();
+    app.menu_open = true;
+    app.menu_tab = Tab::Replay;
+    app.missions.refresh = false;
+    let order = |app: &mut CometaApp, name: &str, args: Value| {
+        let zone = if name.starts_with("film.") {
+            crate::app::film::ZONE
+        } else {
+            crate::app::flights::ZONE
+        };
+        (zone.command)(app, &ctx, name, &Args::of(args)).unwrap();
+    };
+    let seek = |app: &mut CometaApp, to: f64| order(app, "film.seek", json!({"to": to}));
+    let original = fs::read(&path).unwrap();
+    let mut turns = 0;
+    let mut frames = 0;
+    let mut transitions = [[false; 3]; 2];
+    for cycle in 1..=10 {
+        let start = Instant::now();
+        let mut m = Mission::csv(&path).unwrap();
+        m.attach(path.parent().unwrap());
+        assert_eq!(m.videos.len(), 2);
+        let id = crate::report::report_id(&m);
+        app.missions.history = vec![std::sync::Arc::new(m)];
+        app.menu_tab = Tab::Replay;
+        order(&mut app, "flights.open", json!({"id": id}));
+        while app.missions.review.is_none() {
+            app.web_tick(&ctx);
+            assert!(
+                start.elapsed() < Duration::from_secs(8),
+                "flight never opened"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let mission = app.missions.chosen.clone().unwrap();
+        let wide = cycle % 2 == 0;
+        order(&mut app, "film.hud", json!({"on": wide}));
+        let mut seek_ms = Vec::new();
+        for (pos, expected) in [(5., 5.), (18., 3.), (2., 2.)] {
+            let since = Instant::now();
+            seek(&mut app, pos);
+            while app.player.picture.is_none() {
+                app.web_tick(&ctx);
+                assert!(app.player.error.is_none(), "{:?}", app.player.error);
+                assert!(since.elapsed() < Duration::from_secs(8), "timeout at {pos}");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!((app.player.shown_pts.unwrap() - expected).abs() <= 0.034);
+            seek_ms.push(since.elapsed().as_millis());
+        }
+        seek(&mut app, 12.);
+        app.web_tick(&ctx);
+        assert!(app.player.picture.is_none());
+        // A short CI cycle cannot play the entire flight. Approach each
+        // boundary on both tracks and let playback cross it without seeking.
+        let from = match (seconds, cycle) {
+            (30..300, 3 | 4) => 9.,
+            (30..300, 5 | 6) => 14.,
+            (30..300, 7 | 8) => 24.,
+            _ => 0.,
+        };
+        seek(&mut app, from);
+        order(&mut app, "film.play", json!({"on": true}));
+        let seen = &mut transitions[usize::from(wide)];
+        let mut first_clip = false;
+        let mut gap = false;
+        let mut previous_frame = None;
+        let mut advanced = false;
+        let mut valid_frames = 0;
+        let mut frame_times = vec![];
+        while start.elapsed() < Duration::from_secs_f64(seconds as f64 / 10.) {
+            let tick = Instant::now();
+            app.web_tick(&ctx);
+            assert!(app.player.error.is_none(), "{:?}", app.player.error);
+            let at = app.missions.cursor_s;
+            if (10.0..15.0).contains(&at) {
+                assert!(app.player.picture.is_none() && app.player.shown_pts.is_none());
+                let (sample, from_frame) = app.player.reading(&mission, at);
+                assert!(!from_frame && (sample.unwrap().altitude.unwrap() - at).abs() < 0.001);
+                seen[0] |= first_clip;
+                gap = true;
+            }
+            if let Some(pts) = app.player.shown_pts {
+                let (clip, _) = mission.playback_clip_at(at, app.player.hud).unwrap();
+                assert!((clip.offset + pts - at).abs() < 0.25);
+                let frame_time = clip.offset + pts;
+                advanced |= previous_frame.is_some_and(|last| frame_time > last);
+                previous_frame = Some(frame_time);
+                first_clip |= at < 10.;
+                seen[1] |= gap && at >= 15.;
+                valid_frames += 1;
+            }
+            if !app.player.playing {
+                assert_eq!(at, mission.playback_duration());
+                seen[2] = true;
+                order(&mut app, "film.play", json!({"on": true}));
+            }
+            turns += 1;
+            frame_times.push(tick.elapsed().as_micros());
+            std::thread::sleep(Duration::from_millis(33).saturating_sub(tick.elapsed()));
+        }
+        assert!(valid_frames > 0);
+        if seconds >= 30 {
+            assert!(advanced, "playback stalled during cycle {cycle}");
+        }
+        frames += valid_frames;
+        // Leaving the page lets go of the decoder.
+        app.menu_tab = Tab::Settings;
+        app.web_tick(&ctx);
+        assert!(app.player.worker.is_none() && app.player.picture.is_none() && !app.player.playing);
+        order(&mut app, "flights.close", json!({}));
+        frame_times.sort_unstable();
+        system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+        let process = system.process(pid).unwrap();
+        println!("cycle={cycle} rss_kib={} handles={:?} seeks_ms={seek_ms:?} turn_p95_us={} displayed={valid_frames} elapsed={:.2}",
+            process.memory()/1024,process.open_files(), frame_times[frame_times.len()*95/100],start.elapsed().as_secs_f64());
+    }
+    assert_eq!(original, fs::read(&path).unwrap());
+    if seconds >= 30 {
+        assert_eq!(
+            transitions, [[true; 3]; 2],
+            "expected gap entry, video resumption and end on both tracks"
+        );
+    }
+    println!("review soak complete: {turns} turns, {frames} displayed, no decoder errors");
 }
 
 /// Exercise local copies only. Never log paths, timestamps, positions or pictures.

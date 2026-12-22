@@ -3222,6 +3222,54 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "done": null
     }
   ],
+  "film": [
+    null,
+    {
+      "at": 0,
+      "length": 0,
+      "playing": false,
+      "speed": 0,
+      "video": "absent",
+      "why": null,
+      "clip": null,
+      "hud": null,
+      "both": false,
+      "warning": "stale_telemetry",
+      "reading": {
+        "alt": null,
+        "speed": null,
+        "battery": null,
+        "sats": null,
+        "age": 0
+      },
+      "position": null,
+      "heading": null
+    },
+    {
+      "at": 0,
+      "length": 0,
+      "playing": false,
+      "speed": 0,
+      "video": "absent",
+      "why": null,
+      "clip": null,
+      "hud": null,
+      "both": false,
+      "warning": null,
+      "reading": {
+        "alt": 0,
+        "speed": 0,
+        "battery": 0,
+        "sats": 0,
+        "age": 0
+      },
+      "position": [
+        0,
+        0
+      ],
+      "heading": 0
+    }
+  ],
   "flight": [
     {
       "source": "clip",
@@ -3474,6 +3522,48 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "climb",
         "distance"
       ]
+    }
+  ],
+  "flights": [
+    {
+      "loading": false,
+      "rows": "flight/rows-0.json",
+      "open": false,
+      "journal": {
+        "on": true,
+        "recording": 0
+      },
+      "recovering": false
+    },
+    {
+      "loading": false,
+      "rows": "flight/rows-0.json",
+      "open": false,
+      "journal": {
+        "on": true,
+        "recording": null
+      },
+      "recovering": false
+    },
+    {
+      "loading": false,
+      "rows": "flight/rows-0.json",
+      "open": true,
+      "journal": {
+        "on": true,
+        "recording": null
+      },
+      "recovering": false
+    },
+    {
+      "loading": true,
+      "rows": null,
+      "open": false,
+      "journal": {
+        "on": true,
+        "recording": null
+      },
+      "recovering": false
     }
   ],
   "forest": [
@@ -4553,6 +4643,31 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "crashed": false
     }
   ],
+  "review": [
+    {
+      "state": "failed",
+      "message": "El CSV está vacío o no tiene el formato esperado"
+    },
+    {
+      "state": "loading"
+    },
+    {
+      "state": "ready",
+      "data": "flight/0/data.json",
+      "report": false,
+      "exporting": false,
+      "saving": false,
+      "saved": "cometa-review.json"
+    },
+    {
+      "state": "ready",
+      "data": "flight/0/data.json",
+      "report": false,
+      "exporting": false,
+      "saving": false,
+      "saved": null
+    }
+  ],
   "scene": [
     null,
     {
@@ -4922,6 +5037,29 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
   "view": [
     {
       "page": "connect",
+      "at": null,
+      "lang": "es",
+      "viewer": false,
+      "hud": true,
+      "fullscreen": false,
+      "parts": [
+        "heading",
+        "horizon",
+        "speed",
+        "height",
+        "battery",
+        "summary",
+        "link",
+        "map"
+      ],
+      "still": false,
+      "unseen": 0,
+      "update": null,
+      "version": "0",
+      "os": "mac"
+    },
+    {
+      "page": "flights",
       "at": null,
       "lang": "es",
       "viewer": false,

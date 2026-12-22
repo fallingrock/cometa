@@ -401,7 +401,7 @@ impl Traffic {
                 key_ready,
             ));
         }
-        let historical = app.missions.replay_cursor().is_some();
+        let historical = app.flights.reviewing();
         self.expire(Instant::now());
         self.drain(app, historical);
     }

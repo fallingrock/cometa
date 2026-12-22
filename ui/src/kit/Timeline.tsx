@@ -1,7 +1,7 @@
-import type { Tone, Trace } from '../bridge/types'
+import type { Tone } from '../bridge/types'
 import { clamp, clock, cx } from '../lib/format'
 import { FILL } from './layout'
-import { END, Thread, threadPath } from './Thread'
+import { type Drawn, END, Thread, threadPath } from './Thread'
 
 export interface Moment {
   /** Seconds from the start. */
@@ -28,7 +28,7 @@ export function Timeline({
   class: cls,
 }: {
   label: string
-  trace: Trace
+  trace: Drawn
   /** Seconds. */
   length: number
   at: number

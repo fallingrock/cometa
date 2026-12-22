@@ -1,25 +1,29 @@
 //! Mission archive and manually downloaded, pan/zoomable WMS sheets.
+use crate::missions_ui::{self, Card};
 use crate::{
     mission::{self, Mission},
     player::Review,
 };
-use cometa_core::{
-    atlas::{self, Point},
-    cred,
-};
-use egui::TextureHandle;
+use cometa_core::cred;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
     thread::JoinHandle,
 };
 
-type Selection = (Mission, Vec<Thumb>, Arc<Review>, Vec<PathBuf>);
+/// What a selection brings from its thread.
+struct Selection {
+    mission: Mission,
+    review: Arc<Review>,
+    moved: Vec<PathBuf>,
+    /// The folder of its report, when one is already there.
+    report: Option<PathBuf>,
+    detail: serde_json::Value,
+}
 enum SelectionFailure {
     Csv { path: PathBuf, stale: bool },
     StaleRecording(String),
 }
-type Thumb = Option<(PathBuf, egui::ColorImage)>;
 
 /// A CSV identifies its readings by content. The directory determines which
 /// recordings and photos can be attached when opening its History entry.
@@ -29,47 +33,24 @@ pub(crate) fn same_history_entry(a: &Mission, b: &Mission) -> bool {
             == b.csv_path.as_deref().and_then(Path::parent)
 }
 
-#[derive(Default, PartialEq, Eq, Clone, Copy)]
-pub enum Page {
-    #[default]
-    History,
-    Map,
-    Player,
-    Charts,
-}
-
-/// A point on the selected recording. Never add it to the live drone marks,
-/// which also drive navigation and flight planning.
-#[derive(Clone, Copy)]
-pub(crate) struct ReplayCursor {
-    projected: Point,
-    elapsed: f64,
-}
-
 #[derive(Default)]
 pub struct Center {
-    pub page: Page,
     pub refresh: bool,
     pub report: Option<PathBuf>,
     pub history: Vec<Arc<Mission>>,
-    pub(crate) library_view: crate::missions_ui::LibraryView,
     pub chosen: Option<Arc<Mission>>,
     pub(crate) review: Option<Arc<Review>>,
     loading: Option<JoinHandle<Vec<Mission>>>,
     selecting: Option<JoinHandle<Result<Selection, SelectionFailure>>>,
-    reloading: Option<(Arc<Mission>, f64)>,
-    pub photos: Vec<(PathBuf, TextureHandle)>,
-    pub message: String,
+    /// Everything about the chosen flight, ready for the page.
+    pub(crate) detail: Option<Arc<serde_json::Value>>,
     pub map: Map,
-    pub following: bool,
     imported: Vec<Arc<Mission>>,
     pub import_error: bool,
     pub stale_csv: bool,
     pub(crate) stale_recording: Option<String>,
-    cleared: bool,
     pub selection: u64,
     pub cursor_s: f64,
-    pub charts: crate::missions_ui::charts::Charts,
 }
 impl Center {
     pub fn new() -> Self {
@@ -79,76 +60,26 @@ impl Center {
             ..Default::default()
         }
     }
+    pub(crate) fn reading_history(&self) -> bool {
+        self.refresh || self.loading.is_some()
+    }
     pub fn is_loading(&self) -> bool {
         self.refresh || self.loading.is_some() || self.selecting.is_some()
     }
 
-    fn recording(&self) -> Option<&Mission> {
-        self.chosen
-            .as_deref()
-            .filter(|m| !self.following && !m.samples.is_empty())
-    }
-
-    /// A simulation can be running in the background while an unrelated
-    /// flight is being reviewed. Never label the simulator origin as its home.
-    pub(crate) fn hide_demo_marks(&self, demo: bool) -> bool {
-        demo && !self.following && self.chosen.is_some()
-    }
-
-    pub(crate) fn replay_cursor(&self) -> Option<ReplayCursor> {
-        let mut sample = self.recording()?.reading_at(self.cursor_s)?;
-        sample.sanitize();
-        Some(ReplayCursor {
-            projected: atlas::project(sample.gps?),
-            elapsed: self.cursor_s,
-        })
-    }
-
-    pub(crate) fn center_replay_cursor(&mut self) -> bool {
-        let Some(cursor) = self.replay_cursor() else {
-            return false;
-        };
-        self.map.center_on(cursor);
-        true
-    }
-
     pub fn clear_selection(&mut self) {
-        self.following = false;
         self.chosen = None;
         self.review = None;
-        self.photos.clear();
+        self.detail = None;
+        self.report = None;
         self.selecting = None;
-        self.reloading = None;
         self.import_error = false;
         self.stale_csv = false;
         self.stale_recording = None;
-        self.cleared = true;
         self.selection = self.selection.wrapping_add(1);
         self.cursor_s = 0.;
-        self.charts = Default::default();
     }
-    /// Manual refresh must reconsider media ownership even when journal
-    /// timestamps have not changed. Automatic report completion only needs
-    /// to refresh the list and keeps its newly published links.
-    pub(crate) fn refresh_history(&mut self) {
-        self.refresh = true;
-        self.report = None;
-        if self.following {
-            return;
-        }
-        let previous = self
-            .chosen
-            .take()
-            .map(|m| (m, self.cursor_s))
-            .or_else(|| self.reloading.take());
-        if let Some(previous) = previous {
-            self.clear_selection();
-            self.reloading = Some(previous);
-        }
-    }
-
     pub fn select_csv(&mut self, path: &Path) {
-        self.page = Page::Charts;
         self.read_csv(path.to_owned(), None);
     }
     pub fn choose(&mut self, m: Arc<Mission>) {
@@ -190,32 +121,31 @@ impl Center {
         read: impl FnOnce() -> Result<(Mission, Vec<PathBuf>), SelectionFailure> + Send + 'static,
     ) {
         self.clear_selection();
+        let lent = format!("flight/{}/", self.selection);
         self.selecting = Some(std::thread::spawn(move || {
             let (mut m, moved) = read()?;
             m.attach(&cred::flights_dir());
             if m.standalone.is_some() && m.videos.is_empty() {
                 return Err(SelectionFailure::StaleRecording(m.id));
             }
-            let thumbs = m
-                .photos
-                .iter()
-                .take(24)
-                .map(|p| {
-                    let frame = crate::models::open_image(&p.path).ok()?;
-                    let rgb = image::RgbImage::from_raw(frame.width, frame.height, frame.rgb)?;
-                    let thumb = image::DynamicImage::ImageRgb8(rgb)
-                        .resize_to_fill(260, 146, image::imageops::FilterType::Triangle)
-                        .into_rgb8();
-                    Some((
-                        p.path.clone(),
-                        egui::ColorImage::from_rgb([260, 146], &thumb),
-                    ))
-                })
-                .collect();
             // Analyze the immutable snapshot once on this worker. A discarded
             // selection cannot publish its review to a different mission.
             let review = Arc::new(Review::new(&m));
-            Ok((m, thumbs, review, moved))
+            m.card = Some(Card::of(&m).into());
+            let detail = missions_ui::detail(&m, &review, &lent);
+            let reports = cred::flights_dir();
+            let folder = reports.join("reports").join(crate::report::report_id(&m));
+            let report = crate::report::ReportFile::Pdf
+                .open_target(&reports, &folder)
+                .filter(|pdf| pdf.is_file())
+                .map(|_| folder);
+            Ok(Selection {
+                mission: m,
+                review,
+                moved,
+                report,
+                detail,
+            })
         }));
     }
     pub(crate) fn poll_selection(&mut self, ctx: &egui::Context) {
@@ -224,12 +154,15 @@ impl Center {
         }
     }
 
-    fn poll(&mut self, ctx: &egui::Context) {
+    pub(crate) fn poll(&mut self, ctx: &egui::Context) {
         if self.refresh && self.loading.is_none() {
             self.stale_recording = None;
-            self.loading = Some(std::thread::spawn(
-                || mission::history(&cred::flights_dir()),
-            ));
+            self.loading = Some(std::thread::spawn(|| {
+                let root = cred::flights_dir();
+                let mut list = mission::history(&root);
+                missions_ui::index(&root, &mut list);
+                list
+            }));
             self.refresh = false;
         }
         if self.loading.as_ref().is_some_and(|j| j.is_finished()) {
@@ -252,27 +185,6 @@ impl Center {
                     .retain(|other| !same_history_entry(other, entry));
                 self.history.insert(0, entry.clone());
             }
-            // A scan already in flight at the click may still return the old
-            // catalogue. Wait for the requested scan. A newer selection or
-            // transition to live has already cleared the reload request.
-            if !self.refresh && self.selecting.is_none() {
-                if let Some((old, cursor)) = self.reloading.take() {
-                    if let Some(latest) = self.history.iter().find(|m| same_history_entry(m, &old))
-                    {
-                        // A replaced standalone must still pass the original
-                        // stamp check before it can inherit a playback cursor.
-                        self.choose(if old.standalone.is_some() {
-                            old.clone()
-                        } else {
-                            latest.clone()
-                        });
-                        self.reloading = Some((old, cursor));
-                    } else if old.csv_path.is_some() {
-                        self.import_error = true;
-                        self.stale_csv = true;
-                    }
-                }
-            }
             if let Some(active) = &self.chosen {
                 if let Some(latest) = self.history.iter().find(|m| {
                     same_history_entry(m, active)
@@ -282,27 +194,17 @@ impl Center {
                     self.choose(latest.clone());
                 }
             }
-            if self.page != Page::Map
-                && !self.cleared
-                && !self.following
-                && self.chosen.is_none()
-                && self.selecting.is_none()
-            {
-                if let Some(m) = self.history.first() {
-                    self.choose(m.clone());
-                }
-            }
         }
         if self.selecting.as_ref().is_some_and(|j| j.is_finished()) {
             let result = self.selecting.take().unwrap().join();
-            let reloading = self.reloading.take();
-            if let Ok(Ok((m, thumbs, review, moved))) = result {
-                if let Some((old, cursor)) = reloading {
-                    // A newly attached clip can precede the journal. Keep the
-                    // same instant even when the playback origin moves.
-                    self.cursor_s =
-                        (cursor + (old.first() - m.first())).clamp(0., m.playback_duration());
-                }
+            if let Ok(Ok(Selection {
+                mission: m,
+                review,
+                moved,
+                report,
+                detail,
+            })) = result
+            {
                 let m = Arc::new(m);
                 if let Some(path) = m.csv_path.as_ref() {
                     let same = |other: &Arc<Mission>| {
@@ -332,17 +234,8 @@ impl Center {
                         self.history.insert(0, m.clone());
                     }
                 }
-                self.cleared = false;
-                self.photos = thumbs
-                    .into_iter()
-                    .flatten()
-                    .map(|(path, img)| {
-                        (
-                            path,
-                            ctx.load_texture("mission-photo", img, egui::TextureOptions::LINEAR),
-                        )
-                    })
-                    .collect();
+                self.report = report;
+                self.detail = Some(Arc::new(detail));
                 self.chosen = Some(m);
                 self.review = Some(review);
             } else if let Ok(Err(SelectionFailure::StaleRecording(id))) = result {
@@ -364,27 +257,15 @@ impl Center {
     }
 }
 
-/// Where the mission archive is looking, and the official zones it shares.
+/// The folder of the maps and the official zones the mission archive shares.
 #[derive(Default)]
 pub struct Map {
-    pub center: Point,
-    pub frame_track: bool,
-    pub span: f64,
     pub root: PathBuf,
     pub enaire: crate::enaire::Enaire,
 }
 impl Map {
-    fn center_on(&mut self, cursor: ReplayCursor) {
-        self.frame_track = false;
-        self.center = cursor.projected;
-        self.span = self.span.clamp(60., 800.);
-    }
-
     fn new() -> Self {
         Self {
-            center: atlas::packs::Area::gps(-9.65, 35.6, 4.6, 44.1).center(),
-            frame_track: false,
-            span: 2_350_000.,
             root: cred::config_dir().join("maps"),
             enaire: crate::enaire::Enaire::new(),
         }
@@ -394,77 +275,6 @@ impl Map {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn replay_map() -> Center {
-        let mut center = Center::default();
-        let sample = |time, gps| cometa_core::replay::ReplaySample {
-            time,
-            gps,
-            ..Default::default()
-        };
-        center.chosen = Some(Arc::new(Mission {
-            samples: vec![
-                sample(100., Some([10., 20.])),
-                sample(102., Some([12., 22.])),
-                sample(103., None),
-                sample(104., Some([14., 24.])),
-                sample(112., Some([15., 25.])),
-            ],
-            ..Default::default()
-        }));
-        center.cursor_s = 1.;
-        center.map.span = 3_000.;
-        center.map.frame_track = true;
-        center
-    }
-
-    #[test]
-    fn replay_cursor_shares_the_timeline_without_bridging_missing_gps_or_following_live() {
-        let mut center = replay_map();
-        let cursor = center.replay_cursor().unwrap();
-        assert_eq!(cursor.elapsed, 1.);
-        assert_eq!(cursor.projected, atlas::project([11., 21.]));
-        assert!(center.center_replay_cursor());
-        assert_eq!(center.map.center, cursor.projected);
-        assert!(!center.map.frame_track);
-        assert_eq!(center.map.span, 800.);
-        for at in [-1., 2.5, 3., 3.5, 8., 13., f64::NAN] {
-            center.cursor_s = at;
-            assert!(center.replay_cursor().is_none());
-            assert!(!center.center_replay_cursor());
-            assert_eq!(center.map.center, cursor.projected);
-        }
-        center.cursor_s = 12.;
-        assert_eq!(
-            center.replay_cursor().unwrap().projected,
-            atlas::project([15., 25.])
-        );
-        center.following = true;
-        assert!(center.replay_cursor().is_none());
-        assert!(!center.center_replay_cursor());
-        center.clear_selection();
-        assert!(center.replay_cursor().is_none());
-    }
-
-    #[test]
-    fn replay_cursor_ignores_invalid_and_stale_fixes() {
-        let mut center = replay_map();
-        center.cursor_s = 0.;
-        for (gps, sats, age) in [
-            ([0., 0.], None, None),
-            ([91., 5.], None, None),
-            ([10., f64::NAN], None, None),
-            ([10., 20.], Some(0), None),
-            ([10., 20.], Some(8), Some(1_001.)),
-            ([10., 20.], Some(8), Some(4_001.)),
-        ] {
-            let first = &mut Arc::make_mut(center.chosen.as_mut().unwrap()).samples[0];
-            first.gps = Some(gps);
-            first.sats = sats;
-            first.link_age_ms = age;
-            assert!(center.replay_cursor().is_none());
-        }
-    }
 
     fn finish(c: &mut Center) {
         let ctx = egui::Context::default();
@@ -533,6 +343,20 @@ mod tests {
         assert!(center.review.is_some());
     }
 
+    fn entry(center: &Center, m: &Mission) -> Arc<Mission> {
+        let found = center.history.iter().find(|e| same_history_entry(e, m));
+        found.cloned().unwrap_or_else(|| Arc::new(m.clone()))
+    }
+    /// What the page does: back to the list, which reads again, and into the flight.
+    fn reopen(center: &mut Center) {
+        let active = center.chosen.clone().unwrap();
+        center.clear_selection();
+        center.refresh = true;
+        finish(center);
+        center.choose(entry(center, &active));
+        finish(center);
+    }
+
     #[test]
     fn selecting_changed_or_removed_csv_requires_explicit_reimport() {
         let dir = tempfile::tempdir().unwrap();
@@ -567,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn manual_refresh_rechecks_added_removed_and_ambiguous_media_without_moving_the_cursor() {
+    fn reopening_a_flight_rechecks_added_removed_and_ambiguous_media() {
         use std::fs;
 
         crate::app::isolated_home();
@@ -603,13 +427,11 @@ mod tests {
         image::RgbImage::new(4, 4).save(root.join(photo)).unwrap();
         center.report = Some(tmp.path().join("old-report"));
         let revision = center.selection;
-        center.refresh_history();
+        reopen(&mut center);
         assert_ne!(center.selection, revision);
-        assert!(center.chosen.is_none() && center.review.is_none() && center.report.is_none());
-        finish(&mut center);
-        assert_eq!(center.cursor_s, 1.25);
+        assert!(center.report.is_none());
         assert_eq!(center.review.as_ref().unwrap().readable_clips, 1);
-        assert_eq!(center.photos.len(), 1);
+        assert_eq!(center.chosen.as_ref().unwrap().photos.len(), 1);
         assert_eq!(center.imported[0].videos.len(), 1);
 
         // Same end timestamp, but neither file can own the media uniquely.
@@ -619,14 +441,15 @@ mod tests {
         // profile. The ambiguous MP4 must stay accessible independently.
         let refresh_archive = |center: &mut Center| {
             let archive = root.clone();
-            center.refresh_history();
-            center.refresh = false;
+            let active = center.chosen.take().unwrap();
+            center.clear_selection();
             center.loading = Some(std::thread::spawn(move || mission::history(&archive)));
+            finish(center);
+            center.choose(entry(center, &active));
             finish(center);
         };
         refresh_archive(&mut center);
-        assert_eq!(center.cursor_s, 0.75);
-        assert!(center.photos.is_empty());
+        assert!(center.chosen.as_ref().unwrap().photos.is_empty());
         assert_eq!(center.review.as_ref().unwrap().readable_clips, 0);
         let active = center.chosen.as_ref().unwrap();
         assert!(active.videos.is_empty() && active.photos.is_empty());
@@ -652,51 +475,17 @@ mod tests {
         refresh_archive(&mut center);
         assert_eq!(center.history.len(), 1);
         assert!(center.history[0].standalone.is_none());
-        assert_eq!(center.cursor_s, 1.25);
         assert_eq!(center.review.as_ref().unwrap().readable_clips, 1);
-        assert_eq!(center.photos.len(), 1);
+        assert_eq!(center.chosen.as_ref().unwrap().photos.len(), 1);
         fs::remove_dir_all(folder).unwrap();
-        center.cursor_s = 0.1;
-        center.refresh_history();
-        finish(&mut center);
-        assert_eq!(center.cursor_s, 0.);
+        reopen(&mut center);
         assert!(center.chosen.as_ref().unwrap().videos.is_empty());
-        assert_eq!(center.photos.len(), 1);
+        assert_eq!(center.chosen.as_ref().unwrap().photos.len(), 1);
 
         fs::remove_file(csv).unwrap();
-        center.refresh_history();
-        finish(&mut center);
+        reopen(&mut center);
         assert!(center.stale_csv && center.imported.is_empty());
-        assert!(center.chosen.is_none() && center.review.is_none() && center.photos.is_empty());
-    }
-
-    #[test]
-    fn manual_refresh_never_overrides_a_newer_selection_or_live_following() {
-        crate::app::isolated_home();
-        let dir = tempfile::tempdir().unwrap();
-        let first = dir.path().join("primero.csv");
-        let next = dir.path().join("segundo.csv");
-        std::fs::write(&first, "ts,alt_m\n0,1\n2,2").unwrap();
-        std::fs::write(&next, "ts,alt_m\n0,88\n1,89").unwrap();
-        let mut center = Center::default();
-        center.select_csv(&first);
-        finish(&mut center);
-        center.cursor_s = 1.5;
-        center.refresh_history();
-        center.poll(&egui::Context::default());
-        center.select_csv(&next);
-        finish(&mut center);
-        assert_eq!(
-            center.chosen.as_ref().unwrap().csv_path.as_ref(),
-            Some(&next)
-        );
-        assert_eq!(center.cursor_s, 0.);
-        center.refresh_history();
-        center.clear_selection();
-        center.following = true;
-        finish(&mut center);
-        assert!(center.following && center.chosen.is_none());
-        assert!(center.review.is_none() && center.reloading.is_none());
+        assert!(center.chosen.is_none() && center.review.is_none() && center.detail.is_none());
     }
 
     #[test]
