@@ -30,19 +30,22 @@ Los créditos no implican respaldo de los autores a Cometa.
   PNOA-LiDAR), [CC BY 4.0 scne.es](https://www.scne.es/). Cometa muestra el crédito
   «MDT · IGN · CC BY 4.0 scne.es» junto al de PNOA sobre el vídeo del simulador. Los
   regenera `scripts/build-demo-world.py`.
-- **Noto Sans SC**. Subconjunto tipográfico para la interfaz de Cometa,
-  generado a partir de [Google Fonts](https://github.com/google/fonts/tree/main/ofl/notosanssc),
-  peso 450. SIL Open Font License 1.1 en crates/cometa/assets/fonts/OFL-SC.txt.
-- **Inter**. © 2020 The Inter Project Authors. Inter a 14 pt ópticos,
+- **Interfaz**. Preact y Preact Signals (MIT) y MapLibre GL JS (BSD de 3 cláusulas). Los avisos
+  completos están en [interface-licenses.md](crates/cometa/assets/ui/interface-licenses.md), que
+  se genera al compilarla. Los estilos parten de Tailwind CSS (MIT, © Tailwind Labs, Inc.).
+- **Big Shoulders** (titulares y cifras). © 2019 The Big Shoulders Project Authors,
+  https://github.com/xotypeco/big_shoulders.
+  [SIL Open Font License 1.1](crates/cometa/assets/fonts/OFL-BigShoulders.txt).
+- **Inter** (panel web). © 2020 The Inter Project Authors. Inter a 14 pt ópticos,
   pesos 400, 500, 600 y 700, generados con FontTools a partir de
   [Google Fonts](https://github.com/google/fonts/tree/main/ofl/inter).
   [SIL Open Font License 1.1](crates/cometa/assets/fonts/OFL-Inter.txt).
 - **Lucide**. Iconos de la cabina y del menú con [licencias ISC y MIT](crates/cometa/assets/grafito/Lucide.txt).
-- **Geist y Geist Mono** (marca, grabación y cifras cuando falta Menlo). SIL Open Font License 1.1.
+- **Geist y Geist Mono** (interfaz y grabación). SIL Open Font License 1.1.
   © The Geist Project Authors, https://github.com/vercel/geist-font. El texto
   completo está en `crates/cometa/assets/fonts/OFL.txt` y se ve en AJUSTES ›
   Acerca de.
-- **Crates de Rust** (egui/eframe, tokio, reqwest, rustls, serde, sha2, qrcode, ort,
+- **Crates de Rust** (wry, tao, muda, tungstenite, tokio, reqwest, rustls, serde, sha2, qrcode, ort,
   btleplug, windows, image, ab_glyph, pmtiles y el resto de `Cargo.lock`). Casi todos son MIT o
   Apache-2.0. Para listarlos con su licencia: `cargo tree` o `cargo about`.
 

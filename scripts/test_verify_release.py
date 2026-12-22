@@ -236,7 +236,8 @@ class ReleaseTests(unittest.TestCase):
             self.installer("1.2.0")
             release.verify_package(self.dist)
             with ZipFile(self.dist / release.ZIP) as z:
-                for name in ("OFL.txt", "OFL-SC.txt", "OFL-Inter.txt", "Lucide.txt"):
+                for name in ("OFL.txt", "OFL-BigShoulders.txt", "OFL-Inter.txt", "Lucide.txt",
+                             "interface-licenses.md"):
                     self.assertIn("licenses/" + name, z.namelist())
             with patch.object(portable, "exercise") as launch:
                 portable.check_upgrade(previous, self.dist, self.root)

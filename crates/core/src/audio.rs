@@ -131,7 +131,6 @@ pub fn dispatch(cue: AlertCue, volume: f32) -> Dispatch {
         || !volume.is_finite()
         || volume <= 0.01
         || std::env::var("COMETA_NO_AUDIO").as_deref() == Ok("1")
-        || std::env::var_os("COMETA_SCREENSHOT").is_some()
     {
         return Dispatch::Suppressed;
     }

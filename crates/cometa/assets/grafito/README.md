@@ -9,4 +9,4 @@ La aplicación incluye los recursos en el binario. No consulta FigCraft, un nave
 * `Embalse.jpg` es la imagen de ejemplo incluida en el diseño. Solo aparece como ejemplo identificado en los ensayos de cámara.
 * Los PNG se prepararon con resvg. Para actualizar una textura, conserva el área de dibujo del SVG y el factor indicado. Comprueba en la cabina el ajuste a 1× y 2× antes de sustituirla.
 
-Inter está incluido en cuatro pesos, con tamaño óptico 14. Consulta las [licencias de Inter](../fonts/OFL-Inter.txt), [Geist](../fonts/OFL.txt) y [Noto Sans SC](../fonts/OFL-SC.txt). En macOS se consulta Menlo en el sistema. Las demás plataformas usan Geist Mono para las cifras. Las imágenes de vídeo grabadas usan el mismo recurso monoespaciado en ambas plataformas para conservar su geometría.
+La interfaz usa Big Shoulders, Geist y Geist Mono; el chino sale de la fuente del sistema. El panel web usa Inter. Consulta las licencias de [Big Shoulders](../fonts/OFL-BigShoulders.txt), [Geist](../fonts/OFL.txt) e [Inter](../fonts/OFL-Inter.txt). Las imágenes de vídeo grabadas usan Geist Mono en todas las plataformas para conservar su geometría.

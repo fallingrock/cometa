@@ -51,6 +51,7 @@ export default defineConfig({
     outDir: `${CRATE}/assets/ui`,
     emptyOutDir: true,
     target: ['chrome120', 'safari17'],
+    license: { fileName: 'interface-licenses.md' },
     // Fixed names: the bundle is committed so that `cargo build` needs no Node.
     rollupOptions: {
       output: {

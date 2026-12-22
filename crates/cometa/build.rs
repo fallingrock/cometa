@@ -27,6 +27,12 @@ fn main() {
                     .any(|kind| ext == *kind)
                 })
             })
+            // Only the web panel uses Inter, and it brings its own copy.
+            .filter(|path| {
+                !path
+                    .file_stem()
+                    .is_some_and(|name| name.to_string_lossy().starts_with("Inter"))
+            })
             .collect();
         files.sort();
         for path in files {

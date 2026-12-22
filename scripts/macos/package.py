@@ -9,6 +9,9 @@ from functools import lru_cache
 from pathlib import Path
 from subprocess import run as invoke
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from verify_release import ui_licenses  # noqa: E402
+
 
 def run(*a):
     return subprocess.check_output(a, text=True)
@@ -74,9 +77,8 @@ lic = res / "Licenses"
 lic.mkdir()
 for name in ["LICENSE", "THIRD-PARTY.md", "CHANGELOG.md"]:
     shutil.copyfile(repo / name, lic / name)
-shutil.copyfile(repo / "crates/cometa/assets/grafito/Lucide.txt", lic / "Lucide.txt")
-for name in ["OFL-SC.txt", "OFL.txt", "OFL-Inter.txt"]:
-    shutil.copyfile(repo / "crates/cometa/assets/fonts" / name, lic / name)
+for source in ui_licenses().values():
+    shutil.copyfile(source, lic / source.name)
 for name in ["LICENSE", "ThirdPartyNotices.txt"]:
     shutil.copyfile(d / "ort" / name, lic / ("onnxruntime-" + name))
 
@@ -141,6 +143,10 @@ plist = {
     "CFBundleShortVersionString": version,
     "CFBundleDevelopmentRegion": "en",
     "NSHighResolutionCapable": True,
+    # The interface is a page that the app serves to itself on 127.0.0.1.
+    "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
+    # A covered window is still flying: the system must not slow its timers down.
+    "LSAppNapIsDisabled": True,
     "LSMinimumSystemVersion": ".".join(map(str, minimum)),
     "LSApplicationCategoryType": "public.app-category.utilities",
     "NSBluetoothAlwaysUsageDescription": "Cometa uses Bluetooth to find and pair with a nearby drone when you connect.",

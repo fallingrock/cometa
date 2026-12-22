@@ -159,11 +159,12 @@ def verify_checksums(dist, names):
 
 
 def ui_licenses():
-    """Additional standalone notices for Grafito. Keep historical packages verifiable."""
+    """Notices of the fonts, the icons and the packages inside the interface."""
     if version_numbers(version(), stable=False) < (1, 2, 0):
         return {}
     assets = ROOT / "crates/cometa/assets"
-    sources = ["fonts/OFL.txt", "fonts/OFL-SC.txt", "fonts/OFL-Inter.txt", "grafito/Lucide.txt"]
+    sources = ["fonts/OFL.txt", "fonts/OFL-BigShoulders.txt", "fonts/OFL-Inter.txt",
+               "grafito/Lucide.txt", "ui/interface-licenses.md"]
     return {"licenses/" + Path(s).name: assets / s for s in sources}
 
 
