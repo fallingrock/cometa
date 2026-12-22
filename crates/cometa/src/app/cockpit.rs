@@ -31,6 +31,8 @@ pub(crate) const ZONE: Zone = Zone {
         slice("diagnosis", 250, diagnosis),
     ],
     command,
+    #[cfg(test)]
+    scenes,
 };
 
 /// An instrument older than this is a dash, never a frozen figure.
@@ -1068,4 +1070,119 @@ fn open_page(app: &mut CometaApp, args: &Args) -> Result<(), String> {
     app.map_studio.open = false;
     app.show_tab(tab);
     Ok(())
+}
+
+#[cfg(test)]
+fn scenes() -> Vec<CometaApp> {
+    use super::interaction::{demo_app, isolated_app};
+    use cometa_core::demo::demo_snapshot;
+    use cometa_core::demo_guide::Task;
+    let real = |set: fn(&mut CometaApp)| {
+        let mut app = isolated_app().0;
+        app.snapshot = demo_snapshot();
+        app.dry = false;
+        set(&mut app);
+        app
+    };
+    let simulated = |tag: &str, set: fn(&mut CometaApp, &egui::Context)| {
+        let (mut app, ctx, _) = demo_app(&format!("scene-{tag}"));
+        set(&mut app, &ctx);
+        app
+    };
+    fn step(app: &mut CometaApp) {
+        app.shown = Some((960, 600));
+        app.note_frame(960, 600, Instant::now());
+        let now = app.demo.as_ref().unwrap().sim_at + Duration::from_millis(50);
+        app.tick_demo_at(now);
+    }
+    fn lesson(app: &mut CometaApp, ctx: &egui::Context, task: Task) {
+        app.prepare_lesson(ctx, task);
+        step(app);
+        app.start_lesson();
+        step(app);
+        assert!(app.guiding());
+    }
+    vec![
+        isolated_app().0,
+        real(|app| app.show_settings(menu::SettingsPage::Stream)),
+        // The Neo over the field, recording, with something to say about it all.
+        real(|app| {
+            app.snapshot.method = "wifi".into();
+            app.pip.sync(true, super::pip::Source::Neo);
+            app.snapshot.recording = true;
+            app.rec_since = Some(Instant::now());
+            app.toast("Foto guardada · Ver en Vuelos", Tone::Ok);
+            app.snapshot.takeoff_refusal = "Sin GPS · Espera un momento".into();
+            for recording in [false, true] {
+                app.trace.tick(
+                    Instant::now(),
+                    super::trace::Reading {
+                        flying: true,
+                        height: Some(12.),
+                        fix: Some([41., 0.4]),
+                        recording,
+                    },
+                );
+            }
+            app.trace.photo();
+        }),
+        // The same one on the ground: its battery has gone silent, and it asks
+        // for the T key before it takes off.
+        real(|app| {
+            app.snapshot.method = "ble".into();
+            app.dry = true;
+            app.snapshot.battery_age_s = Some(60.);
+            app.snapshot.home = None;
+            if let Some(osd) = &mut app.snapshot.osd {
+                (osd.motor_on, osd.in_air, osd.on_ground) = (false, false, true);
+            }
+            app.open_confirm(
+                "Despegar sin GPS",
+                "Primera línea\nSegunda línea",
+                "Despegar",
+                true,
+                ConfirmAction::Takeoff {
+                    consent: format::TakeoffConsent {
+                        keyboard: true,
+                        no_gps: true,
+                    },
+                    keyboard_verified: false,
+                },
+            );
+        }),
+        real(|app| {
+            app.snapshot.method = "crsf".into();
+            app.snapshot.osd = None;
+            app.snapshot.crsf_gas.confirmed = true;
+        }),
+        real(|app| app.snapshot.method = "mavlink".into()),
+        // Lost: the last place it was seen.
+        real(|app| {
+            app.snapshot.method = "wifi".into();
+            app.snapshot.link_age_s = Some(30.);
+        }),
+        simulated("drill", |app, _| {
+            app.start_manual_practice();
+            step(app);
+        }),
+        simulated("ready", |app, ctx| {
+            app.prepare_lesson(ctx, Task::Search);
+            step(app);
+        }),
+        simulated("watch", |app, ctx| lesson(app, ctx, Task::Watch)),
+        simulated("follow", |app, ctx| lesson(app, ctx, Task::Follow)),
+        simulated("clip", |app, _| {
+            app.set_demo_video(String::new());
+            app.shown = Some((960, 600));
+        }),
+        simulated("leave", |app, _| {
+            app.open_confirm(
+                "Salir",
+                "Una línea",
+                "Salir",
+                false,
+                ConfirmAction::ExitInFlight,
+            );
+        }),
+    ]
 }

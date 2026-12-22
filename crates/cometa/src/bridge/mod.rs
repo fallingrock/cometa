@@ -8,6 +8,8 @@
 //! its own (`run`) and each page has a reader and a writer (`server`). The app
 //! never waits for the page or for a dialog.
 
+#[cfg(test)]
+mod contract;
 mod input;
 mod server;
 
@@ -143,6 +145,9 @@ pub(crate) const DONE: Answer = Ok(Some(Value::Null));
 pub(crate) struct Zone {
     pub(crate) slices: &'static [Slice],
     pub(crate) command: fn(&mut CometaApp, &egui::Context, &str, &Args) -> Answer,
+    /// Situations that, together, show every shape its slices can take.
+    #[cfg(test)]
+    pub(crate) scenes: fn() -> Vec<CometaApp>,
 }
 
 const ZONES: &[Zone] = &[crate::app::cockpit::ZONE, crate::app::connect::ZONE];

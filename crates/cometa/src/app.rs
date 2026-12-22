@@ -10306,7 +10306,7 @@ pub(crate) mod interaction {
 
     /// Crea una app aislada en un directorio temporal propio (sin depender de
     /// COMETA_HOME ni tocar ajustes reales) y entra en la demo.
-    fn demo_app(tag: &str) -> (CometaApp, egui::Context, PathBuf) {
+    pub(crate) fn demo_app(tag: &str) -> (CometaApp, egui::Context, PathBuf) {
         let dir = std::env::temp_dir().join(format!("cometa-e1-{}-{tag}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let settings_path = dir.join("settings-demo.json");

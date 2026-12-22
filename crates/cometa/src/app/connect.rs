@@ -16,6 +16,8 @@ use serde_json::{json, Value};
 pub(crate) const ZONE: Zone = Zone {
     slices: &[slice("connect", 200, connect)],
     command,
+    #[cfg(test)]
+    scenes,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -785,6 +787,64 @@ pub(super) fn tick(app: &mut CometaApp) {
             app.link_steps = path.iter().take_while(|(.., done)| *done).count();
         }
     }
+}
+
+#[cfg(test)]
+fn scenes() -> Vec<CometaApp> {
+    use super::interaction::isolated_app;
+    let of = |family: &str, set: fn(&mut CometaApp)| {
+        let (mut app, ctx) = isolated_app();
+        let args = Args::of(json!({ "to": family }));
+        command(&mut app, &ctx, "connect.family", &args).unwrap();
+        set(&mut app);
+        app
+    };
+    fn found(picker: &mut DevicePicker, items: &[(&str, &str)]) {
+        let items = items
+            .iter()
+            .map(|(id, name)| ((*id).into(), (*name).into()));
+        picker.scan = DeviceScan::Ready(items.collect());
+        picker.last_scan = Some(Instant::now());
+    }
+    vec![
+        of("neo", |app| {
+            app.controller.last_connect_kind = Some(ConnectKind::Ble);
+            app.link_steps = 1;
+            app.banner_stage = "error".into();
+            app.banner_text = "No se obtuvo IP".into();
+        }),
+        of("fpv", |app| {
+            found(
+                &mut app.crsf_ports,
+                &[
+                    ("COM4", "Silicon Labs CP210x (10c4:ea60)"),
+                    ("COM5", "ELRS"),
+                ],
+            );
+            found(&mut app.capture_devices, &[("0", "USB Video")]);
+        }),
+        of("fpv", |app| {
+            app.snapshot = cometa_core::demo::demo_snapshot();
+            app.snapshot.method = "crsf".into();
+            app.snapshot.dry = true;
+            app.snapshot.fc_mode = Some("ANGL*".into());
+            app.snapshot.link_health = Some(cometa_core::link_health::LinkHealth::evaluate(
+                Some(0.1),
+                None,
+                None,
+                0,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+            ));
+        }),
+        of("usb", |_| {}),
+        of("mav", |app| app.banner_stage = "mavlink".into()),
+        of("sim", |_| {}),
+    ]
 }
 
 #[cfg(test)]
