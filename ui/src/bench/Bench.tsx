@@ -79,8 +79,12 @@ export default function BenchPage({ connect }: { connect: Connect }) {
             </div>
             {connect.stop && <Button onClick={() => ask('connect.stop')}>{connect.stop.label}</Button>}
           </header>
-          {/* A new tab starts at its top. */}
-          <div key={tab} class="min-h-0 flex-1 overflow-y-auto px-8 pb-8 compact:px-6 compact:pb-5">
+          {/* A new tab starts at its top. The channels have nothing to focus: the page itself takes the keys. */}
+          <div
+            key={tab}
+            {...(tab === 'rc' && { tabIndex: 0, role: 'region', 'aria-label': t('Receptor') })}
+            class="min-h-0 flex-1 overflow-y-auto px-8 pb-8 compact:px-6 compact:pb-5"
+          >
             {bench.waiting ? (
               <div class="text-pretty">
                 <Note tone="warn" title={bench.waiting}>
@@ -191,7 +195,7 @@ function Look({ check }: { check: Check }) {
         <span class="sr-only">{t(mark.label)}</span>
       </span>
       <div class="grid min-w-0 gap-1">
-        <h3 class="font-semibold">{check.title}</h3>
+        <h2 class="font-semibold">{check.title}</h2>
         <p class="text-paper-2">{check.why}</p>
         {check.action && <p>{check.action}</p>}
         <Flags check={check} />

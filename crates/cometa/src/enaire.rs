@@ -231,7 +231,7 @@ fn assessed(data: &Dataset, samples: &[FixSample], maps: &std::path::Path) -> en
 pub(crate) fn state_label(state: ZoneState) -> &'static str {
     match state {
         ZoneState::Unchecked => t("Sin comprobar"),
-        ZoneState::Review => t("Revisar"),
+        ZoneState::Review => t("Revisa la zona"),
         ZoneState::Published => t("Zona publicada"),
         ZoneState::Incomplete => t("Capa incompleta"),
     }
@@ -301,6 +301,21 @@ fn home_point(app: &CometaApp) -> Option<[f64; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_state_of_a_zone_promises_a_clear_sky() {
+        for state in [
+            ZoneState::Unchecked,
+            ZoneState::Review,
+            ZoneState::Published,
+            ZoneState::Incomplete,
+        ] {
+            let label = state_label(state).to_lowercase();
+            for promise in ["fuera", "libre", "seguro", "vigente"] {
+                assert!(!label.contains(promise), "{label}");
+            }
+        }
+    }
 
     #[test]
     fn every_zone_is_drawn_with_its_holes_and_under_a_name_of_its_content() {

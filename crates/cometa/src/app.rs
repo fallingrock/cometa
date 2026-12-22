@@ -2701,7 +2701,7 @@ impl CometaApp {
     /// Why the input source cannot be changed right now, if it cannot.
     pub fn input_switch_block(&self) -> Option<String> {
         if self.is_elrs() {
-            return Some("ELRS usa el mando de la emisora".into());
+            return Some("Con ELRS se vuela con el mando".into());
         }
         let flying = self.flying() || self.snapshot.motors_running() || !self.dry;
         if self.demo.is_some() {

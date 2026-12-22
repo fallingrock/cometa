@@ -84,7 +84,7 @@ function Elevation({ values }: { values: Values }) {
           class="absolute -translate-x-1/2 text-sm"
           style={{ left: place.left(0), top: `calc(${place.top(0)} + 10px)` }}
         >
-          {t('Casa')}
+          {t('Punto de casa')}
         </span>
         {seen && (
           <span

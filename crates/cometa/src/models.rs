@@ -506,10 +506,10 @@ pub fn status(d: &Discovered) -> String {
         }
         detect::manifest::Availability::Available => "Local · sin hash".into(),
         detect::manifest::Availability::Missing if library::source(&d.spec.id).is_some() => {
-            "En la Tienda de modelos".into()
+            "Sin descargar".into()
         }
         detect::manifest::Availability::Missing => "Sin instalar".into(),
-        detect::manifest::Availability::Unsupported => "Sin motor en directo".into(),
+        detect::manifest::Availability::Unsupported => "Formato sin soporte en directo".into(),
         _ => "Integridad incorrecta".into(),
     }
 }

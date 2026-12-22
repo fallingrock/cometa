@@ -30,9 +30,9 @@ function Prose({ text }: { text: string }) {
     if (!line) continue
     if (line.startsWith('#'))
       blocks.push(
-        <h4 key={i} class="pt-2 font-semibold text-paper">
+        <h3 key={i} class="pt-2 font-semibold text-paper">
           {line.replace(/^#+\s*/, '')}
-        </h4>,
+        </h3>,
       )
     else if (line.startsWith('- '))
       blocks.push(

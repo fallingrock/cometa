@@ -35,6 +35,7 @@ pub struct MissionPlan {
     /// Segundos unix de creación.
     pub created_at: i64,
     pub cruise_speed_ms: f64,
+    /// Nobody flies it: it stays in the file so that Cometa 1.x can open the plan.
     pub rth_alt_m: f64,
     pub waypoints: Vec<Waypoint>,
 }

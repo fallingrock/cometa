@@ -173,7 +173,7 @@ export function Chart({
   return (
     <section aria-label={label} class={cx('flex min-w-0 flex-col', cls)}>
       <header class="flex items-end gap-5 pb-2">
-        <h3 class="mr-auto truncate font-medium">{label}</h3>
+        <h2 class="mr-auto truncate font-medium">{label}</h2>
         {lines.map((line, i) => (
           <span key={line.name} class="flex items-baseline gap-2">
             {lines.length > 1 && (

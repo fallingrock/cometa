@@ -180,7 +180,12 @@ export default function Settings() {
             ))
           )}
         </nav>
-        <div ref={body} class="relative min-w-0 flex-1 overflow-y-auto px-8 compact:px-5">
+        <div
+          ref={body}
+          // The list of keys has nothing to focus: the page itself takes the arrows.
+          {...(at === 'keys' && { tabIndex: 0, role: 'region', 'aria-label': title(at) })}
+          class="relative min-w-0 flex-1 overflow-y-auto px-8 compact:px-5"
+        >
           {searching && (
             <div class="hidden pt-2 compact:block">
               <Results found={found} onPick={pick} />

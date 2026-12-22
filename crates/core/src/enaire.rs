@@ -1384,15 +1384,6 @@ pub enum ZoneState {
 }
 
 impl ZoneState {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Unchecked => "Sin comprobar",
-            Self::Review => "Revisar",
-            Self::Published => "Zona publicada",
-            Self::Incomplete => "Capa incompleta",
-        }
-    }
-
     /// Token de log, en inglés. No es una etiqueta de la cabina.
     pub fn log_token(self) -> &'static str {
         match self {
@@ -1648,12 +1639,6 @@ pub struct Assessment {
     pub from_ip: bool,
     pub saw_home: bool,
     pub saw_rtl: bool,
-}
-
-impl Assessment {
-    pub fn advisory(&self) -> &'static str {
-        "Aviso orientativo. No es el visor oficial de ENAIRE."
-    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -2309,18 +2294,6 @@ mod tests {
         assert!(hidden.from_ip);
         let age = loaded(vec![square_zone()], 0).layer_age_days(today());
         assert_eq!(age, Some(15));
-        for state in [
-            ZoneState::Unchecked,
-            ZoneState::Review,
-            ZoneState::Published,
-            ZoneState::Incomplete,
-        ] {
-            let label = state.label().to_ascii_lowercase();
-            assert!(!label.contains("fuera"));
-            assert!(!label.contains("libre"));
-            assert!(!label.contains("seguro"));
-            assert!(!label.contains("vigente"));
-        }
     }
 
     fn square_zone() -> Zone {
@@ -2383,10 +2356,6 @@ mod tests {
         assert!(!json.contains("rings"));
         assert!(!json.contains("coordinates"));
         assert!(!json.contains("geometry"));
-        assert_eq!(
-            hit.advisory(),
-            "Aviso orientativo. No es el visor oficial de ENAIRE."
-        );
     }
 
     #[test]

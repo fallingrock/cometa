@@ -1070,7 +1070,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "id": "B0",
           "title": "Prueba de ejes",
           "value": "—",
-          "why": "Sin hacer: está en la pestaña Ejes.",
+          "why": "Sin hacer: la prueba está en la pestaña Ejes.",
           "action": "",
           "tone": "idle",
           "flags": []
@@ -1450,7 +1450,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "id": "B0",
           "title": "Canales del receptor",
           "value": "",
-          "why": "Sin emisora · no aplica.",
+          "why": "Sin emisora · no aplica",
           "action": "",
           "tone": "idle",
           "flags": []
@@ -1459,7 +1459,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "id": "B0",
           "title": "Enlace ELRS",
           "value": "Sin emisora · no aplica",
-          "why": "Sin emisora · no aplica.",
+          "why": "Sin emisora · no aplica",
           "action": "",
           "tone": "idle",
           "flags": []
@@ -1829,7 +1829,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "id": "B0",
           "title": "Canales del receptor",
           "value": "",
-          "why": "Sin emisora · no aplica.",
+          "why": "Sin emisora · no aplica",
           "action": "",
           "tone": "idle",
           "flags": []
@@ -1838,7 +1838,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "id": "B0",
           "title": "Enlace ELRS",
           "value": "Sin emisora · no aplica",
-          "why": "Sin emisora · no aplica.",
+          "why": "Sin emisora · no aplica",
           "action": "",
           "tone": "idle",
           "flags": []
@@ -8792,7 +8792,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
   "pad": [
     {
       "source": "pad",
-      "switch": "ELRS usa el mando de la emisora",
+      "switch": "Con ELRS se vuela con el mando",
       "elrs": true,
       "axes": [
         "throttle",
@@ -10654,11 +10654,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "id": "angle",
-          "name": "Meteor0, angle"
+          "name": "Meteor0, Angle"
         },
         {
           "id": "acro",
-          "name": "Meteor0, acro"
+          "name": "Meteor0, Acro"
         }
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
@@ -10689,11 +10689,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "id": "angle",
-          "name": "Meteor0, angle"
+          "name": "Meteor0, Angle"
         },
         {
           "id": "acro",
-          "name": "Meteor0, acro"
+          "name": "Meteor0, Acro"
         }
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
@@ -10724,11 +10724,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "id": "angle",
-          "name": "Meteor0, angle"
+          "name": "Meteor0, Angle"
         },
         {
           "id": "acro",
-          "name": "Meteor0, acro"
+          "name": "Meteor0, Acro"
         }
       ],
       "detail": "Gas asistido, con la inclinación limitada a 0°",
@@ -10762,11 +10762,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "id": "angle",
-          "name": "Meteor0, angle"
+          "name": "Meteor0, Angle"
         },
         {
           "id": "acro",
-          "name": "Meteor0, acro"
+          "name": "Meteor0, Acro"
         }
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
@@ -10797,11 +10797,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "id": "angle",
-          "name": "Meteor0, angle"
+          "name": "Meteor0, Angle"
         },
         {
           "id": "acro",
-          "name": "Meteor0, acro"
+          "name": "Meteor0, Acro"
         }
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
@@ -10832,11 +10832,11 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "id": "angle",
-          "name": "Meteor0, angle"
+          "name": "Meteor0, Angle"
         },
         {
           "id": "acro",
-          "name": "Meteor0, acro"
+          "name": "Meteor0, Acro"
         }
       ],
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",

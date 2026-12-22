@@ -135,7 +135,7 @@ function Actions({ plan }: { plan: Plan }) {
             ))}
             {!plan.fromHome && !empty && (
               <p class="px-3 py-2 text-paper-3 text-sm">
-                {t('Sin punto de despegue del dron, GPX y KML salen solo en el plano')}
+                {t('Sin el punto de casa del dron, GPX y KML salen sin altura')}
               </p>
             )}
           </Popover>

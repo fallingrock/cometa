@@ -10,7 +10,7 @@ export const PAGES: { id: SettingsPage; title: string }[] = [
   { id: 'zones', title: msg('Espacio aéreo') },
   { id: 'video', title: msg('Vídeo') },
   { id: 'practice', title: msg('Simulador') },
-  { id: 'links', title: msg('Enlaces') },
+  { id: 'links', title: msg('Panel web y nube') },
   { id: 'stream', title: msg('Emisión') },
   { id: 'system', title: msg('Sistema') },
   { id: 'keys', title: msg('Teclas') },

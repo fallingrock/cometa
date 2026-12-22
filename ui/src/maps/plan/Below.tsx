@@ -114,7 +114,7 @@ export default function Below() {
             const i = shown.dist.findIndex((at) => at >= x)
             hover.value = shown.at[i] ?? null
           }}
-          class={cx('min-h-0 flex-1 tight:hidden', plan?.terrain === 'computing' && 'opacity-40')}
+          class="min-h-0 flex-1 tight:hidden"
         />
       )}
     </section>

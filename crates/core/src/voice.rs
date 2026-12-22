@@ -874,6 +874,7 @@ fn tool_matches(tool: Tool, norm: &str) -> bool {
             "aircraft",
             "airplane",
             "trafic",
+            "transit",
             "avion",
             "flugzeug",
             "verkehr",
@@ -896,6 +897,7 @@ fn tool_matches(tool: Tool, norm: &str) -> bool {
             "ultim vol",
             "上次飞行",
             "最后飞行",
+            "最近一次飞行",
         ],
         Tool::SettingsSnapshot => &[
             "ajustes",
@@ -1295,7 +1297,7 @@ mod tests {
             ("fr", "espace aerien et la meteo et le trafic"),
             ("de", "luftraum und das wetter und der verkehr"),
             ("ru", "воздушное пространство и погода и трафик"),
-            ("ca", "espai aeri i el temps i el trafic"),
+            ("ca", "espai aeri i el temps i el transit"),
             ("zh", "空域 天气 交通"),
         ];
         for (lang, text) in phrases {

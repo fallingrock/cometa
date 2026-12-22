@@ -15,8 +15,8 @@ impl BatteryHealth {
     pub fn label(self) -> &'static str {
         match self {
             Self::Good => "Bien",
-            Self::Watch => "Vigilar",
-            Self::Retire => "Revisar",
+            Self::Watch => "Vigílala",
+            Self::Retire => "Revísala",
         }
     }
 }

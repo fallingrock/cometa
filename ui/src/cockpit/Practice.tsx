@@ -135,7 +135,7 @@ export function PracticeBar() {
         {lesson.state === 'running' && (
           <>
             <Button kind="quiet" onClick={() => ask('lesson.lose')}>
-              {t('Simular pérdida')}
+              {t('Perder la referencia')}
             </Button>
             <Button icon="hand" onClick={() => ask('lesson.stop')}>
               {t('Tomar el mando')}

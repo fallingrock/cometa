@@ -265,7 +265,7 @@ pub fn flag_verdict(name: &str, r: &Reading) -> (Estado, &'static str) {
         "CRASH" => (Warn, "La placa ha detectado un choque. Desenchúfala y vuelve a enchufarla."),
         "THROTTLE" if r.has_flag("RXLOSS") => (Pass, "Gas por encima del mínimo. Sin emisora no importa."),
         "THROTTLE" => (Warn, "El gas no está abajo del todo: bájalo en la emisora."),
-        "ANGLE" => (Pass, "Demasiado inclinado para armar. Este dron permite cualquier ángulo."),
+        "ANGLE" => (Pass, "Demasiado inclinado para armar: ponlo plano."),
         "BOOTGRACE" if age < 10.0 => (Pass, "Recién encendido: espera unos segundos."),
         "BOOTGRACE" => (Warn, "Sigue en la espera de arranque más de lo normal."),
         "NOPREARM" => (Pass, "Falta el interruptor de prearmado (este dron no lo usa)."),
@@ -815,7 +815,7 @@ fn b13(r: &Reading) -> Check {
             t,
             Estado::Na,
             "—",
-            "Sin hacer: está en la pestaña Ejes.",
+            "Sin hacer: la prueba está en la pestaña Ejes.",
             "",
         ),
         AxisTestPhase::Running(step) => check(
@@ -872,7 +872,7 @@ fn b14(r: &Reading) -> Check {
             t,
             Estado::Na,
             "Sin emisora · no aplica",
-            "Sin emisora · no aplica.",
+            "Sin emisora · no aplica",
             "",
         );
     }
@@ -933,7 +933,7 @@ fn b15(r: &Reading) -> Check {
             t,
             Estado::Na,
             "Sin emisora · no aplica",
-            "Sin emisora · no aplica.",
+            "Sin emisora · no aplica",
             "",
         );
     }

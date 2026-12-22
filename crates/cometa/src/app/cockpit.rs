@@ -544,7 +544,7 @@ fn vision_note(app: &CometaApp) -> Option<String> {
     let models = service.map_or(0, |d| d.detector_names().len());
     Some(
         if models == 0 || service.is_some_and(|d| !d.unavailable_reason().is_empty()) {
-            t("Sin motor").into()
+            t("No disponible").into()
         } else if service.is_some_and(|d| d.latest().1 == 0.0) {
             t("Cargando").into()
         } else if models == 1 {
@@ -841,7 +841,6 @@ fn around(app: &mut CometaApp) -> Value {
         let state = crate::enaire::cabin_status(app);
         let words = match state {
             ZoneState::Unchecked => t("Zona sin comprobar"),
-            ZoneState::Review => t("Revisa la zona"),
             state => crate::enaire::state_label(state),
         };
         json!({"text": words, "tone": tone(crate::enaire::status_tone(state))})

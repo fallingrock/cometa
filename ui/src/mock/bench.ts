@@ -80,8 +80,8 @@ const good = [
 ].map((title, i) => check(`G${i}`, title, i % 2 ? 'BTFL · API 1.46' : '1,002 G', 'Mide 1 G en reposo.', 'ok'))
 
 const skipped = [
-  check('B13', 'Prueba de ejes', '', 'Sin hacer: está en la pestaña Ejes.', 'idle'),
-  check('B14', 'Canales del receptor', '', 'Sin emisora · no aplica.', 'idle'),
+  check('B13', 'Prueba de ejes', '', 'Sin hacer: la prueba está en la pestaña Ejes.', 'idle'),
+  check('B14', 'Canales del receptor', '', 'Sin emisora · no aplica', 'idle'),
 ]
 
 const MOVES = [

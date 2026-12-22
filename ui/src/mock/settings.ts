@@ -186,8 +186,8 @@ export const slices = {
     crafts: [
       { id: 'neo', name: 'Neo, estable' },
       { id: 'gas', name: 'Meteor75, gas manual' },
-      { id: 'angle', name: 'Meteor75, angle' },
-      { id: 'acro', name: 'Meteor75, acro' },
+      { id: 'angle', name: 'Meteor75, Angle' },
+      { id: 'acro', name: 'Meteor75, Acro' },
     ],
     detail: has('meteor')
       ? 'Empieza en tierra. Al centrar el gas se mantiene. No retiene la posición'

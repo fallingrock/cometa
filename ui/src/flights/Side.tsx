@@ -207,7 +207,7 @@ function Facts({ data }: { data: Data }) {
       <Fact label={t('Velocidad máx.')}>
         {data.speed == null ? figure(null) : `${figure(data.speed, 1)} m/s`}
       </Fact>
-      <Fact label={t('Batería mín.')}>
+      <Fact label={t('Batería mínima')}>
         {data.battery == null ? figure(null) : `${figure(data.battery)} %`}
       </Fact>
       <Fact label={t('Lecturas')}>{figure(data.samples)}</Fact>

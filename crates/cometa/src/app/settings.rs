@@ -229,8 +229,8 @@ fn simulator(app: &mut CometaApp) -> Value {
     let crafts = [
         (SimProfile::Assisted, "neo", "Neo, estable"),
         (SimProfile::MeteorElrs, "gas", "Meteor75, gas manual"),
-        (SimProfile::WhoopAngle, "angle", "Meteor75, angle"),
-        (SimProfile::WhoopAcro, "acro", "Meteor75, acro"),
+        (SimProfile::WhoopAngle, "angle", "Meteor75, Angle"),
+        (SimProfile::WhoopAcro, "acro", "Meteor75, Acro"),
     ];
     let detail = match craft {
         SimProfile::Assisted => "Vuelo estabilizado por GPS con la cámara nivelada",
