@@ -1,14 +1,12 @@
 //! Página «Banco»: revisión por USB de una FC Betaflight, solo lectura.
 //!
 //! Vive en CONEXIÓN → Betaflight. Solo se usa sin sesión de vuelo, y mientras
-//! está a la vista (o conectada) los botones de vuelo del mando no vuelan:
-//! A conecta o desconecta, X exporta el informe y → cambia de puerto.
+//! está a la vista (o conectada) los botones de vuelo del mando no vuelan.
 use crate::widgets::Kind;
 use crate::{
     app::CometaApp,
     format,
     i18n::{t, text},
-    menu::Tab,
     theme::*,
     widgets,
 };
@@ -31,13 +29,13 @@ use std::{
 #[derive(Default)]
 pub struct Banco {
     pub bench: Bench,
-    ports: Vec<BenchPort>,
+    pub(crate) ports: Vec<BenchPort>,
     listed_at: Option<Instant>,
     /// Port enumeration running off the UI thread.
     listing: Option<JoinHandle<Vec<BenchPort>>>,
     /// The Betaflight click asked to connect as soon as the listing is in.
     connect_when_listed: bool,
-    selected: usize,
+    pub(crate) selected: usize,
     fw_checker: FirmwareChecker,
     last_fw_state: FirmwareCheckState,
     /// Export running off the UI thread; a notice arrives when it finishes.
@@ -60,10 +58,7 @@ pub fn flight_buttons(pressed: u16, bench_holds_pad: bool) -> u16 {
 
 /// ¿Está la página a la vista?
 pub fn visible(app: &CometaApp) -> bool {
-    app.menu_open
-        && app.menu_tab == Tab::Connection
-        && app.connect_brand == "betaflight"
-        && app.demo.is_none()
+    app.on_connect_page() && app.connect_brand == "betaflight" && app.demo.is_none()
 }
 
 impl Banco {
@@ -74,7 +69,7 @@ impl Banco {
 
     /// Enumera puertos cada 2 s mientras la página está abierta (no abre ninguno).
     /// La enumeración va en un hilo: nunca bloquea la interfaz.
-    fn refresh_ports(&mut self) {
+    pub(crate) fn refresh_ports(&mut self) {
         self.refresh_ports_with(bench::list_ports);
     }
 
@@ -140,7 +135,7 @@ fn tone(e: Estado) -> Tone {
     }
 }
 
-fn phase_text(s: &BenchState) -> (String, Tone) {
+pub(crate) fn phase_text(s: &BenchState) -> (String, Tone) {
     match &s.phase {
         Phase::Idle => (t("Sin conectar").into(), Tone::Quiet),
         Phase::Connecting => (t("Conectando…").into(), Tone::Info),

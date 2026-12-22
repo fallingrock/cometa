@@ -1,7 +1,15 @@
 //! Minimap for the immersive HUD and the drone's last known position.
 //! Drone, pilot and take-off point over the offline map, north up. It only
 //! paints: every touch still reaches the flight controls underneath.
-use crate::{app::CometaApp, i18n::t, layout, theme::*, widgets, widgets::Kind};
+use crate::{
+    app::CometaApp,
+    bridge::{Host, Loan},
+    i18n::{fill, t},
+    layout,
+    theme::*,
+    widgets,
+    widgets::Kind,
+};
 use cometa_core::{
     atlas::{self, cartography, Point},
     cred,
@@ -9,6 +17,7 @@ use cometa_core::{
     Settings, Snapshot,
 };
 use egui::{Align2, Color32, Rect, Stroke, Ui, Vec2};
+use serde_json::{json, Value};
 use std::{
     sync::Arc,
     thread::JoinHandle,
@@ -23,6 +32,7 @@ pub fn revisions() -> &'static cometa_core::sync::RevisionBus {
 }
 
 type Render = JoinHandle<(cartography::View, Option<cartography::Chart>)>;
+type Drawing = JoinHandle<(cartography::View, Option<Vec<u8>>)>;
 
 pub struct Tracker {
     pub pilot: Arc<Pilot>,
@@ -35,6 +45,10 @@ pub struct Tracker {
     /// A view the renderer rejected: asked once, not every frame.
     failed: Option<cartography::View>,
     job: Option<Render>,
+    /// The chart under the aircraft, as the page asks for it.
+    sheet: Option<(cartography::View, String)>,
+    drawing: Option<Drawing>,
+    drawn: u32,
     searching: Option<JoinHandle<Option<String>>>,
     /// Revision of the map packs on disk; `packs::list` re-runs only when the
     /// bus moves. Scanning on every redraw made the HUD stutter.
@@ -55,6 +69,8 @@ fn refresh_packs(tracker: &mut Tracker) {
         tracker.map = None;
         tracker.failed = None;
         tracker.job = None;
+        tracker.sheet = None;
+        tracker.drawing = None;
     }
 }
 
@@ -73,6 +89,9 @@ impl Tracker {
             map: None,
             failed: None,
             job: None,
+            sheet: None,
+            drawing: None,
+            drawn: 0,
             searching: None,
             maps_gen: None,
             packs_cache: Vec::new(),
@@ -133,6 +152,186 @@ impl Tracker {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
+}
+
+/// The minimap of the page is 4:3 and its height is the scale of the map.
+const ASPECT: f64 = 4. / 3.;
+/// Pixels of a chart, which covers twice the width and the height of the box.
+/// Enough for its 176×132 points on a screen with twice the density.
+const SHEET: (u32, u32) = (704, 528);
+
+impl Tracker {
+    /// The chart around `center` for a box `span` wide, both in projected
+    /// metres. It keeps the previous one until the next is ready: the page
+    /// slides the picture under the aircraft.
+    fn chart(
+        &mut self,
+        host: &Host,
+        center: Point,
+        span: f64,
+    ) -> Option<(String, Point, f64, f64)> {
+        if self.drawing.as_ref().is_some_and(JoinHandle::is_finished) {
+            match self.drawing.take().map(JoinHandle::join) {
+                Some(Ok((view, Some(png)))) => {
+                    self.drawn += 1;
+                    let name = format!("{}.png", self.drawn);
+                    let png = Arc::<[u8]>::from(png);
+                    self.sheet = Some((view, format!("mini/{name}")));
+                    self.failed = None;
+                    host.lend("mini", move |asked, _| {
+                        (asked == name).then(|| Loan::Bytes("image/png", png.to_vec().into()))
+                    });
+                }
+                Some(Ok((view, None))) => self.failed = Some(view),
+                _ => {}
+            }
+        }
+        let fits = self.sheet.as_ref().is_some_and(|(v, _)| {
+            (v.span - 2. * span).abs() < 1.
+                && (v.center[0] - center[0]).abs() < span * 0.3
+                && (v.center[1] - center[1]).abs() < span / ASPECT * 0.3
+        });
+        let view = cartography::View {
+            center,
+            span: 2. * span,
+            width: SHEET.0,
+            height: SHEET.1,
+        };
+        if !fits && self.drawing.is_none() && self.failed != Some(view) {
+            let packs = self.packs_cache.clone();
+            self.drawing = Some(std::thread::spawn(move || {
+                let png = cartography::render_scaled(view, &packs, 2.).and_then(|chart| {
+                    let mut png = Vec::new();
+                    image::write_buffer_with_format(
+                        &mut std::io::Cursor::new(&mut png),
+                        &chart.rgba,
+                        chart.width,
+                        chart.height,
+                        image::ExtendedColorType::Rgba8,
+                        image::ImageFormat::Png,
+                    )
+                    .ok()?;
+                    Some(png)
+                });
+                (view, png)
+            }));
+        }
+        let (v, src) = self.sheet.as_ref()?;
+        let high = v.span / ASPECT;
+        let corner = [v.center[0] - v.span / 2., v.center[1] + high / 2.];
+        Some((src.clone(), corner, v.span, high))
+    }
+}
+
+/// The minimap for the page: a picture larger than the box and the marks over
+/// it, everything in 0…1 of the box with north up.
+pub(crate) fn sketch(app: &mut CometaApp, trail: Vec<Point>) -> Value {
+    if app.clip_hides_instruments() || !app.settings.hud {
+        return Value::Null;
+    }
+    let live = crate::record::fix(&app.snapshot);
+    let pilot = pilot_point(app);
+    let demo = app.demo.is_some();
+    let lost = app.tracker.seen.clone().filter(|_| live.is_none() && !demo);
+    let drone = live.or(lost.as_ref().map(|(s, _)| [s.lat, s.lon]));
+    let home = home(&app.snapshot).or(lost.as_ref().and_then(|(s, _)| s.home));
+    let Some(focus) = drone.or(pilot) else {
+        // Without an aircraft there is nothing to miss.
+        return if app.snapshot.osd.is_some() {
+            json!({"ground": null, "scale": "", "note": t("Sin GPS"), "lost": "",
+                "trail": [], "route": [], "marks": []})
+        } else {
+            Value::Null
+        };
+    };
+    let far = [pilot, home]
+        .into_iter()
+        .flatten()
+        .map(|q| atlas::distance(focus, q))
+        .fold(0., f64::max);
+    // Following the walker, frame the two of them: in 200 m their 8 m apart
+    // would be a few pixels.
+    let near = app
+        .demo
+        .as_ref()
+        .is_some_and(|d| d.virtual_pilot().is_some())
+        && pilot.is_some_and(|q| atlas::distance(focus, q) <= 16.);
+    let ground = if near { 40. } else { scale(far * 2.5) };
+    // Web Mercator stretches by 1/cos(latitude).
+    let high = ground / focus[0].to_radians().cos().max(0.05);
+    let wide = high * ASPECT;
+    let c = atlas::project(focus);
+    let round = |n: f64| (n * 1e4).round() / 1e4;
+    let place = |[x, y]: Point| {
+        [
+            round(0.5 + (x - c[0]) / wide),
+            round(0.5 + (c[1] - y) / high),
+        ]
+    };
+    let on_box = |q: Point| place(atlas::project(q));
+
+    let photo = demo
+        .then(|| crate::map_studio::bundled::photo(c, wide, high))
+        .flatten();
+    let sheet = match photo {
+        Some((name, corner, side)) => Some((format!("world/{name}"), corner, side, side)),
+        None => {
+            refresh_packs(&mut app.tracker);
+            let host = app.host.clone();
+            app.tracker.chart(&host, c, wide)
+        }
+    };
+    let sheet = sheet.map(|(src, corner, w, h)| {
+        let [x, y] = place(corner);
+        json!({"src": src, "x": x, "y": y, "w": round(w / wide), "h": round(h / high)})
+    });
+
+    let mark = |kind: &str, at: Point, turn: Option<f64>, label: String, stale: bool| {
+        let [x, y] = on_box(at);
+        json!({"kind": kind, "x": x, "y": y, "turn": turn.map(f64::round), "label": label, "stale": stale})
+    };
+    let mut marks = Vec::new();
+    if crate::traffic::overlay_visible(&app.traffic.snapshot) {
+        for contact in crate::traffic::ranked(&app.traffic.snapshot.contacts) {
+            let [x, y] = on_box([contact.lat, contact.lon]);
+            if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) {
+                let old = contact.age != cometa_core::traffic::FixAge::Fresh;
+                let label = crate::traffic::label(contact);
+                let at = [contact.lat, contact.lon];
+                marks.push(mark("traffic", at, contact.track_deg, label, old));
+            }
+        }
+    }
+    if let Some(home) = home {
+        marks.push(mark("home", home, None, String::new(), false));
+    }
+    if let Some(at) = pilot {
+        let label = drone.map_or_else(String::new, |drone| {
+            let way = crate::i18n::compass(position::bearing(at, drone));
+            format!("{} {way}", distance(atlas::distance(at, drone)))
+        });
+        marks.push(mark("pilot", at, None, label, false));
+    }
+    if let Some(at) = drone {
+        let (kind, turn) = match &lost {
+            Some((seen, _)) => ("last", seen.heading_deg),
+            None => ("drone", app.snapshot.heading_deg),
+        };
+        marks.push(mark(kind, at, turn, String::new(), lost.is_some()));
+    }
+    let route = &app.map_studio.active_plan.waypoints;
+    let route: Vec<_> = route.iter().map(|w| on_box([w.lat, w.lon])).collect();
+    json!({
+        "ground": sheet,
+        "scale": distance(ground / 4.),
+        "note": "",
+        "lost": lost.map_or_else(String::new, |(_, at)| {
+            fill("Sin enlace, hace ~ s", &[&at.elapsed().as_secs()])
+        }),
+        "trail": trail.into_iter().map(on_box).collect::<Vec<_>>(),
+        "route": if route.len() > 1 { route } else { Vec::new() },
+        "marks": marks,
+    })
 }
 
 impl Drop for Tracker {
@@ -804,6 +1003,9 @@ mod tests {
             map: None,
             failed: None,
             job: None,
+            sheet: None,
+            drawing: None,
+            drawn: 0,
             searching: None,
             maps_gen: None,
             packs_cache: Vec::new(),
@@ -818,6 +1020,27 @@ mod tests {
         assert_eq!(raster_side(1500., 2.0), 2048);
         assert_eq!(raster_side(10., 1.0), 64);
         assert_eq!(raster_side(0., 1.0), 64);
+    }
+
+    #[test]
+    fn the_page_gets_a_new_chart_only_when_the_aircraft_leaves_the_old_one() {
+        let mut tracker = tracker();
+        let host = Host::idle();
+        let mut chart = |center: Point, span: f64| {
+            let found = tracker.chart(&host, center, span);
+            if let Some(job) = &tracker.drawing {
+                while !job.is_finished() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            found.map(|(src, ..)| src)
+        };
+        assert_eq!(chart([0., 0.], 1000.), None);
+        assert_eq!(chart([0., 0.], 1000.).as_deref(), Some("mini/1.png"));
+        assert_eq!(chart([200., 0.], 1000.).as_deref(), Some("mini/1.png"));
+        // The old one stays on screen while the next is drawn.
+        assert_eq!(chart([400., 0.], 1000.).as_deref(), Some("mini/1.png"));
+        assert_eq!(chart([400., 0.], 1000.).as_deref(), Some("mini/2.png"));
     }
 
     #[test]

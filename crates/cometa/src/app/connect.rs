@@ -1,0 +1,899 @@
+//! The connection page: which aircraft, how to reach it and how it is going.
+//!
+//! A press authorizes only the devices named on the page. Looking for them,
+//! changing family and repainting never open a port.
+use super::cockpit::{link, notice, split};
+use super::*;
+use crate::bridge::{act, slice, tone, Answer, Args, Zone, DONE};
+use crate::devices::{capture_choice, radio_choice, DevicePicker, DeviceScan};
+use crate::i18n::text;
+use cometa_core::bench::Phase;
+use cometa_core::crsf::{BAUD_ALT, BAUD_DEFAULT};
+use cometa_core::demo_sim::SimProfile;
+use cometa_core::drivers::{capture, crsf};
+use serde_json::{json, Value};
+
+pub(crate) const ZONE: Zone = Zone {
+    slices: &[slice("connect", 200, connect)],
+    command,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Family {
+    Neo,
+    Fpv,
+    Bench,
+    Mav,
+    Sim,
+}
+
+/// Each family, its name on the page and the one kept in `connect_brand`.
+const FAMILIES: [(Family, &str, &str); 5] = [
+    (Family::Neo, "neo", "dji"),
+    (Family::Fpv, "fpv", "betafpv"),
+    (Family::Bench, "usb", "betaflight"),
+    (Family::Mav, "mav", "mavlink"),
+    (Family::Sim, "sim", "sim"),
+];
+
+const CRAFTS: [(SimProfile, &str); 4] = [
+    (SimProfile::Assisted, "neo"),
+    (SimProfile::MeteorElrs, "gas"),
+    (SimProfile::WhoopAngle, "angle"),
+    (SimProfile::WhoopAcro, "acro"),
+];
+
+impl Family {
+    fn id(self) -> &'static str {
+        FAMILIES.iter().find(|(one, ..)| *one == self).unwrap().1
+    }
+
+    fn brand(self) -> &'static str {
+        FAMILIES.iter().find(|(one, ..)| *one == self).unwrap().2
+    }
+
+    fn of(kind: &ConnectKind) -> Self {
+        match kind {
+            ConnectKind::Crsf { .. } => Self::Fpv,
+            ConnectKind::Mavlink { .. } => Self::Mav,
+            _ => Self::Neo,
+        }
+    }
+}
+
+/// The page opens on the last aircraft used.
+pub(super) fn brand_for(last_transport: &str) -> &'static str {
+    match last_transport {
+        "crsf" => Family::Fpv.brand(),
+        "mavlink" => Family::Mav.brand(),
+        _ => Family::Neo.brand(),
+    }
+}
+
+/// The link that is open or being opened.
+fn current_link(app: &CometaApp) -> Option<Family> {
+    if app.demo.is_some() {
+        return Some(Family::Sim);
+    }
+    if app.banco.bench.active() {
+        return Some(Family::Bench);
+    }
+    if app.controller.busy() {
+        let kind = app.controller.last_connect_kind.as_ref();
+        return Some(kind.map_or(Family::Neo, Family::of));
+    }
+    if format::in_link(app.snapshot.stage) || app.maybe_flying() {
+        return Some(match app.snapshot.method.as_str() {
+            "crsf" => Family::Fpv,
+            "mavlink" => Family::Mav,
+            _ => Family::Neo,
+        });
+    }
+    app.auto_connect.is_some().then_some(Family::Neo)
+}
+
+/// What the page is about: the link there is, or the aircraft chosen for the next.
+fn shown(app: &CometaApp) -> Family {
+    let chosen = || {
+        let brand = app.connect_brand.as_str();
+        FAMILIES.iter().find(|(.., one)| *one == brand)
+    };
+    current_link(app)
+        .or_else(|| chosen().map(|(family, ..)| *family))
+        .unwrap_or(Family::Neo)
+}
+
+fn stage(app: &CometaApp, family: Family) -> &'static str {
+    if family == Family::Bench {
+        return match app.banco.bench.snapshot().phase {
+            Phase::Idle => "idle",
+            Phase::Connecting | Phase::Waiting => "connecting",
+            Phase::Live => "live",
+            Phase::Failed(_) => "error",
+        };
+    }
+    if app.controller.closing() || app.banner_stage == "disconnecting" {
+        return "closing";
+    }
+    if current_link(app) == Some(family) {
+        let opening = app.controller.busy() || app.auto_connect.is_some();
+        return if opening || link(app).0 == "connecting" {
+            "connecting"
+        } else {
+            "live"
+        };
+    }
+    let failed = app.snapshot.stage == Stage::Error || app.banner_stage == "error";
+    let last = app.controller.last_connect_kind.as_ref().map(Family::of);
+    if failed && last == Some(family) {
+        "error"
+    } else {
+        "idle"
+    }
+}
+
+/// The way to the aircraft: each step, what it does and whether it is behind.
+fn path(app: &CometaApp, family: Family, stage: &str) -> Vec<(&'static str, &'static str, bool)> {
+    let s = &app.snapshot;
+    match family {
+        Family::Neo => {
+            let states = format::pipeline_states(Some(s), &app.banner_stage, app.video_live);
+            let [(_, paired), (_, joining), (_, joined), ..] = states;
+            let flying = s.stage == Stage::Live && s.control_ready() && app.video_live;
+            let mut path = vec![
+                (
+                    "Bluetooth",
+                    t("Buscar el dron y pedirle la clave"),
+                    paired || joining,
+                ),
+                ("Wi-Fi", t("Unirse a la red del dron"), joined),
+                (t("Vídeo y mandos"), t("Recibir su primera imagen"), flying),
+            ];
+            // By hand there is no Bluetooth, and already on its network no Wi-Fi.
+            let skipped = match &app.controller.last_connect_kind {
+                Some(ConnectKind::Wifi { .. }) if stage != "idle" => 1,
+                Some(ConnectKind::Udp) if stage != "idle" => 2,
+                _ => 0,
+            };
+            path.drain(..skipped);
+            path
+        }
+        Family::Fpv => vec![
+            (
+                t("Radio"),
+                t("Abrir el puerto USB"),
+                s.stage == Stage::Live || format::in_link(s.stage) && s.rx_packets > 0,
+            ),
+            (
+                t("Dron"),
+                t("Recibir su telemetría"),
+                s.stage == Stage::Live,
+            ),
+        ],
+        Family::Mav => vec![
+            (
+                t("Enlace"),
+                t("Abrir la dirección UDP"),
+                format::in_link(s.stage),
+            ),
+            (
+                t("Dron"),
+                t("Recibir su primer latido"),
+                s.stage == Stage::Live,
+            ),
+        ],
+        Family::Bench => {
+            let bench = app.banco.bench.snapshot();
+            let live = bench.phase == Phase::Live;
+            vec![
+                (t("Puerto"), t("Buscar la placa"), live),
+                (
+                    t("Lectura"),
+                    t("Leer versión, sensores y batería"),
+                    live && !bench.checks.is_empty(),
+                ),
+            ]
+        }
+        Family::Sim => vec![],
+    }
+}
+
+fn steps(app: &CometaApp, family: Family, stage: &str) -> Vec<Value> {
+    let path = path(app, family, stage);
+    let behind = match stage {
+        // The failure has already wiped the state: this is where it stopped.
+        "error" => app.link_steps,
+        _ => path.iter().take_while(|(.., done)| *done).count(),
+    };
+    let steps = path.iter().enumerate().map(|(i, (label, detail, _))| {
+        let state = match stage {
+            "idle" | "closing" => "todo",
+            _ if i < behind => "done",
+            _ if i > behind => "todo",
+            "error" => "failed",
+            _ => "now",
+        };
+        json!({"label": label, "detail": detail, "state": state})
+    });
+    steps.collect()
+}
+
+fn words(app: &CometaApp, family: Family, stage: &str) -> (String, Tone) {
+    let s = &app.snapshot;
+    match stage {
+        "idle" => {
+            let what = match family {
+                Family::Neo => t("Enciéndelo y ponlo en el suelo. Cometa se conecta sola."),
+                Family::Fpv => t("Conecta la radio por USB y enciende el dron."),
+                Family::Bench => t("Conecta la placa por USB, sin hélices. Solo lectura."),
+                Family::Mav => t("Escucha a cualquier dron con ArduPilot o PX4."),
+                Family::Sim => t("Practica con física real, sin dron."),
+            };
+            (what.into(), Tone::Quiet)
+        }
+        "closing" => (t("Devolviendo el Wi-Fi al ordenador").into(), Tone::Info),
+        "error" => (t("No se pudo conectar").into(), Tone::Danger),
+        _ if family == Family::Bench => crate::banco::phase_text(&app.banco.bench.snapshot()),
+        "live" if family == Family::Sim => (t("En marcha.").into(), Tone::Ok),
+        _ => match link(app) {
+            ("live", ..) if family == Family::Fpv => (text(&s.status_text), Tone::Ok),
+            ("live", words, level) if words.is_empty() => (t("Conectado.").into(), level),
+            ("off", ..) => (t("Abriendo el enlace").into(), Tone::Info),
+            (_, words, level) => (words, level),
+        },
+    }
+}
+
+/// The port the page shows for the radio. Never one it does not show.
+fn radio(app: &CometaApp) -> Option<&str> {
+    let picker = &app.crsf_ports;
+    picker
+        .selection()
+        .or_else(|| radio_choice(picker.devices()))
+}
+
+/// What is still missing before the link can be opened.
+fn missing(app: &CometaApp, family: Family) -> Option<&'static str> {
+    match family {
+        Family::Neo => None,
+        Family::Fpv if radio(app).is_some() => None,
+        Family::Fpv if app.crsf_ports.devices().is_empty() => Some(t("Conecta la radio por USB.")),
+        Family::Fpv => Some(t("Elige el puerto de la radio.")),
+        Family::Bench => {
+            let none = app.banco.ports.is_empty();
+            none.then(|| t("Conecta la placa por USB."))
+        }
+        Family::Mav => {
+            let address = app.mavlink_endpoint.trim();
+            let known = address.starts_with("udpin:") || address.starts_with("udpout:");
+            (!known).then(|| t("La dirección empieza por udpin: o udpout:"))
+        }
+        Family::Sim => {
+            let grabbing = app.capture.is_some();
+            grabbing.then(|| t("Cierra antes el vídeo HDMI."))
+        }
+    }
+}
+
+fn go(app: &CometaApp, family: Family, stage: &str) -> Value {
+    match stage {
+        "live" if family == Family::Bench => Value::Null,
+        "live" => act(t("Ir a la cabina"), true, None),
+        "connecting" => act(t("Conectando"), false, None),
+        "closing" => act(t("Desconectando"), false, None),
+        _ => {
+            let label = if family == Family::Sim {
+                t("Volar")
+            } else if stage == "error" {
+                t("Reintentar")
+            } else {
+                t("Conectar")
+            };
+            let why = missing(app, family);
+            act(label, why.is_none(), why.map(Into::into))
+        }
+    }
+}
+
+fn stop(family: Family, stage: &str) -> Value {
+    match stage {
+        "connecting" => act(t("Cancelar"), true, None),
+        "live" if family == Family::Sim => act(t("Salir del simulador"), true, None),
+        "live" => act(t("Desconectar"), true, None),
+        _ => Value::Null,
+    }
+}
+
+fn no_address(app: &CometaApp) -> bool {
+    let s = &app.snapshot;
+    [&s.error, &s.status_text, &app.banner_text]
+        .iter()
+        .any(|text| text.contains("No se obtuvo IP"))
+}
+
+/// What the pilot has to know or do about this link, if there is something.
+fn problem(app: &CometaApp, family: Family, stage: &str) -> Value {
+    let s = &app.snapshot;
+    match (family, stage) {
+        (Family::Sim, _) => Value::Null,
+        (_, "error") => failure(app, family),
+        (Family::Neo, "connecting") if app.banner_stage == "ble_button" => notice(
+            t("Pulsa el botón del Neo"),
+            t("Mantenlo pulsado 2-3 s, hasta que parpadeen sus luces. Cometa espera hasta 35 s y sigue sola en cuanto el dron lo confirme."),
+            Tone::Warn,
+        ),
+        (Family::Neo, _) if format::cold_recovery_required(Some(s)) && no_address(app) => notice(
+            t("El dron no da dirección de red"),
+            t("Olvida su Wi-Fi en el ordenador, vuelve a unirte a ella y pulsa «Ya estoy en su red». Si sigue igual, reinicia el Neo y espera 20 s."),
+            Tone::Warn,
+        ),
+        (Family::Neo, _) if format::cold_recovery_required(Some(s)) => notice(
+            t("El dron no cede el control"),
+            t("Apaga el Wi-Fi y el Bluetooth del móvil y empareja de nuevo. Si vuelve a fallar, reinicia el Neo y espera 20 s."),
+            Tone::Warn,
+        ),
+        (Family::Fpv, "idle") => {
+            let ports = app.crsf_ports.devices();
+            let board = |(_, label): &(String, String)| crate::lab::flight_controller(label);
+            if ports.is_empty() || !ports.iter().all(board) {
+                return Value::Null;
+            }
+            notice(
+                t("Eso es la controladora, no la radio"),
+                t("Para revisarla por USB, elige Betaflight."),
+                Tone::Info,
+            )
+        }
+        (Family::Fpv, "connecting") if s.status_text == crsf::WAITING_FOR_MODULE => {
+            let left = crsf::FIRST_FRAME_GRACE.as_secs_f64() - s.session_age_s.unwrap_or_default();
+            notice(
+                t("Esperando a la radio"),
+                &fill("Quedan ~ s para que responda.", &[&left.ceil().max(0.)]),
+                Tone::Info,
+            )
+        }
+        (Family::Fpv, "connecting") if s.rx_packets > 0 => notice(
+            t("La radio responde, el dron todavía no"),
+            t("Enciende el dron y comprueba que está emparejado con esta radio."),
+            Tone::Info,
+        ),
+        (Family::Fpv, "live") => radio_note(app),
+        (Family::Mav, "connecting") => notice(
+            t("Esperando al vehículo"),
+            t("Sale solo en cuanto llegue su primer latido."),
+            Tone::Info,
+        ),
+        (Family::Mav, "live") => {
+            let hold = app.mavlink_leave_block().filter(|_| app.dry);
+            let hold = hold.map(|hold| text(hold.message()));
+            hold.map_or(Value::Null, |why| notice(&why, "", Tone::Warn))
+        }
+        _ => Value::Null,
+    }
+}
+
+/// Betaflight decides what the sticks do: the pilot must know which mode it is in.
+fn radio_note(app: &CometaApp) -> Value {
+    let floor = t("El gas mínimo no desarma. LB + RB durante 0,3 s desarma, también en vuelo.");
+    match app.snapshot.betaflight_mode().map(|mode| mode.name) {
+        None => notice(
+            t("Esperando el modo de Betaflight"),
+            t("Hasta entonces no se puede armar."),
+            Tone::Warn,
+        ),
+        Some("STAB" | "ANGL") => notice(
+            t("El dron se nivela solo, la altura la llevas tú"),
+            floor,
+            Tone::Info,
+        ),
+        Some("POSH" | "ALTH" | "PHFL") => notice(
+            t("No podemos confirmar que mantenga la posición"),
+            floor,
+            Tone::Warn,
+        ),
+        Some(_) => notice(t("El dron no se nivela solo"), floor, Tone::Warn),
+    }
+}
+
+fn failure(app: &CometaApp, family: Family) -> Value {
+    let s = &app.snapshot;
+    let why = match app.banco.bench.snapshot().phase {
+        Phase::Failed(why) if family == Family::Bench => why,
+        _ if s.stage != Stage::Error => app.banner_text.clone(),
+        _ if s.error.is_empty() => s.status_text.clone(),
+        _ => s.error.clone(),
+    };
+    let help = match family {
+        Family::Fpv if why == crsf::NO_RESPONSE => t("Si la radio muestra 10.0.0.1, reiníciala y vuelve a conectar en cuanto aparezca el puerto."),
+        Family::Fpv => t("Comprueba el puerto, su velocidad y que el cable USB transmite datos."),
+        Family::Neo => t("Comprueba que está encendido, a menos de 5 m, y que la app de DJI está cerrada."),
+        Family::Mav => t("Comprueba la dirección y que el dron está encendido."),
+        Family::Bench => t("Cierra Betaflight Configurator y comprueba que el cable USB transmite datos."),
+        Family::Sim => "",
+    };
+    let why = text(why);
+    let (title, detail) = split(&why);
+    notice(
+        title,
+        if detail.is_empty() { help } else { detail },
+        Tone::Danger,
+    )
+}
+
+/// Other ways in when the usual one has failed.
+fn offers(app: &CometaApp, family: Family, stage: &str) -> Vec<Value> {
+    let stuck = format::cold_recovery_required(Some(&app.snapshot));
+    if family != Family::Neo || stage != "error" && !stuck {
+        return vec![];
+    }
+    vec![
+        json!({"does": "connect.repair", "label": t("Emparejar de nuevo")}),
+        json!({"does": "connect.udp", "label": t("Ya estoy en su red")}),
+    ]
+}
+
+fn grabber(app: &CometaApp) -> Value {
+    let picker = &app.capture_devices;
+    let items = picker.devices();
+    let nothing = matches!(picker.scan, DeviceScan::Failed)
+        || matches!(&picker.scan, DeviceScan::Ready(items) if items.is_empty());
+    let (note, level) = if !capture::AVAILABLE {
+        let words = t("Esta compilación no trae FFmpeg y no puede abrir capturadoras.");
+        (words.into(), Tone::Warn)
+    } else if let Some(source) = &app.capture {
+        let (words, live) = crate::capture::status_detail(source, app.video_live, app.fps);
+        if crate::capture::low_space_warning() {
+            (crate::capture::low_space_text().into(), Tone::Danger)
+        } else {
+            (words, if live { Tone::Ok } else { Tone::Warn })
+        }
+    } else if picker.scanning() && items.is_empty() {
+        (t("Buscando capturadoras").into(), Tone::Info)
+    } else if nothing && cfg!(windows) {
+        let words = t("No aparece ninguna. Conéctala y revisa que Windows deja usar la cámara a las aplicaciones de escritorio, o escribe su nombre.");
+        (words.into(), Tone::Warn)
+    } else if nothing {
+        (
+            t("No hay ninguna capturadora conectada.").into(),
+            Tone::Quiet,
+        )
+    } else {
+        let words = t("Llega con retraso: para pilotar, usa las gafas.");
+        (words.into(), Tone::Quiet)
+    };
+    let devices = items.iter().enumerate().map(|(i, (id, label))| {
+        json!({
+            "value": id,
+            "label": DevicePicker::video_text(i, id, label),
+            // Two of them with the same name cannot be told apart.
+            "disabled": DevicePicker::video_name(items, id).is_none(),
+        })
+    });
+    json!({
+        "devices": devices.collect::<Vec<_>>(),
+        "device": picker.selection().unwrap_or_default(),
+        "open": app.capture.is_some(),
+        "can": capture::AVAILABLE && (app.capture.is_some() || picker.selection().is_some()),
+        "note": note,
+        "tone": tone(level),
+        "manual": (nothing && cfg!(windows)).then_some(&picker.manual),
+    })
+}
+
+fn connect(app: &mut CometaApp) -> Value {
+    let app = &*app;
+    let family = shown(app);
+    let stage = stage(app, family);
+    let (note, level) = words(app, family, stage);
+    let s = &app.snapshot;
+
+    let ports = app.crsf_ports.devices().iter().map(|(id, label)| {
+        let board = crate::lab::flight_controller(label);
+        let name = if label.is_empty() || id == label {
+            id.clone()
+        } else {
+            format!("{id} · {label}")
+        };
+        json!({"value": id, "label": name, "disabled": board})
+    });
+    let mut channels: Vec<u8> = (5..=8).collect();
+    if !channels.contains(&app.crsf_arm_channel) {
+        channels.push(app.crsf_arm_channel);
+    }
+    let bauds = [
+        (BAUD_DEFAULT, "921k"),
+        (BAUD_ALT, "400k"),
+        (115_200, "115k"),
+    ];
+    let one = |value: String, label: String| json!({"value": value, "label": label});
+    // The softer curve belongs to one connection and is chosen on the ground.
+    let resting = app.is_elrs()
+        && s.stage == Stage::Live
+        && s.link_health.is_some()
+        && s.dry
+        && !s.crsf_gas.awaiting_disarm
+        && s.fc_armed() == Some(false);
+    let level_check = s.osd.as_ref().filter(|_| resting && s.osd_age_s.is_some());
+
+    let address = &app.mavlink_endpoint;
+    let bridge = if app.dronebridge_host.trim().is_empty() {
+        "192.168.2.1"
+    } else {
+        app.dronebridge_host.trim()
+    };
+    let presets = [
+        ("DroneBridge", format::dronebridge_endpoint(bridge)),
+        (t("Simulador SITL"), Some("udpin:0.0.0.0:14550".into())),
+    ];
+    let presets = presets
+        .into_iter()
+        .filter_map(|(label, endpoint)| Some(one(endpoint?, label.into())));
+    let (mav_note, mav_level) = match format::mavlink_profile(address) {
+        format::MavlinkProfile::DroneBridge => (t("Cometa llama al puente del dron."), Tone::Quiet),
+        format::MavlinkProfile::Sitl => (t("Cometa escucha en ese puerto."), Tone::Quiet),
+        format::MavlinkProfile::Unvalidated => (
+            t("Dirección sin comprobar: verás la telemetría, sin control."),
+            Tone::Warn,
+        ),
+    };
+    let boards = app.banco.ports.iter().map(|port| {
+        let name = port.product.as_deref().unwrap_or("Betaflight");
+        one(port.name.clone(), format!("{} · {name}", port.name))
+    });
+    let craft = CRAFTS.iter().find(|(craft, _)| *craft == app.sim_craft);
+    let crafts = CRAFTS.iter().map(|(craft, id)| {
+        let (label, detail) = match craft {
+            SimProfile::Assisted => (
+                t("Neo, estable"),
+                t("Se queda quieto al soltar los mandos."),
+            ),
+            SimProfile::MeteorElrs => (
+                t("Meteor75, gas manual"),
+                t("El gas se queda donde lo dejas, como en la radio."),
+            ),
+            SimProfile::WhoopAngle => (
+                t("Meteor75, Angle"),
+                t("Se nivela solo y ayuda a mantener la altura."),
+            ),
+            SimProfile::WhoopAcro => (
+                t("Meteor75, Acro"),
+                t("Sin nivelar: para practicar freestyle."),
+            ),
+        };
+        json!({"value": id, "label": label, "detail": detail})
+    });
+
+    json!({
+        "family": family.id(),
+        "stage": stage,
+        "note": note,
+        "tone": tone(level),
+        "go": go(app, family, stage),
+        "stop": stop(family, stage),
+        "steps": steps(app, family, stage),
+        "problem": problem(app, family, stage),
+        "offers": offers(app, family, stage),
+        "neo": {"ssid": app.ssid, "hasKey": !app.psk.is_empty()},
+        "fpv": {
+            "ports": ports.collect::<Vec<_>>(),
+            "port": radio(app).unwrap_or_default(),
+            "searching": app.crsf_ports.scanning() && app.crsf_ports.devices().is_empty(),
+            "channel": app.crsf_arm_channel.to_string(),
+            "channels": channels
+                .iter()
+                .map(|n| one(n.to_string(), format!("CH{n}")))
+                .collect::<Vec<_>>(),
+            "baud": app.crsf_baud.to_string(),
+            "bauds": bauds.map(|(baud, label)| one(baud.to_string(), label.into())),
+            "angle": resting.then_some(app.crsf_angle_curve),
+            "level": level_check.map(|o| {
+                [o.roll, o.pitch].map(|angle| (angle * 10.).round() / 10.)
+            }),
+        },
+        "video": grabber(app),
+        "mav": {
+            "endpoint": address,
+            "presets": presets.collect::<Vec<_>>(),
+            "note": mav_note,
+            "tone": tone(mav_level),
+        },
+        "usb": {
+            "ports": boards.collect::<Vec<_>>(),
+            "port": app.banco.ports.get(app.banco.selected).map_or("", |port| &port.name),
+        },
+        "sim": {
+            "craft": craft.map_or("", |(_, id)| id),
+            "crafts": crafts.collect::<Vec<_>>(),
+        },
+    })
+}
+
+/// Opens the link the page shows. The only place that does.
+fn open(app: &mut CometaApp, ctx: &egui::Context) {
+    let family = shown(app);
+    match stage(app, family) {
+        // The cockpit, or the page of the bench, is already there.
+        "live" => {
+            app.menu_open = family == Family::Bench;
+            return;
+        }
+        "idle" | "error" => {}
+        _ => return,
+    }
+    if let Some(why) = missing(app, family) {
+        app.toast(why, Tone::Warn);
+        return;
+    }
+    app.connect_brand = family.brand().into();
+    match family {
+        Family::Neo => {
+            let last = app.controller.last_connect_kind.clone();
+            let same = last.filter(|kind| Family::of(kind) == Family::Neo);
+            let again = same.filter(|_| stage(app, family) == "error");
+            app.connect(again.unwrap_or(ConnectKind::Ble));
+        }
+        Family::Fpv => {
+            // The page looks again every second, so a recent list is the truth.
+            // Never enumerate the ports here: it can take seconds.
+            if !app
+                .crsf_ports
+                .scanned_within(crate::devices::PORT_SCAN_MAX_AGE)
+            {
+                app.crsf_ports.start(crsf::candidates);
+                app.toast(t("Elige el puerto de la radio."), Tone::Warn);
+                return;
+            }
+            let Some(port) = radio(app).map(str::to_owned) else {
+                return;
+            };
+            app.connect(ConnectKind::Crsf {
+                port,
+                baud: app.crsf_baud,
+                arm_channel: app.crsf_arm_channel,
+            });
+            if app.capture.is_none() && capture::AVAILABLE {
+                if let Some(id) = capture_choice(&app.capture_devices).map(str::to_owned) {
+                    app.toggle_capture(id, true);
+                } else {
+                    // The first search may still be running. A grabber plugged in
+                    // later is never opened by itself.
+                    app.capture_devices.open_after_scan =
+                        matches!(app.capture_devices.scan, DeviceScan::Searching(_));
+                }
+            }
+        }
+        Family::Bench => app.banco.toggle(),
+        Family::Mav => app.connect(ConnectKind::Mavlink {
+            endpoint: app.mavlink_endpoint.trim().into(),
+        }),
+        Family::Sim => app.toggle_demo(ctx),
+    }
+}
+
+fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+    match name {
+        "connect.go" => open(app, ctx),
+        "connect.stop" => match current_link(app) {
+            Some(Family::Sim) => app.toggle_demo(ctx),
+            Some(Family::Bench) => app.banco.bench.disconnect(),
+            Some(_) => app.disconnect(),
+            None => {}
+        },
+        "connect.family" => {
+            let to = args.str("to")?;
+            let (_, _, brand) = FAMILIES
+                .iter()
+                .find(|(_, id, _)| *id == to)
+                .ok_or_else(|| to.to_owned())?;
+            if current_link(app).is_none() {
+                app.connect_brand = (*brand).into();
+            }
+        }
+        "connect.wifi" => {
+            let key = crate::controller::manual_psk(args.str("key")?);
+            let ssid = args.str("ssid")?.trim().to_owned();
+            // An empty field keeps the key Bluetooth brought.
+            let psk = if key.is_empty() { app.psk.clone() } else { key };
+            app.connect(ConnectKind::Wifi { ssid, psk });
+        }
+        "connect.udp" => app.connect(ConnectKind::Udp),
+        "connect.repair" => app.repair_ble(),
+        "connect.fpv" => radio_settings(app, args)?,
+        "connect.mav" => app.mavlink_endpoint = args.str("endpoint")?.trim().into(),
+        "connect.usb" => {
+            let port = args.str("port")?;
+            let found = app.banco.ports.iter().position(|one| one.name == port);
+            if let Some(i) = found.filter(|_| !app.banco.bench.active()) {
+                app.banco.selected = i;
+            }
+        }
+        "sim.set" => {
+            let craft = args.str("craft")?;
+            let (craft, _) = CRAFTS
+                .iter()
+                .find(|(_, id)| *id == craft)
+                .ok_or_else(|| craft.to_owned())?;
+            app.set_demo_profile(*craft);
+        }
+        "capture" => match args.bool("on") {
+            Ok(false) => app.toggle_capture(String::new(), false),
+            Ok(true) => {
+                let id = app.capture_devices.selection().unwrap_or_default();
+                app.toggle_capture(id.to_owned(), true);
+            }
+            // The button of the cockpit: to the page that has the grabber.
+            Err(_) => app.show_betafpv_equipment(),
+        },
+        "capture.find" => app.capture_devices.start(capture::candidates),
+        "capture.pick" => {
+            let picker = &mut app.capture_devices;
+            if let Ok(name) = args.str("name") {
+                picker.manual = name.chars().take(256).collect();
+            } else {
+                let id = args.str("device")?;
+                if let Some(label) = DevicePicker::video_name(picker.devices(), id) {
+                    picker.video_label = label.to_owned();
+                    picker.selected = id.to_owned();
+                    picker.lost = false;
+                }
+            }
+        }
+        _ => return Ok(None),
+    }
+    DONE
+}
+
+fn radio_settings(app: &mut CometaApp, args: &Args) -> Result<(), String> {
+    if let Ok(port) = args.str("port") {
+        let picker = &mut app.crsf_ports;
+        let radio =
+            |(id, label): &&(String, String)| id == port && !crate::lab::flight_controller(label);
+        if picker.devices().iter().find(radio).is_some() {
+            picker.selected = port.to_owned();
+            picker.lost = false;
+        }
+    } else if let Ok(channel) = args.str("channel") {
+        let channel = channel.parse().ok().filter(|n| (5..=16).contains(n));
+        app.crsf_arm_channel = channel.ok_or("channel")?;
+    } else if let Ok(baud) = args.str("baud") {
+        let baud = baud.parse().ok();
+        let known = [BAUD_DEFAULT, BAUD_ALT, 115_200];
+        app.crsf_baud = baud.filter(|n| known.contains(n)).ok_or("baud")?;
+    } else {
+        app.crsf_angle_curve = args.bool("angle")?;
+    }
+    Ok(())
+}
+
+/// What goes on by itself while the page is there.
+pub(super) fn tick(app: &mut CometaApp) {
+    // Only the search that was already running when the pilot pressed Connect.
+    if app.capture_devices.open_after_scan && !app.capture_devices.scanning() {
+        app.capture_devices.cancel_auto_open();
+        if app.capture.is_none() {
+            if let Some(id) = capture_choice(&app.capture_devices).map(str::to_owned) {
+                app.toggle_capture(id, true);
+            }
+        }
+    }
+    if crate::banco::visible(app) {
+        app.banco.refresh_ports();
+    }
+    if let Some(family) = current_link(app) {
+        if stage(app, family) == "connecting" {
+            let path = path(app, family, "connecting");
+            app.link_steps = path.iter().take_while(|(.., done)| *done).count();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::interaction::isolated_app;
+    use super::*;
+    use crate::devices::PORT_SCAN_MAX_AGE;
+
+    const TX: &str = "Silicon Labs CP210x (10c4:ea60)";
+
+    fn ask(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) {
+        command(app, ctx, name, &Args::of(args)).unwrap().unwrap();
+    }
+
+    fn with_ports(app: &mut CometaApp, ports: &[(&str, &str)], at: Instant) {
+        let ports = ports
+            .iter()
+            .map(|(id, label)| ((*id).into(), (*label).into()));
+        app.crsf_ports.scan = DeviceScan::Ready(ports.collect());
+        app.crsf_ports.last_scan = Some(at);
+    }
+
+    #[test]
+    fn changing_family_never_touches_an_open_link_or_starts_another() {
+        let (mut app, ctx) = isolated_app();
+        app.snapshot.stage = Stage::Live;
+        app.snapshot.method = "crsf".into();
+        app.snapshot.dry = true;
+        ask(&mut app, &ctx, "connect.family", json!({"to": "neo"}));
+        assert_eq!(shown(&app), Family::Fpv);
+        ask(&mut app, &ctx, "connect.go", json!({}));
+        assert!(app.controller.last_connect_kind.is_none() && app.capture.is_none());
+        assert_eq!(app.snapshot.stage, Stage::Live);
+        assert!(app.snapshot.dry);
+
+        app.snapshot = Snapshot::default();
+        for to in ["fpv", "mav", "usb", "sim", "neo"] {
+            ask(&mut app, &ctx, "connect.family", json!({ "to": to }));
+            assert_eq!(shown(&app).id(), to);
+        }
+        assert!(app.controller.last_connect_kind.is_none() && app.demo.is_none());
+    }
+
+    #[test]
+    fn a_recent_scan_is_trusted_and_an_old_one_is_not_without_enumerating() {
+        let (mut app, ctx) = isolated_app();
+        ask(&mut app, &ctx, "connect.family", json!({"to": "fpv"}));
+        with_ports(&mut app, &[("COM4", TX)], Instant::now());
+        ask(&mut app, &ctx, "connect.go", json!({}));
+        assert!(matches!(
+            &app.controller.last_connect_kind,
+            Some(ConnectKind::Crsf { port, .. }) if port == "COM4"
+        ));
+
+        let (mut app, ctx) = isolated_app();
+        ask(&mut app, &ctx, "connect.family", json!({"to": "fpv"}));
+        let old = Instant::now() - PORT_SCAN_MAX_AGE * 2;
+        with_ports(&mut app, &[("COM4", TX)], old);
+        ask(&mut app, &ctx, "connect.go", json!({}));
+        assert!(app.controller.last_connect_kind.is_none());
+    }
+
+    #[test]
+    fn several_ports_wait_for_a_choice_and_never_fall_back_to_bluetooth() {
+        let (mut app, ctx) = isolated_app();
+        ask(&mut app, &ctx, "connect.family", json!({"to": "fpv"}));
+        let ports = [("COM4", TX), ("COM5", "ELRS"), ("COM6", "Betaflight STM32")];
+        with_ports(&mut app, &ports, Instant::now());
+        assert_eq!(connect(&mut app)["go"]["can"], false);
+        ask(&mut app, &ctx, "connect.go", json!({}));
+        assert!(app.controller.last_connect_kind.is_none() && app.capture.is_none());
+        // A flight controller is never a radio, not even when asked for.
+        ask(&mut app, &ctx, "connect.fpv", json!({"port": "COM6"}));
+        assert!(app.crsf_ports.selection().is_none());
+        ask(&mut app, &ctx, "connect.fpv", json!({"port": "COM5"}));
+        assert_eq!(connect(&mut app)["go"]["can"], true);
+    }
+
+    #[test]
+    fn a_failed_link_says_where_it_stopped_and_what_to_do() {
+        let (mut app, _) = isolated_app();
+        app.connect_brand = "dji".into();
+        app.controller.last_connect_kind = Some(ConnectKind::Ble);
+        app.link_steps = 1;
+        app.banner_stage = "error".into();
+        app.banner_text = "No se obtuvo IP".into();
+        let page = connect(&mut app);
+        assert_eq!(page["stage"], "error");
+        let states: Vec<_> = page["steps"].as_array().unwrap().iter().collect();
+        assert_eq!(states[0]["state"], "done");
+        assert_eq!(states[1]["state"], "failed");
+        assert_eq!(states[2]["state"], "todo");
+        assert_eq!(page["offers"].as_array().unwrap().len(), 2);
+        assert!(!page["problem"]["detail"].as_str().unwrap().is_empty());
+        // Another aircraft has nothing to do with that failure.
+        app.connect_brand = "mavlink".into();
+        assert_eq!(connect(&mut app)["stage"], "idle");
+    }
+
+    #[test]
+    fn the_craft_chosen_on_the_ground_is_the_one_that_flies() {
+        let (mut app, ctx) = isolated_app();
+        ask(&mut app, &ctx, "sim.set", json!({"craft": "acro"}));
+        ask(&mut app, &ctx, "connect.family", json!({"to": "sim"}));
+        ask(&mut app, &ctx, "connect.go", json!({}));
+        let demo = app.demo.as_ref().expect("the simulator is open");
+        assert_eq!(demo.sim.profile(), SimProfile::WhoopAcro);
+        ask(&mut app, &ctx, "connect.stop", json!({}));
+        assert!(app.demo.is_none());
+        assert_eq!(connect(&mut app)["sim"]["craft"], "acro");
+    }
+}

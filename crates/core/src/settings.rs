@@ -145,6 +145,8 @@ pub struct Settings {
     /// vuelo (enlace, batería, SEGURO, confirmaciones) no dependen de esto.
     /// `COMETA_REDUCED_MOTION=1` y la preferencia del sistema también lo activan.
     pub reduced_motion: bool,
+    /// Size of the whole interface on top of the one that fits the window (1..=2).
+    pub ui_zoom: f32,
     /// Voz local del asistente. Apagada hasta que el piloto la active.
     /// No guarda audio ni la ruta de una clave.
     pub voice_enabled: bool,
@@ -344,6 +346,7 @@ impl Default for Settings {
             traffic_cloud: false,
             settings_v: 2,
             reduced_motion: false,
+            ui_zoom: 1.0,
             voice_enabled: false,
             whisper_model: String::new(),
             web_panel_enabled: false,
@@ -719,6 +722,7 @@ impl Settings {
         );
         data.settings_v = 2;
         data.reduced_motion = getb("reduced_motion", false);
+        data.ui_zoom = clamp(getf("ui_zoom", 1.0), 1.0, 2.0) as f32;
         data.voice_enabled = getb("voice_enabled", false);
         data.whisper_model = voice_path_kept(
             obj.get("whisper_model")

@@ -1,4 +1,5 @@
 //! A shared, gap-aware clock across Charts, its sample table, the player and map.
+pub(crate) use crate::format::quantity;
 use crate::{
     app::CometaApp,
     atlas_ui::Page,
@@ -164,17 +165,6 @@ pub(crate) fn step_time(response: &egui::Response, at: f64, duration: f64) -> Op
         }
         None
     })
-}
-
-pub(crate) fn quantity(v: Option<f64>, decimals: usize, unit: &str) -> String {
-    let Some(v) = v.filter(|n| n.is_finite()) else {
-        return "—".into();
-    };
-    let mut s = format!("{v:.decimals$}");
-    if !matches!(crate::i18n::language_code(), "en" | "zh") {
-        s = s.replace('.', ",");
-    }
-    format!("{s} {unit}")
 }
 
 /// Show the nearest recorded row only within a continuous interval. A gap

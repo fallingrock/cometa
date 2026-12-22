@@ -3,15 +3,16 @@ use super::*;
 use crate::{
     brand,
     deck::{action, Surface::*},
+    format::quantity,
     i18n::t,
 };
 
-fn sample_age(seconds: Option<f64>) -> String {
-    match seconds.filter(|s| s.is_finite() && *s >= 0.) {
-        Some(s) if s >= 60. => format!("{:.0} min", (s / 60.).floor()),
-        Some(s) if s >= 1. => format!("{s:.1} s"),
-        Some(s) => format!("{:.0} ms", s * 1000.),
-        None => "—".into(),
+pub(super) fn sample_age(seconds: Option<f64>) -> String {
+    let seconds = seconds.filter(|s| *s >= 0.);
+    match seconds {
+        Some(s) if s >= 60. => quantity(Some((s / 60.).floor()), 0, "min"),
+        Some(s) if s < 1. => quantity(Some(s * 1000.), 0, "ms"),
+        _ => quantity(seconds, 1, "s"),
     }
 }
 
@@ -325,11 +326,8 @@ impl CometaApp {
             self.updater.state(),
             cometa_core::update::UpdateState::Available(_)
         );
-        let new_version = update
-            && !self.menu_open
-            && !self.update_prompt.announced()
-            && self.demo.is_none()
-            && !self.update_blocked();
+        let new_version =
+            update && !self.menu_open && self.demo.is_none() && !self.update_blocked();
         if action(
             ui,
             mid(menu),

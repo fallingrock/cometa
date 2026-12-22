@@ -67,7 +67,7 @@ fn ten_thousand_combined_app_interruptions_never_rearm() {
         assert!(app.guiding(), "stopped before fault seed={seed}");
         app.window_focused = mask & 1 == 0;
         if mask & 2 != 0 {
-            app.apply_pad_reading(Some(pad_reading(Some(1), 0., XINPUT_A)), false, &ctx);
+            app.apply_pad_reading(Some(pad_reading(Some(1), 0., XINPUT_A)), false);
         }
         if mask & 4 != 0 {
             app.last_frame_at = Some(Instant::now() - Duration::from_secs(2));
@@ -99,7 +99,7 @@ fn ten_thousand_combined_app_interruptions_never_rearm() {
         app.demo.as_mut().unwrap().snapshot.home = app.snapshot.home;
         app.demo.as_mut().unwrap().snapshot.osd_age_s = Some(0.);
         if mask & 2 != 0 {
-            app.apply_pad_reading(None, false, &ctx);
+            app.apply_pad_reading(None, false);
         }
         advance(&mut app);
         advance(&mut app);

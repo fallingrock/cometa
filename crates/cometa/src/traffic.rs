@@ -143,6 +143,15 @@ fn height_label(contact: &Contact) -> String {
     }
 }
 
+/// «IBE1234, 2,3 km, 340 m»: who it is, how far and how high.
+pub(crate) fn label(contact: &Contact) -> String {
+    let name = contact.flight.as_deref().filter(|s| !s.is_empty());
+    let mut parts = vec![name.unwrap_or(&contact.hex).to_owned()];
+    parts.extend(contact.distance_m.map(crate::minimap::distance));
+    parts.push(height_label(contact));
+    parts.join(", ")
+}
+
 /// True when every aircraft behind the warning is there by horizontal distance only.
 fn warns_without_height(snapshot: &Snapshot) -> bool {
     snapshot

@@ -21,6 +21,32 @@ pub(crate) fn covers([x, y]: Point) -> bool {
     (NW[0]..=NW[0] + SPAN).contains(&x) && (NW[1] - SPAN..=NW[1]).contains(&y)
 }
 
+/// The aerial photo that covers a box of the simulator's surroundings: its
+/// name, its north-west corner and its side, in projected metres.
+pub(crate) fn photo([x, y]: Point, wide: f64, high: f64) -> Option<(&'static str, Point, f64)> {
+    let holds = |nw: Point, side: f64| {
+        x - wide / 2. >= nw[0]
+            && x + wide / 2. <= nw[0] + side
+            && y + high / 2. <= nw[1]
+            && y - high / 2. >= nw[1] - side
+    };
+    if holds(NW, SPAN) {
+        return Some(("demo-ortho-z19.jpg", NW, SPAN));
+    }
+    let side = 7. * WIDE_TILE;
+    holds(WIDE_NW, side).then_some(("demo-ortho-z17.jpg", WIDE_NW, side))
+}
+
+/// The same photos for the page, under `world/`.
+pub(crate) fn lend(name: &str) -> Option<crate::bridge::Loan> {
+    let jpeg = match name {
+        "demo-ortho-z19.jpg" => ORTHO,
+        "demo-ortho-z17.jpg" => SURROUND,
+        _ => return None,
+    };
+    Some(crate::bridge::Loan::Bytes("image/jpeg", jpeg.into()))
+}
+
 #[derive(Default)]
 pub(crate) struct Ortho {
     detail: Mosaic,

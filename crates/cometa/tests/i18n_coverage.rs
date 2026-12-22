@@ -17,6 +17,7 @@ const UI: &str = concat!(
     include_str!("../assets/i18n/guide.tsv"),
     include_str!("../assets/i18n/guide_replay.tsv"),
     include_str!("../assets/i18n/control.tsv"),
+    include_str!("../assets/i18n/web.tsv"),
 );
 const ZH_FONT: &[u8] = include_bytes!("../assets/fonts/NotoSansSC-UI.ttf");
 
@@ -159,16 +160,18 @@ fn every_literal_t_call_in_cometa_src_exists_in_ui_tsv() {
             let bytes = prod.as_bytes();
             let mut i = 0;
             while i < bytes.len() {
-                // Busca llamadas literales `t("...")` o `i18n::t("...")`.
-                let is_t_call = (bytes[i] == b't'
-                    && bytes.get(i + 1) == Some(&b'(')
-                    && bytes.get(i + 2) == Some(&b'"'))
-                    && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'));
-                if !is_t_call {
+                // Busca llamadas literales `t("...")` y `fill("...")`.
+                let open = [&b"t(\""[..], b"fill(\""]
+                    .into_iter()
+                    .find(|open| bytes[i..].starts_with(open))
+                    .filter(|_| {
+                        i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_')
+                    });
+                let Some(open) = open else {
                     i += 1;
                     continue;
-                }
-                let start = i + 3;
+                };
+                let start = i + open.len();
                 let mut j = start;
                 while j < bytes.len() && bytes[j] != b'"' {
                     if bytes[j] == b'\\' {

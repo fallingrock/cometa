@@ -3,11 +3,14 @@
 use super::*;
 use crate::{
     autopilot::{Action, Observation, Source},
-    i18n::t,
-    missions_ui::charts::quantity,
+    bridge::{act, tone},
+    format::quantity,
+    i18n::{fill, t},
 };
-use cometa_core::demo_guide::{End, Guide, SearchArea, Task};
+use cometa_core::demo_guide::{End, Guide, SearchArea, Task, WATCH_RADIUS};
 use cometa_core::demo_sim::{Phase, View};
+use cometa_core::demo_world::World;
+use serde_json::{json, Value};
 
 // Only observes the simulated pose. There is deliberately no command output.
 struct Drill {
@@ -65,10 +68,63 @@ impl Drill {
     fn progress(&self) -> f32 {
         ((self.stage as f64 + self.held / 3.) / 3.).clamp(0., 1.) as f32
     }
+    fn score(&self) -> u32 {
+        [0u32, 30, 65, 100][self.stage].saturating_sub(self.misses.saturating_mul(5))
+    }
+    /// The step, the way to it as the pilot flies it (not as a compass has it)
+    /// and what is left of the minute.
+    fn view(&self, yaw: f64) -> Value {
+        let done = self.finished();
+        let [east, north, up] = self.offset;
+        let (label, detail) = if done {
+            let score = fill("~ de 100 puntos", &[&self.score()]);
+            let steps = fill("Posiciones ~ de 3, errores ~", &[&self.stage, &self.misses]);
+            (score, steps)
+        } else {
+            let (sin, cos) = yaw.to_radians().sin_cos();
+            let ahead = east * sin + north * cos;
+            let right = east * cos - north * sin;
+            let away = |by: f64, plus: &str, minus: &str| {
+                let words = if by > 0. { plus } else { minus };
+                (by.abs() >= 0.3).then(|| format!("{} {words}", quantity(Some(by.abs()), 1, "m")))
+            };
+            let way: Vec<_> = [
+                away(ahead, t("adelante"), t("atrás")),
+                away(right, t("a la derecha"), t("a la izquierda")),
+                away(up, t("arriba"), t("abajo")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            let way = if self.held > 0. || way.is_empty() {
+                t("Quieto aquí").to_owned()
+            } else {
+                way.join(", ")
+            };
+            let label = [
+                t("Mantén posición"),
+                t("Avanza 4 m al norte"),
+                t("Vuelve al inicio"),
+            ][self.stage];
+            (label.to_owned(), way)
+        };
+        let clock = if done {
+            self.elapsed
+        } else {
+            60. - self.elapsed
+        };
+        json!({
+            "step": self.stage,
+            "label": label,
+            "detail": detail,
+            "time": quantity(Some(clock), 0, "s"),
+            "progress": self.progress(),
+            "done": done,
+        })
+    }
     fn status(&self) -> String {
         if self.finished() {
-            let score =
-                ([0u32, 30, 65, 100][self.stage]).saturating_sub(self.misses.saturating_mul(5));
+            let score = self.score();
             return format!(
                 "{} · {score}/100 · {}/3 · {} {} · {:.1} s",
                 t("Práctica"),
@@ -103,11 +159,27 @@ fn manual_drill_scores_hold_travel_and_return_without_commands() {
         }
     }
     assert!(d.finished() && d.status().contains("95/100"));
+    assert_eq!(d.view(0.)["label"], "95 de 100 puntos");
     let mut d = Drill::new([0.; 3]);
     for _ in 0..601 {
         d.observe([2.; 3], false, 0.1);
     }
     assert!(d.finished() && d.stage == 0);
+}
+
+#[test]
+fn the_exercise_points_the_way_the_pilot_flies_it() {
+    let way = |pos: [f64; 3], yaw: f64| {
+        let mut drill = Drill::new([0.; 3]);
+        drill.observe(pos, false, 0.1);
+        drill.view(yaw)["detail"].as_str().unwrap().to_owned()
+    };
+    // Three metres south of the mark: ahead looking north, behind looking south.
+    assert_eq!(way([0., -3., 0.], 0.), "3,0\u{a0}m adelante");
+    assert_eq!(way([0., -3., 0.], 180.), "3,0\u{a0}m atrás");
+    assert_eq!(way([0., -3., 0.], 90.), "3,0\u{a0}m a la izquierda");
+    assert_eq!(way([0., 0., 2.], 90.), "2,0\u{a0}m abajo");
+    assert_eq!(way([0.1, 0., 0.], 90.), "Quieto aquí");
 }
 
 #[derive(Default)]
@@ -638,6 +710,120 @@ impl CometaApp {
         );
         p.rect_filled(at, 5., HUD_PANEL);
         p.galley(at.min + Vec2::new(8., 4.), label, ICE);
+    }
+
+    /// A guided manoeuvre for the page: waiting for the pilot, flying or over.
+    pub(super) fn lesson_view(&self) -> Option<Value> {
+        let lesson = &self.demo.as_ref()?.lesson;
+        if !self.lesson_visible() {
+            return None;
+        }
+        if let Some((task, area)) = lesson.pending {
+            let ready = !self.sticks_hold && self.lesson_frame_ready();
+            return Some(json!({
+                "state": "ready",
+                "title": t(name(task)),
+                "status": if self.sticks_hold { t("Centra los mandos") } else { t("Simulación local") },
+                "detail": if task == Task::Search { area.to_string() } else { String::new() },
+                "tone": tone(if self.sticks_hold { Tone::Warn } else { Tone::Info }),
+                "start": act(t("Iniciar simulación"), ready, None),
+            }));
+        }
+        let run = lesson.run.as_ref()?;
+        let (state, status, level) = match run.end() {
+            None => ("running", t("Simulación local"), Tone::Info),
+            Some(End::Complete) => ("ended", t("Maniobra completada"), Tone::Ok),
+            Some(End::Manual) => ("ended", t("Control manual"), Tone::Info),
+            Some(End::Stopped) => ("ended", t("Maniobra detenida"), Tone::Info),
+            Some(End::Lost) => ("ended", t("Referencia perdida"), Tone::Warn),
+            Some(End::Unavailable) => ("ended", t("Simulación interrumpida"), Tone::Warn),
+        };
+        let time = quantity(Some(run.elapsed()), 1, "s");
+        Some(json!({
+            "state": state,
+            "title": t(name(run.task())),
+            "status": status,
+            "detail": match run.coverage() {
+                Some((done, all)) => fill("~, pasadas ~ de ~", &[&time, &done, &all]),
+                None => time,
+            },
+            "tone": tone(level),
+            "start": null,
+        }))
+    }
+
+    pub(super) fn drill_view(&self) -> Option<Value> {
+        let demo = self.demo.as_ref()?;
+        let drill = demo.lesson.drill.as_ref()?;
+        Some(drill.view(demo.sim.pose().yaw))
+    }
+
+    pub(super) fn close_lesson(&mut self) {
+        if let Some(demo) = &mut self.demo {
+            demo.lesson.banner = false;
+        }
+    }
+
+    pub(super) fn close_drill(&mut self) {
+        if let Some(demo) = &mut self.demo {
+            demo.lesson.drill = None;
+        }
+    }
+
+    /// Where the reference of the manoeuvre falls in the picture, in parts of
+    /// it. It comes from the same pose and projection as the simulated camera:
+    /// never a vision detection nor a place in the real world.
+    pub(super) fn lesson_aim(&self) -> Option<Value> {
+        let demo = self.demo.as_ref().filter(|demo| demo.video.is_none())?;
+        let guide = demo.lesson.run.as_ref().filter(|g| g.end().is_none())?;
+        let (w, h) = self.shown?;
+        let pose = demo.sim.pose();
+        let view = View::new(&pose);
+        let world = World::bundled();
+        let place = |east: f64, north: f64, above: f64| {
+            let point = [east, north, world.ground_h(east, north) + above];
+            let to: [f64; 3] = std::array::from_fn(|i| point[i] - view.pos[i]);
+            let along = |axis: [f64; 3]| axis[0] * to[0] + axis[1] * to[1] + axis[2] * to[2];
+            let depth = along(view.f);
+            let scale = 0.5 / (depth * pose.hfov_tan());
+            let down = scale * f64::from(w) / f64::from(h);
+            let part = |v: f64| (v * 1e4).round() / 1e4;
+            (depth >= 0.2).then(|| {
+                [
+                    part(0.5 + along(view.r) * scale),
+                    part(0.5 - along(view.u) * down),
+                ]
+            })
+        };
+        let task = guide.task();
+        let [east, north] = guide.target();
+        let [x, y] = place(east, north, if task == Task::Follow { 1.2 } else { 0. })?;
+        let inside = task == Task::Watch && guide.visitor_inside(guide.elapsed());
+        let what = match task {
+            Task::Follow => t("Piloto virtual"),
+            Task::Watch if inside => t("Cruce simulado"),
+            Task::Watch => t("Punto de observación"),
+            Task::Search => t("Centro del barrido"),
+        };
+        // Half a ring behind the camera is not a ring.
+        let ring: Option<Vec<_>> = (task == Task::Watch)
+            .then(|| {
+                (0..48)
+                    .map(|i| {
+                        let (sin, cos) = (std::f64::consts::TAU * f64::from(i) / 48.).sin_cos();
+                        place(east + cos * WATCH_RADIUS, north + sin * WATCH_RADIUS, 0.)
+                    })
+                    .collect()
+            })
+            .flatten();
+        let away = (pose.e - east).hypot(pose.n - north);
+        Some(json!({
+            "x": x,
+            "y": y,
+            "label": format!("{what}, {}", quantity(Some(away), 1, "m")),
+            "tone": tone(if inside { Tone::Warn } else { Tone::Info }),
+            "ring": ring,
+        }))
     }
 
     pub(super) fn lesson_visible(&self) -> bool {

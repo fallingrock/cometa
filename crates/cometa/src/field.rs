@@ -26,13 +26,13 @@ pub fn file() -> std::io::Result<String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
-fn chapter(seconds: f64) -> usize {
+pub(crate) fn chapter(seconds: f64) -> usize {
     ((seconds.max(0.0) * 1000.0) as u64 / CHAPTER_MS).min(2) as usize
 }
 
 /// Marcadores didácticos sincronizados con los cuatro planos del vídeo.
 /// Las coordenadas están normalizadas respecto al fotograma, no a la ventana.
-fn annotation(seconds: f64) -> (&'static str, [f32; 4]) {
+pub(crate) fn annotation(seconds: f64) -> (&'static str, [f32; 4]) {
     match chapter(seconds) {
         0 => ("Copas", [0.24, 0.30, 0.61, 0.66]),
         1 => {

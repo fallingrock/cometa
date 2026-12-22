@@ -31,6 +31,10 @@ sha2 = "0.10"
 ab_glyph.workspace = true
 # ASISTENTE: runtime tokio propio del hilo de chat + streams del crate ai.
 tokio.workspace = true
+# Interfaz: ventana nativa (tao) con el webview del sistema (wry) y su WebSocket local.
+tao = "0.38"
+wry = "0.58"
+tungstenite = "0.30"
 futures = "0.3"
 ai = "0.11"
 qrcode.workspace = true
@@ -39,8 +43,13 @@ cpal = { version = "0.18.2", optional = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Menú de la aplicación: sin él, WKWebView no copia ni pega.
+muda = "0.22"
+
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
+
 [features]
 default = ["local-voice"]
 # La capturadora depende de ffmpeg, que vive en cometa-core. Esta feature solo

@@ -24,6 +24,7 @@ const UI: &str = concat!(
     include_str!("../assets/i18n/guide.tsv"),
     include_str!("../assets/i18n/guide_replay.tsv"),
     include_str!("../assets/i18n/control.tsv"),
+    include_str!("../assets/i18n/web.tsv"),
 );
 static LANGUAGE: AtomicUsize = AtomicUsize::new(0);
 const SYSTEM: usize = LANGS.len();
@@ -45,9 +46,8 @@ fn catalog() -> &'static Catalog {
             };
             if row[0].contains('~') {
                 templates.push((row[0].split('~').collect::<Vec<_>>(), row));
-            } else {
-                strings.insert(row[0], row);
             }
+            strings.insert(row[0], row);
         }
         // Longest prefix first; on a tie, the template with more fixed text wins.
         templates.sort_by_key(|(parts, _)| {
@@ -198,6 +198,22 @@ pub fn t(source: &str) -> &str {
         .map_or(source, |row| row[lang])
 }
 
+/// A wording with its values: each `~` takes the next one. `t()` of the page
+/// does the same (`ui/src/lib/t.ts`).
+pub(crate) fn fill(source: &str, values: &[&dyn std::fmt::Display]) -> String {
+    let mut values = values.iter();
+    let mut out = String::new();
+    for (i, part) in t(source).split('~').enumerate() {
+        if i > 0 {
+            if let Some(value) = values.next() {
+                out.push_str(&value.to_string());
+            }
+        }
+        out.push_str(part);
+    }
+    out
+}
+
 // Los huecos conservan su orden. Números, unidades y rutas se mantienen
 // intactos. Solo se reconocen plantillas completas de la tabla local.
 fn substitute(text: &str, parts: &[&str], target: &str, lang: usize) -> Option<String> {
@@ -287,6 +303,16 @@ pub(crate) fn text_in(source: &str, code: &str) -> String {
     translate(source, index_of(code).unwrap_or(1)).into_owned()
 }
 
+/// Every text of the interface in one language, for the page. The key is the
+/// Spanish wording, with `~` where a value goes. Empty for Spanish itself.
+pub(crate) fn table(code: &str) -> HashMap<&'static str, &'static str> {
+    let Some(lang) = index_of(code).filter(|&lang| lang > 0) else {
+        return HashMap::new();
+    };
+    let rows = catalog().strings.values();
+    rows.map(|row| (row[0], row[lang])).collect()
+}
+
 /// English wording of a UI key, for technical logs that must stay English.
 pub fn english(source: &str) -> String {
     translate(source, 1).into_owned()
@@ -300,6 +326,7 @@ pub(crate) fn search_labels() -> &'static [(String, String)] {
         catalog()
             .strings
             .values()
+            .filter(|row| !row[0].contains('~'))
             .filter_map(|row| {
                 let source = crate::menu::fold(row[0]);
                 if source.chars().count() < 3 || source.split_whitespace().count() > 5 {
@@ -369,6 +396,25 @@ mod tests {
         );
         assert_eq!(effective(preference(None, None), || "pt-BR".into()), 1);
         assert_eq!(effective(SYSTEM, String::new), 1);
+    }
+
+    #[test]
+    fn the_page_gets_whole_catalogs_and_nothing_for_spanish() {
+        let english = table("en");
+        assert_eq!(
+            english["Pantalla completa"],
+            translate("Pantalla completa", 1)
+        );
+        assert!(english.keys().any(|key| key.contains('~')));
+        assert_eq!(table("zh").len(), english.len());
+        assert!(table("es").is_empty() && table("../x").is_empty());
+    }
+
+    #[test]
+    fn values_fill_the_gaps_in_order() {
+        assert_eq!(fill("Foto ~ de ~", &[&3, &"x"]), "Foto 3 de x");
+        assert_eq!(fill("Sin huecos", &[&3]), "Sin huecos");
+        assert_eq!(fill("Falta ~", &[]), "Falta ");
     }
 
     #[test]

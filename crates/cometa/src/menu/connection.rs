@@ -1,6 +1,7 @@
 //! Entry points share a passive chooser. A click authorizes only the devices
 //! named on that row. Discovery, navigation and repaint never open a port.
 use super::*;
+use crate::devices::{capture_choice, radio_choice, PORT_SCAN_MAX_AGE};
 use crate::i18n::{t, text};
 use cometa_core::drivers::{capture, crsf};
 use egui::{Color32, RichText};
@@ -56,25 +57,6 @@ fn current_link(app: &CometaApp) -> Option<Family> {
     None
 }
 
-// The Micro TX used on the Legion enumerates as a generic CP210x. Never
-// silently probe it, a remembered COM number, an FC, or an arbitrary UART.
-pub(super) fn radio_choice(ports: &[(String, String)]) -> Option<&str> {
-    let mut possible = ports
-        .iter()
-        .filter(|(_, l)| !crate::lab::flight_controller(l));
-    let (port, label) = possible.next()?;
-    (!port.trim().is_empty()
-        && possible.next().is_none()
-        && (crate::lab::radio(label) || label.to_ascii_lowercase().contains("10c4:ea60")))
-    .then_some(port.as_str())
-}
-
-fn capture_choice(picker: &DevicePicker) -> Option<&str> {
-    let items = picker.devices();
-    let id = capture::suggested_device(items)?;
-    (picker.selection() == Some(id) && DevicePicker::video_name(items, id).is_some()).then_some(id)
-}
-
 fn connect_radio(app: &mut CometaApp, port: &str) {
     if app.demo.is_some() || current_link(app).is_some() || app.controller.busy() {
         return;
@@ -87,9 +69,6 @@ fn connect_radio(app: &mut CometaApp, port: &str) {
         arm_channel: app.crsf_arm_channel,
     });
 }
-
-/// Oldest port scan a click may rely on (the picker rescans every second).
-const PORT_SCAN_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(3);
 
 fn choose(app: &mut CometaApp, family: Family, radio: Option<&str>, video: Option<&str>) {
     if app.demo.is_some() || app.confirm.is_some() {
@@ -738,98 +717,4 @@ pub(super) fn betafpv(app: &mut CometaApp, ui: &mut Ui) {
         device_title(ui, "camera", "Capturadora HDMI");
         video(app, ui);
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_single_named_radio_or_legion_bridge_can_start_from_the_picker() {
-        let tx = ("COM4".into(), "Silicon Labs CP210x (10c4:ea60)".into());
-        let fc = ("COM5".into(), "USB 0483:5740".into());
-        let other = ("COM6".into(), "USB 1234:5678".into());
-        let named = ("COM7".into(), "ExpressLRS".into());
-        assert_eq!(radio_choice(&[fc.clone(), tx.clone()]), Some("COM4"));
-        assert_eq!(radio_choice(std::slice::from_ref(&named)), Some("COM7"));
-        assert_eq!(radio_choice(&[fc]), None);
-        assert_eq!(radio_choice(&[tx.clone(), other.clone()]), None);
-        assert_eq!(radio_choice(&[tx, named]), None);
-        assert_eq!(radio_choice(&[other]), None);
-        assert_eq!(radio_choice(&[]), None);
-    }
-
-    #[test]
-    fn opening_details_never_replaces_an_active_link_or_starts_a_second_session() {
-        let (mut app, _) = crate::app::interaction::isolated_app();
-        app.snapshot.stage = Stage::Live;
-        app.snapshot.method = "crsf".into();
-        app.snapshot.dry = true;
-        app.open_connection_picker();
-        choose(&mut app, Family::Neo, None, None);
-        assert!(app.connect_brand.is_empty());
-        choose(&mut app, Family::Fpv, None, None);
-        assert_eq!(app.connect_brand, "betafpv");
-        assert!(app.controller.last_connect_kind.is_none() && app.capture.is_none());
-        assert_eq!(app.snapshot.stage, Stage::Live);
-        assert!(app.snapshot.dry);
-    }
-
-    #[test]
-    fn a_recent_scan_is_trusted_and_an_old_one_is_not_without_enumerating() {
-        let radio = || {
-            DeviceScan::Ready(vec![(
-                "COM4".to_string(),
-                "Silicon Labs CP210x (10c4:ea60)".to_string(),
-            )])
-        };
-        let (mut app, _) = crate::app::interaction::isolated_app();
-        app.crsf_ports.scan = radio();
-        app.crsf_ports.last_scan = Some(std::time::Instant::now());
-        app.open_connection_picker();
-        choose(&mut app, Family::Fpv, Some("COM4"), None);
-        assert!(matches!(
-            app.controller.last_connect_kind,
-            Some(ConnectKind::Crsf { .. })
-        ));
-
-        let (mut app, _) = crate::app::interaction::isolated_app();
-        app.crsf_ports.scan = radio();
-        app.crsf_ports.last_scan = Some(std::time::Instant::now() - PORT_SCAN_MAX_AGE * 2);
-        app.open_connection_picker();
-        choose(&mut app, Family::Fpv, Some("COM4"), None);
-        assert!(app.controller.last_connect_kind.is_none());
-    }
-
-    #[test]
-    fn multiple_ports_require_a_second_choice_and_never_default_to_bluetooth() {
-        let (mut app, _) = crate::app::interaction::isolated_app();
-        app.crsf_ports.scan = DeviceScan::Ready(vec![
-            ("COM4".into(), "Silicon Labs (10c4:ea60)".into()),
-            ("COM5".into(), "ELRS".into()),
-        ]);
-        app.crsf_ports.last_scan = Some(std::time::Instant::now());
-        app.open_connection_picker();
-        choose(&mut app, Family::Fpv, None, None);
-        assert_eq!(app.connect_brand, "betafpv");
-        assert!(app.controller.last_connect_kind.is_none() && app.capture.is_none());
-        assert!(app.crsf_ports.selection().is_none());
-    }
-
-    #[test]
-    fn an_integrated_camera_or_ambiguous_capture_never_opens_with_elrs() {
-        let usb = ("id1".to_string(), "USB Video".to_string());
-        let webcam = ("id2".into(), "Integrated Camera".into());
-        let hdmi = ("id3".into(), "HDMI".into());
-        let choice = |list: DeviceList| {
-            let mut picker = DevicePicker::default();
-            picker.accept(DeviceKind::Video, &list);
-            picker.scan = DeviceScan::Ready(list);
-            capture_choice(&picker).map(str::to_owned)
-        };
-        assert_eq!(choice(vec![webcam.clone()]), None);
-        assert_eq!(choice(vec![webcam, usb.clone()]).as_deref(), Some("id1"));
-        assert_eq!(choice(vec![hdmi, usb.clone()]), None);
-        assert_eq!(choice(vec![("id1".into(), "Virtual".into()), usb]), None);
-    }
 }

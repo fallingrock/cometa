@@ -1,7 +1,8 @@
 //! Panel y estado de la meteorología opt-in (Open-Meteo). Solo informa:
 //! no envía órdenes al dron ni obtiene ninguna referencia de vuelo.
 use crate::app::CometaApp;
-use crate::i18n::{t, text};
+use crate::format::quantity;
+use crate::i18n::{fill, t, text};
 use crate::theme::*;
 use crate::widgets::{self, Kind};
 use cometa_core::weather::{
@@ -634,6 +635,46 @@ pub fn summary(app: &CometaApp) -> Option<Summary> {
             },
             color: tone,
         },
+    })
+}
+
+/// The wind for the corner of the cockpit, or null when the pilot turned it off.
+/// The gust is only worth the room when it is close to what a Neo can take, and
+/// an old reading always says so.
+pub(crate) fn wind(app: &CometaApp) -> serde_json::Value {
+    let demo = app.demo.is_some();
+    let now = now_secs();
+    let state = app.weather.status(demo, app.settings.weather_enabled, now);
+    let mut level = match state {
+        WeatherState::Off => return serde_json::Value::Null,
+        WeatherState::Fresh | WeatherState::Demo => Tone::Ok,
+        WeatherState::Stale | WeatherState::Loading => Tone::Info,
+        WeatherState::Expired | WeatherState::NoData => Tone::Warn,
+    };
+    let data = app.weather.data_for(demo, now);
+    let text = data.as_ref().map(|data| {
+        let air = weather::assess(data);
+        let neo = neo_profile(app);
+        if neo && air.limit {
+            level = Tone::Warn;
+        } else if neo && air.warning && level == Tone::Ok {
+            level = Tone::Info;
+        }
+        let mean = quantity(Some(air.mean_ms), 1, "m/s");
+        let gust = data.icon.wind_10m.gust_ms.filter(|_| air.warning);
+        let text = match gust {
+            Some(_) => fill("~, rachas ~", &[&mean, &quantity(gust, 1, "m/s")]),
+            None => mean,
+        };
+        match state {
+            WeatherState::Fresh | WeatherState::Demo => text,
+            _ => format!("{text} ({})", state_label(state).to_lowercase()),
+        }
+    });
+    serde_json::json!({
+        "text": text.unwrap_or_else(|| fill("Viento: ~", &[&state_label(state).to_lowercase()])),
+        "from": data.and_then(|data| data.icon.wind_10m.direction_deg),
+        "tone": crate::bridge::tone(level),
     })
 }
 

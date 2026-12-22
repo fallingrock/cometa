@@ -716,7 +716,7 @@ fn studio_pad(app: &mut CometaApp, ctx: &egui::Context) -> StudioPad {
     }
     if app.confirm.is_some()
         || !ctx.input(|i| i.focused && i.viewport().focused.unwrap_or(true))
-        || ctx.text_edit_focused()
+        || app.typing(ctx)
     {
         return StudioPad::Idle;
     }

@@ -1,11 +1,5 @@
 //! Passive USB inventory. Only the explicit controls on the equipment page open devices.
-use crate::{
-    app::CometaApp,
-    i18n::t,
-    menu::{DeviceKind, Tab},
-    theme::*,
-    widgets,
-};
+use crate::{app::CometaApp, devices::DeviceKind, i18n::t, theme::*, widgets};
 use cometa_core::session::Stage;
 use egui::{RichText, Ui, Vec2};
 use std::time::Instant;
@@ -81,7 +75,7 @@ pub fn discover(app: &mut CometaApp) {
             app.snapshot.stage,
             Stage::Idle | Stage::Error | Stage::Disconnected
         );
-    let showing = app.menu_open && app.menu_tab == Tab::Connection;
+    let showing = app.on_connect_page();
     if !showing
         || app.connect_brand != "betafpv"
         || app.lab.open

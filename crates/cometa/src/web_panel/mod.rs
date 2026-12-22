@@ -5,7 +5,7 @@
 pub(crate) mod cloud;
 pub(crate) mod data;
 pub(crate) use cloud::CloudPanel;
-mod http;
+pub(crate) mod http;
 mod ui;
 
 use cometa_core::cred;

@@ -30,6 +30,18 @@ impl Drop for ConnGuard {
 }
 
 pub(crate) fn serve(listener: TcpListener, shared: Arc<Mutex<State>>, stop: Arc<AtomicBool>) {
+    accept_loop(&listener, &stop, move |stream, peer| {
+        let _ = handle(stream, peer, Arc::clone(&shared));
+    });
+}
+
+/// One thread per connection, never more than `MAX_CONNECTIONS` at once.
+/// Expects a non-blocking listener.
+pub(crate) fn accept_loop(
+    listener: &TcpListener,
+    stop: &AtomicBool,
+    handle: impl Fn(TcpStream, SocketAddr) + Clone + Send + 'static,
+) {
     let active = Arc::new(AtomicUsize::new(0));
     while !stop.load(Ordering::SeqCst) {
         match listener.accept() {
@@ -40,12 +52,16 @@ pub(crate) fn serve(listener: TcpListener, shared: Arc<Mutex<State>>, stop: Arc<
                 }
                 active.fetch_add(1, Ordering::SeqCst);
                 let guard = ConnGuard(Arc::clone(&active));
-                let shared = Arc::clone(&shared);
+                let handle = handle.clone();
                 let _ = std::thread::Builder::new()
                     .name("cometa-web-conn".into())
                     .spawn(move || {
                         let _guard = guard;
-                        let _ = handle(stream, peer, shared);
+                        // accept() inherits O_NONBLOCK from the listener on macOS and
+                        // Windows; the timeouts below only work on a blocking socket.
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_write_timeout(Some(Duration::from_secs(4)));
+                        handle(stream, peer);
                     });
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -56,15 +72,15 @@ pub(crate) fn serve(listener: TcpListener, shared: Arc<Mutex<State>>, stop: Arc<
     }
 }
 
-struct Request {
-    method: String,
-    path: String,
-    query: String,
-    headers: HashMap<String, String>,
-    body: Vec<u8>,
+pub(crate) struct Request {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    pub headers: HashMap<String, String>,
+    pub body: Vec<u8>,
 }
 
-fn read_request(stream: &mut TcpStream) -> Result<Request, ()> {
+pub(crate) fn read_request(stream: &mut TcpStream) -> Result<Request, ()> {
     stream
         .set_read_timeout(Some(Duration::from_secs(4)))
         .map_err(|_| ())?;
@@ -146,10 +162,6 @@ fn handle(
     peer: SocketAddr,
     shared: Arc<Mutex<State>>,
 ) -> std::io::Result<()> {
-    // accept() inherits O_NONBLOCK from the listener on macOS and Windows; the
-    // read timeouts below only work on a blocking socket.
-    let _ = stream.set_nonblocking(false);
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(4)));
     let req = match read_request(&mut stream) {
         Ok(req) => req,
         Err(()) => {
@@ -548,7 +560,7 @@ fn logout(
     send_json_extra(stream, 200, &json!({"ok": true}), &clear)
 }
 
-fn host_is_local(headers: &HashMap<String, String>) -> bool {
+pub(crate) fn host_is_local(headers: &HashMap<String, String>) -> bool {
     let Some(host) = headers.get("host") else {
         return false;
     };
@@ -643,7 +655,7 @@ fn cookie_token(headers: &HashMap<String, String>) -> Option<String> {
     None
 }
 
-fn constant_eq(a: &str, b: &str) -> bool {
+pub(crate) fn constant_eq(a: &str, b: &str) -> bool {
     let a = a.as_bytes();
     let b = b.as_bytes();
     if a.len() != b.len() {
@@ -656,7 +668,7 @@ fn constant_eq(a: &str, b: &str) -> bool {
     diff == 0
 }
 
-fn random_hex(bytes: usize) -> String {
+pub(crate) fn random_hex(bytes: usize) -> String {
     let mut rng = rand::rng();
     let mut out = String::with_capacity(bytes * 2);
     for _ in 0..bytes {
@@ -687,7 +699,7 @@ fn sanitize_device_name(raw: &str) -> String {
     }
 }
 
-fn query_param(query: &str, key: &str) -> Option<String> {
+pub(crate) fn query_param(query: &str, key: &str) -> Option<String> {
     for pair in query.split('&') {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
         if percent_decode(k) == key {
@@ -697,7 +709,7 @@ fn query_param(query: &str, key: &str) -> Option<String> {
     None
 }
 
-fn percent_decode(input: &str) -> String {
+pub(crate) fn percent_decode(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -750,9 +762,9 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-fn common_headers(content_type: &str, cache: &str) -> String {
+fn common_headers(csp: &str, content_type: &str, cache: &str) -> String {
     format!(
-        "Content-Type: {content_type}\r\nContent-Security-Policy: {CSP}\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nCache-Control: {cache}\r\nConnection: close\r\n"
+        "Content-Type: {content_type}\r\nContent-Security-Policy: {csp}\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nCache-Control: {cache}\r\nConnection: close\r\n"
     )
 }
 
@@ -763,11 +775,22 @@ fn send_bytes(
     body: &[u8],
     cache: &str,
 ) -> std::io::Result<()> {
+    send_bytes_under(CSP, stream, status, mime, body, cache)
+}
+
+pub(crate) fn send_bytes_under(
+    csp: &str,
+    stream: &mut TcpStream,
+    status: u16,
+    mime: &str,
+    body: &[u8],
+    cache: &str,
+) -> std::io::Result<()> {
     let head = format!(
         "HTTP/1.1 {status} {}\r\nContent-Length: {}\r\n{}\r\n",
         reason(status),
         body.len(),
-        common_headers(mime, cache)
+        common_headers(csp, mime, cache)
     );
     stream.write_all(head.as_bytes())?;
     stream.write_all(body)?;
@@ -799,7 +822,7 @@ fn send_json_extra(
         "HTTP/1.1 {status} {}\r\nContent-Length: {}\r\n{}{extra}\r\n",
         reason(status),
         body.len(),
-        common_headers("application/json; charset=utf-8", "no-store")
+        common_headers(CSP, "application/json; charset=utf-8", "no-store")
     );
     stream.write_all(head.as_bytes())?;
     stream.write_all(&body)?;
@@ -807,6 +830,16 @@ fn send_json_extra(
 }
 
 fn send_file(stream: &mut TcpStream, req: &Request, link: &data::FileLink) -> std::io::Result<()> {
+    send_file_under(CSP, stream, req, link)
+}
+
+/// A file from disk, with byte ranges when the link allows them.
+pub(crate) fn send_file_under(
+    csp: &str,
+    stream: &mut TcpStream,
+    req: &Request,
+    link: &data::FileLink,
+) -> std::io::Result<()> {
     let mut file = File::open(&link.path)?;
     let len = file.metadata()?.len();
     let mut status = 200u16;
@@ -834,7 +867,7 @@ fn send_file(stream: &mut TcpStream, req: &Request, link: &data::FileLink) -> st
                             let head = format!(
                                 "HTTP/1.1 416 {}\r\nContent-Range: bytes */{len}\r\nContent-Length: 0\r\n{}\r\n",
                                 reason(416),
-                                common_headers("text/plain", "no-store")
+                                common_headers(csp, "text/plain", "no-store")
                             );
                             return stream.write_all(head.as_bytes());
                         }
@@ -863,7 +896,7 @@ fn send_file(stream: &mut TcpStream, req: &Request, link: &data::FileLink) -> st
         "HTTP/1.1 {status} {}\r\nContent-Length: {count}\r\nContent-Disposition: {disposition}; filename=\"{filename}\"\r\nAccept-Ranges: {}\r\n{}{range_header}\r\n",
         reason(status),
         if link.range { "bytes" } else { "none" },
-        common_headers(link.mime, "no-store")
+        common_headers(csp, link.mime, "no-store")
     );
     stream.write_all(head.as_bytes())?;
     file.seek(SeekFrom::Start(start))?;

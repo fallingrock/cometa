@@ -186,13 +186,9 @@ impl CometaApp {
     fn input_gate(&self, ctx: &egui::Context) -> Gate {
         if !self.window_focused || ctx.input(|i| !i.focused) {
             Gate::Window
-        } else if self.confirm.is_some()
-            || self.send_diag.is_some()
-            || self.demo_paused
-            || self.update_prompt.visible() && self.update_prompt_safe()
-        {
+        } else if self.confirm.is_some() || self.send_diag.is_some() || self.demo_paused {
             Gate::Dialog
-        } else if ctx.text_edit_focused() || self.player_visible() && self.player.editing_time() {
+        } else if self.typing(ctx) || self.player_visible() && self.player.editing_time() {
             Gate::Text
         } else if self.map_studio.open {
             Gate::Map
@@ -203,6 +199,11 @@ impl CometaApp {
         } else {
             Gate::Open
         }
+    }
+
+    /// The user is writing in a field: no key means a flight order.
+    pub(crate) fn typing(&self, ctx: &egui::Context) -> bool {
+        self.page.typing || ctx.text_edit_focused()
     }
 
     pub(super) fn sync_modal(&self, ctx: &egui::Context) {

@@ -7,10 +7,13 @@
 //! `--selftest` y `--headless` escriben en stdout solo si se redirige, y PowerShell no los
 //! espera con `&` (usar `Start-Process -Wait` o un .bat).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// The egui screens stay compiled only as the reference for the web ones.
+#![allow(dead_code)]
 
 mod app;
 mod autopilot;
 mod brand;
+mod bridge;
 mod guide_replay;
 #[allow(dead_code)]
 #[rustfmt::skip]
@@ -23,6 +26,7 @@ mod cli;
 mod clipboard;
 mod controller;
 mod deck;
+mod devices;
 mod enaire;
 mod field;
 mod forest_cli;
@@ -53,6 +57,7 @@ mod player;
 mod record;
 mod recovery;
 mod report;
+mod shell;
 mod single_instance;
 mod theme;
 mod traffic;
@@ -70,7 +75,7 @@ use cometa_core::logbuf::install_crash_hook;
 use cometa_core::session::LogSink;
 use cometa_core::settings::Settings;
 
-use app::{AppOptions, CometaApp};
+use app::AppOptions;
 use controller::{ConnectEvent, ConnectKind, Controller};
 
 fn main() {
@@ -79,17 +84,13 @@ fn main() {
 }
 
 /// Cometa de la barra de tareas y de la ventana.
-fn window_icon() -> egui::IconData {
+fn window_icon() -> tao::window::Icon {
     const PNG: &[u8] = include_bytes!("../assets/icon.png");
     let img = image::load_from_memory(PNG)
         .expect("icon.png embebido")
         .to_rgba8();
     let (w, h) = img.dimensions();
-    egui::IconData {
-        rgba: img.into_raw(),
-        width: w,
-        height: h,
-    }
+    tao::window::Icon::from_rgba(img.into_raw(), w, h).expect("icon.png embebido")
 }
 
 /// Read the packaging fixture only. Never resolve a default user profile,
@@ -393,52 +394,23 @@ fn run_gui(
         .ok()
         .and_then(|v| {
             let (w, h) = v.split_once('x')?;
-            Some([w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?])
+            Some((w.trim().parse::<f64>().ok()?, h.trim().parse::<f64>().ok()?))
         })
-        .unwrap_or([1280.0, 800.0]);
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Cometa")
-        .with_app_id("cometa-rs")
-        .with_inner_size(inner_size)
-        .with_min_inner_size([960.0, 600.0])
-        .with_icon(window_icon());
-    if cfg!(windows) {
-        // La Legion es una consola: sin barra de título ni de tareas (F11 lo alterna).
-        viewport = viewport.with_fullscreen(true);
-    }
-    let options = eframe::NativeOptions {
-        viewport,
-        ..Default::default()
-    };
-    let log = controller.log.clone();
-    let result = eframe::run_native(
-        "Cometa",
-        options,
-        Box::new(move |cc| {
-            Ok(Box::new(CometaApp::new(
-                cc,
-                AppOptions {
-                    args,
-                    settings,
-                    controller,
-                    screenshot,
-                    demo_close_s,
-                    settings_path,
-                    start_menu,
-                    start_replay,
-                },
-            )))
-        }),
-    );
-    match result {
-        Ok(()) => 0,
-        Err(e) => {
-            // The release exe has no console: without this line the app just vanishes.
-            log.error(&format!("[app] window_open_failed err=\"{e}\""));
-            eprintln!("Cometa: no se pudo abrir la ventana: {e}");
-            1
-        }
-    }
+        .unwrap_or((1280.0, 800.0));
+    shell::run(
+        AppOptions {
+            args,
+            settings,
+            controller,
+            screenshot,
+            demo_close_s,
+            settings_path,
+            start_menu,
+            start_replay,
+        },
+        inner_size.into(),
+        window_icon(),
+    )
 }
 
 fn run_headless(

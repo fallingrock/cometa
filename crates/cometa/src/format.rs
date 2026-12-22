@@ -10,6 +10,7 @@ use cometa_core::settings::{InputSource, Settings};
 use cometa_core::sticks::GamepadReading;
 use egui::Key;
 
+use crate::i18n::{fill, t};
 use crate::theme::Tone;
 
 pub const LINK_STAGES: [Stage; 4] = [Stage::Connecting, Stage::Init, Stage::Engaging, Stage::Live];
@@ -27,6 +28,18 @@ pub const FLOW_STAGES: [&str; 11] = [
     "connecting",
     "retry",
 ];
+
+/// A measurement as the pilot's language writes it, or a dash without one.
+pub(crate) fn quantity(v: Option<f64>, decimals: usize, unit: &str) -> String {
+    let Some(v) = v.filter(|n| n.is_finite()) else {
+        return "—".into();
+    };
+    let mut s = format!("{v:.decimals$}");
+    if !matches!(crate::i18n::language_code(), "en" | "zh") {
+        s = s.replace('.', ",");
+    }
+    format!("{s} {unit}")
+}
 
 pub fn in_link(stage: Stage) -> bool {
     LINK_STAGES.contains(&stage)
@@ -373,155 +386,144 @@ pub fn cold_recovery_steps(no_ip: bool) -> Vec<(String, CheckState)> {
     ]
 }
 
-/// Aviso central del HUD por prioridad: (texto, tono, ¿enlace perdido?).
-pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> (String, Tone, bool) {
-    let Some(s) = snap else {
-        return (String::new(), Tone::Danger, false);
-    };
+/// The one thing the pilot has to know now. The texts are already translated.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Warning {
+    pub title: String,
+    pub detail: String,
+    /// `Info` is only a reminder: any other notice may take its place.
+    pub tone: Tone,
+    /// No news from the aircraft: its last known position helps.
+    pub lost: bool,
+}
+
+impl Warning {
+    fn new(tone: Tone, title: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            detail: detail.into(),
+            tone,
+            lost: false,
+        }
+    }
+
+    fn lost(self) -> Self {
+        Self { lost: true, ..self }
+    }
+}
+
+/// Central notice, by priority.
+pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<Warning> {
+    let s = snap?;
+    let warn = |title: &str, detail: &str| Some(Warning::new(Tone::Warn, title, detail));
     if s.method == "crsf" && !s.dry && (s.stage != Stage::Live || s.link_health.is_none()) {
-        return (
-            "ELRS · Control activo sin telemetría confirmada".into(),
-            Tone::Danger,
-            true,
-        );
+        let detail = t("El control sigue activo, pero no llega confirmación.");
+        return Some(Warning::new(Tone::Danger, t("Sin telemetría del dron"), detail).lost());
     }
     let soc = s.batt.map(|b| b.soc).unwrap_or(100);
     let flying = s.osd.as_ref().map(|o| o.motors_running()).unwrap_or(false);
     let sats = s.osd.as_ref().map(|o| o.sats as i32);
-    let lost = s.stage == Stage::Live && s.link_age_s.unwrap_or(0.0) > 4.0;
-    if !lost {
-        if let Some(osd) = &s.osd {
-            if osd.start_fail_reason != 0 {
-                return (
-                    format!("PREVUELO: {}", crate::i18n::text(osd.start_fail_text())),
-                    Tone::Danger,
-                    false,
-                );
-            }
-        }
+    let age = s.link_age_s.unwrap_or(0.0);
+    if s.stage == Stage::Live && age > 4.0 {
+        let title = fill("Sin datos desde hace ~ s", &[&format!("{age:.0}")]);
+        let detail = t("El dron aplicará su propia maniobra; no la podemos comprobar.");
+        return Some(Warning::new(Tone::Danger, title, detail).lost());
     }
-    if lost {
-        return (
-            format!(
-                "ENLACE PERDIDO · sin datos {:.0} s — el dron aplicará su propia acción (sin verificar)",
-                s.link_age_s.unwrap_or(0.0)
-            ),
-            Tone::Danger,
-            true,
+    if let Some(osd) = s.osd.as_ref().filter(|osd| osd.start_fail_reason != 0) {
+        let why = crate::i18n::text(osd.start_fail_text());
+        return Some(Warning::new(Tone::Danger, t("No puede despegar"), why));
+    }
+    if flying && s.descent_timeout_age_s.is_some_and(|age| age < 10.0) {
+        return warn(
+            t("Descenso sin terminar"),
+            t("Los motores siguen en marcha: baja con el stick."),
         );
     }
-    if flying {
-        if let Some(timeout) = s.descent_timeout_age_s {
-            if timeout < 10.0 {
-                return (
-                    "DESCENSO SIN TERMINAR — motores en marcha: baja con el stick".into(),
-                    Tone::Warn,
-                    false,
-                );
-            }
-        }
-    }
     if s.landing_active {
-        if s.awaiting_neutral {
-            return (
-                "ATERRIZANDO — centra sticks 0,25 s; después, gas arriba cancela".into(),
-                Tone::Warn,
-                false,
-            );
-        }
-        return (
-            "ATERRIZANDO — throttle arriba para cancelar".into(),
-            Tone::Warn,
-            false,
+        return warn(
+            t("Aterrizando"),
+            if s.awaiting_neutral {
+                t("Centra los sticks un momento. Después, subir el gas cancela.")
+            } else {
+                t("Sube el gas para cancelar.")
+            },
         );
     }
     let mode = s.osd.as_ref().map(|o| o.flyc_state_name());
-    let asked = s.pilot_descent_age_s.map(|a| a < 5.0).unwrap_or(false);
-    if let Some(mode) = &mode {
-        if ["AutoLanding", "AttiLanding", "FORCE_LANDING"].contains(&mode.as_str()) && !asked {
-            return (format!("DRON ATERRIZANDO (modo {mode})"), Tone::Warn, false);
+    let asked = s.pilot_descent_age_s.is_some_and(|age| age < 5.0);
+    if let Some(mode) = mode.filter(|_| !asked) {
+        if ["AutoLanding", "AttiLanding", "FORCE_LANDING"].contains(&mode.as_str()) {
+            let detail = fill("Modo ~", &[&mode]);
+            return Some(Warning::new(
+                Tone::Warn,
+                t("El dron está aterrizando"),
+                detail,
+            ));
         }
-        if mode == "GoHome" && !asked {
-            return ("DRON VOLVIENDO A CASA".into(), Tone::Warn, false);
+        if mode == "GoHome" {
+            return warn(t("El dron vuelve a casa"), "");
         }
     }
     if s.awaiting_neutral && !s.dry {
-        let culprit = &s.neutral_culprit;
-        if !culprit.is_empty() {
-            return (
-                format!(
-                    "{} — 0,25 s en neutro para activar los controles",
-                    crate::i18n::text(culprit).to_uppercase()
-                ),
-                Tone::Warn,
-                false,
+        if s.neutral_culprit.is_empty() {
+            return warn(
+                t("Centra los sticks y suelta los botones"),
+                t("Un cuarto de segundo así activa los mandos."),
             );
         }
-        return (
-            "CENTRA STICKS Y SUELTA BOTONES — 0,25 s para activar los controles".into(),
+        return Some(Warning::new(
             Tone::Warn,
-            false,
-        );
+            sentence(&crate::i18n::text(&s.neutral_culprit)),
+            t("Déjalo en neutro un momento para activar los mandos."),
+        ));
     }
-    if s.batt.is_some() && soc <= batt_land_soc.saturating_add(5) {
-        return (
-            format!(
-                "BATERÍA BAJA {soc}% — {}",
-                crate::i18n::t(if flying {
-                    "aterriza"
-                } else {
-                    "carga antes de volar"
-                })
-            ),
-            Tone::Danger,
-            false,
-        );
+    if s.batt.is_some() && soc <= batt_land_soc.saturating_add(if flying { 15 } else { 5 }) {
+        let urgent = soc <= batt_land_soc.saturating_add(5);
+        return Some(Warning::new(
+            if urgent { Tone::Danger } else { Tone::Warn },
+            fill("Batería al ~ %", &[&soc]),
+            match (flying, urgent) {
+                (false, _) => t("Carga antes de volar."),
+                (true, true) => t("Aterriza ya."),
+                (true, false) => t("Ve pensando en volver."),
+            },
+        ));
     }
-    if flying && s.batt.is_some() && soc <= batt_land_soc.saturating_add(15) {
-        return (
-            format!("BATERÍA {soc}% — ve pensando en volver"),
+    if let Some(sats) = sats.filter(|&sats| flying && sats < 6) {
+        return Some(Warning::new(
             Tone::Warn,
-            false,
-        );
-    }
-    if flying {
-        if let Some(sats) = sats {
-            if sats < 6 {
-                return (
-                    format!("GPS DÉBIL · {sats} sat — sin posición fija, RTH puede fallar"),
-                    Tone::Warn,
-                    false,
-                );
-            }
-        }
+            fill("GPS débil: ~ satélites", &[&sats]),
+            t("Sin posición fija, la vuelta a casa puede fallar."),
+        ));
     }
     if s.stage == Stage::Live && s.video_recovering {
-        return (
-            "Recuperando vídeo · Espera una imagen estable".into(),
-            Tone::Warn,
-            false,
+        return warn(
+            t("Recuperando el vídeo"),
+            t("Espera a tener una imagen estable."),
         );
     }
     if s.stage == Stage::Live && !s.dry && !s.pad_connected {
-        return (
-            if manual_keyboard(s) {
-                "TECLADO · WASD y flechas · L para aterrizar"
-            } else {
-                "Sin mando · Conecta un mando y compruébalo en F5"
-            }
-            .into(),
-            Tone::Warn,
-            false,
-        );
+        if manual_keyboard(s) {
+            let detail = t("WASD y flechas. L aterriza.");
+            return Some(Warning::new(Tone::Info, t("Vuelas con el teclado"), detail));
+        }
+        return warn(t("Sin mando"), t("Conecta uno y compruébalo con F5."));
     }
     if s.dry && flying {
-        return (
-            "SEGURO ACTIVO CON MOTORES EN MARCHA — pulsa ATERRIZAR".into(),
-            Tone::Warn,
-            false,
+        return warn(
+            t("Seguro activo con los motores en marcha"),
+            t("Pulsa Aterrizar."),
         );
     }
-    (String::new(), Tone::Danger, false)
+    None
+}
+
+/// First letter in upper case, for a wording that starts a sentence here.
+pub fn sentence(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
 }
 
 /// Tamaño al que pedir el frame al decodificador: una sola pasada de escalado.
@@ -535,7 +537,8 @@ pub fn video_target_size(w: u32, h: u32, cw: u32, ch: u32, fill: bool) -> Option
     } else {
         (cw as f64 / w as f64).min(ch as f64 / h as f64)
     };
-    let scale = scale.min(2.0);
+    // The page scales up on the graphics card. More pixels would only travel.
+    let scale = scale.min(1.0);
     let tw = ((w as f64 * scale).round() as u32).max(1);
     let th = ((h as f64 * scale).round() as u32).max(1);
     if tw.abs_diff(w) <= 2 && th.abs_diff(h) <= 2 {
@@ -1005,12 +1008,9 @@ mod tests {
     }
 
     #[test]
-    fn video_target_fits_and_caps_upscale() {
-        // Frame pequeño a ventana grande: se amplía como mucho 2x.
-        assert_eq!(
-            video_target_size(640, 360, 2000, 1000, false),
-            Some((1280, 720))
-        );
+    fn video_target_fits_and_never_enlarges() {
+        // Ampliar es cosa de la página.
+        assert_eq!(video_target_size(640, 360, 2000, 1000, false), None);
         // Frame grande a ventana pequeña: reduce manteniendo aspecto.
         assert_eq!(
             video_target_size(1920, 1080, 960, 540, false),
@@ -1101,23 +1101,25 @@ mod tests {
         let mut payload = [0u8; 39];
         payload[38] = 0x2D; // GPS desconectado
         snap.osd = decode_osd(&payload);
-        let (msg, tone, lost) = warning_message(Some(&snap), 12);
-        assert!(msg.starts_with("PREVUELO: GPS desconectado"), "{msg}");
-        assert_eq!(tone, Tone::Danger);
-        assert!(!lost);
+        let warning = warning_message(Some(&snap), 12).unwrap();
+        assert_eq!(warning.title, "No puede despegar");
+        assert!(
+            warning.detail.starts_with("GPS desconectado"),
+            "{warning:?}"
+        );
+        assert_eq!((warning.tone, warning.lost), (Tone::Danger, false));
         // Sin enlace manda el aviso de enlace perdido.
-        let mut lost_snap = demo_snapshot();
+        let mut lost_snap = snap;
         lost_snap.link_age_s = Some(9.0);
-        let (msg, _, lost) = warning_message(Some(&lost_snap), 12);
-        assert!(msg.contains("ENLACE PERDIDO"));
-        assert!(lost);
+        let warning = warning_message(Some(&lost_snap), 12).unwrap();
+        assert_eq!(warning.title, "Sin datos desde hace 9 s");
+        assert!(warning.lost);
         // Interbloqueo de neutral nombra lo que hay que soltar.
         let mut neutral = demo_snapshot();
         neutral.awaiting_neutral = true;
         neutral.neutral_culprit = "suelta B".into();
-        let (msg, _, _) = warning_message(Some(&neutral), 12);
-        assert!(msg.starts_with("SUELTA B"));
-        assert!(msg.contains("0,25 s"));
+        let warning = warning_message(Some(&neutral), 12).unwrap();
+        assert_eq!(warning.title, "Suelta B");
     }
 
     #[test]
@@ -1125,16 +1127,32 @@ mod tests {
         let mut snap = demo_snapshot();
         snap.batt.as_mut().unwrap().soc = 20;
         snap.osd.as_mut().unwrap().sats = 3;
-        let (msg, tone, _) = warning_message(Some(&snap), 12);
-        assert!(msg.contains("BATERÍA"), "{msg}");
-        assert_eq!(tone, Tone::Warn);
+        let warning = |snap: &Snapshot| {
+            let found = warning_message(Some(snap), 12).unwrap();
+            (found.title, found.detail, found.tone)
+        };
+        let expected = |title: &str, detail: &str, tone| (title.into(), detail.into(), tone);
+        assert_eq!(
+            warning(&snap),
+            expected("Batería al 20 %", "Ve pensando en volver.", Tone::Warn)
+        );
         snap.batt.as_mut().unwrap().soc = 16;
-        let (msg, tone, _) = warning_message(Some(&snap), 12);
-        assert!(msg.contains("BATERÍA BAJA"));
-        assert_eq!(tone, Tone::Danger);
+        assert_eq!(
+            warning(&snap),
+            expected("Batería al 16 %", "Aterriza ya.", Tone::Danger)
+        );
+        // On the ground the same battery only matters once it is nearly empty.
+        let osd = snap.osd.as_mut().unwrap();
+        (osd.motor_on, osd.in_air) = (false, false);
+        assert_eq!(
+            warning(&snap),
+            expected("Batería al 16 %", "Carga antes de volar.", Tone::Danger)
+        );
+        snap.batt.as_mut().unwrap().soc = 20;
+        assert!(warning_message(Some(&snap), 12).is_none_or(|w| !w.title.contains("Batería")));
+        snap.osd.as_mut().unwrap().motor_on = true;
         snap.batt.as_mut().unwrap().soc = 80;
-        let (msg, _, _) = warning_message(Some(&snap), 12);
-        assert!(msg.contains("GPS DÉBIL"), "{msg}");
+        assert_eq!(warning(&snap).0, "GPS débil: 3 satélites");
     }
 
     #[test]
@@ -1177,9 +1195,9 @@ mod tests {
         let status = |s: &Snapshot| connection_summary(Some(s), "connecting", "", false, 0.0);
         assert_eq!(status(&s).0, "ESPERANDO ELRS");
         s.dry = false;
-        assert!(warning_message(Some(&s), 20).2);
+        assert!(warning_message(Some(&s), 20).unwrap().lost);
         s.dry = true;
-        assert!(!warning_message(Some(&s), 20).2);
+        assert!(warning_message(Some(&s), 20).is_none_or(|w| !w.lost));
         s.stage = Stage::Live;
         s.status_text = "ELRS 85 %".into();
         assert_eq!(status(&s).2, s.status_text);
