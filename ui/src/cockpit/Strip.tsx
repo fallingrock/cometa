@@ -44,7 +44,7 @@ function Figure({ kind }: { kind: Reading }) {
   return (
     <div class="flex min-w-0 items-center gap-2.5 compact:gap-2">
       <Num value={text.value} class="text-d3 compact:text-d2" />
-      <span class="grid text-paper-2 text-sm leading-tight compact:text-xs">
+      <span class="grid text-paper-2 text-sm compact:text-xs">
         <span class="truncate">{name}</span>
         <span>{far.value ? 'km' : unit}</span>
       </span>
@@ -77,7 +77,7 @@ function Battery() {
         value={byVolts ? figure(battery.volts, 2) : figure(percent)}
         class={cx('text-d3 compact:text-d2', color)}
       />
-      <span class="grid text-paper-2 text-sm leading-tight compact:text-xs">
+      <span class="grid text-paper-2 text-sm compact:text-xs">
         <span>{t('Batería')}</span>
         <span>{byVolts ? 'V' : '%'}</span>
       </span>

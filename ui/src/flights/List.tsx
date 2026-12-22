@@ -219,7 +219,7 @@ function More({ flights, onClose }: { flights: Flights; onClose: () => void }) {
     <Popover
       label={t('Registro y recuperación')}
       onClose={onClose}
-      class="cut-12 top-13 right-0 grid w-96 gap-4 p-5"
+      class="cut-16 top-13 right-0 grid w-96 gap-4 p-5"
     >
       <div class="flex items-center gap-4">
         <div class="min-w-0 flex-1">

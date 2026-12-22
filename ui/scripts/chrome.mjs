@@ -119,9 +119,15 @@ export async function openChrome() {
 export const PROBE = `(() => {
   const bad = []
   const top = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document
+  const scroller = (el) => {
+    for (let up = el.parentElement; up; up = up.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(up)
+      if (/auto|scroll/.test(overflowX + overflowY)) return up
+    }
+  }
   const covered = (el) => {
     const box = el.getBoundingClientRect()
-    const port = el.closest('.overflow-y-auto, .overflow-x-auto, .overflow-auto')?.getBoundingClientRect()
+    const port = scroller(el)?.getBoundingClientRect()
     return [0.2, 0.5, 0.8].some((part) => {
       const [x, y] = [box.left + box.width * part, box.top + box.height / 2]
       if (port && (x < port.left || x > port.right || y < port.top || y > port.bottom)) return false
@@ -146,8 +152,8 @@ export const PROBE = `(() => {
     // Data may end in «…»; the name of a choice may not. A sign on a map may leave it.
     if (el.scrollWidth > el.clientWidth + 1 && style.textOverflow === 'ellipsis' && el.closest('fieldset label, nav'))
       bad.push('cut label: ' + el.textContent.trim().slice(0, 50))
-    const scrolls = el.closest('.overflow-y-auto, .overflow-x-auto, .overflow-auto, .maplibregl-marker')
-    if (!scrolls && (box.right > innerWidth + 1 || box.bottom > innerHeight + 1 || box.left < -1 || box.top < -1))
+    const leaves = box.right > innerWidth + 1 || box.bottom > innerHeight + 1 || box.left < -1 || box.top < -1
+    if (leaves && !scroller(el) && !el.closest('.maplibregl-marker'))
       bad.push('outside: ' + el.textContent.trim().slice(0, 50))
   }
   for (const el of document.querySelectorAll('button, input, select, textarea, a[href], summary'))
