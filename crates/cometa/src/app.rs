@@ -407,7 +407,6 @@ pub struct CometaApp {
     pub layout: crate::layout::Editor,
     /// Pilot position, the drone's last known one and the HUD minimap.
     pub tracker: crate::minimap::Tracker,
-    pub lab: crate::lab::Lab,
     /// Banco USB de solo lectura (CONEXIÓN → Betaflight).
     pub banco: crate::banco::Banco,
     pub crsf_ports: crate::devices::DevicePicker,
@@ -777,7 +776,6 @@ impl CometaApp {
             flights: Default::default(),
             layout: crate::layout::Editor::load(),
             tracker,
-            lab: crate::lab::Lab::new(),
             banco: Default::default(),
             crsf_ports: crate::devices::DevicePicker::default(),
             connect_brand: std::env::var("COMETA_BRAND")
@@ -1263,13 +1261,7 @@ impl CometaApp {
         self.drain_log();
         self.poll_gamepad(typing);
         crate::lab::discover(self);
-        // El banco no convive con una sesión de vuelo: se cierra al abrirse una.
-        if (format::in_link(self.snapshot.stage) || self.demo.is_some())
-            && self.banco.bench.active()
-        {
-            self.banco.bench.disconnect();
-            self.toast("Banco USB cerrado: hay una sesión de vuelo", Tone::Warn);
-        }
+        self::bench::tick(self);
         crate::mission::tick(self);
         crate::minimap::track(self);
         crate::weather::tick(self);
@@ -2081,7 +2073,6 @@ impl CometaApp {
 
     pub(crate) fn show_betafpv_equipment(&mut self) {
         self.connect_brand = "betafpv".into();
-        self.lab.open = false;
         self.menu_tab = Tab::Connection;
         self.menu_open = true;
     }
@@ -4494,7 +4485,6 @@ impl CometaApp {
     /// Al cambiar de fuente, descarta también las inferencias en curso.
     fn reset_video(&mut self) {
         self.stop_pair();
-        self.lab.reset(self.capture.is_some());
         self.shown = None;
         self.video_src = None;
         self.last_frame_at = None;
@@ -4846,9 +4836,6 @@ impl CometaApp {
     fn note_frame(&mut self, w: u32, h: u32, now: Instant) {
         if self.video_src.is_none() || self.demo.is_some() || self.capture.is_some() {
             self.video_src = Some((w, h));
-        }
-        if self.capture.is_some() {
-            self.lab.frame(now, self.last_frame_at);
         }
         self.last_frame_at = Some(now);
         self.video_live = true;
@@ -5903,15 +5890,14 @@ pub(crate) mod interaction {
     }
 
     #[test]
-    fn capture_shortcut_returns_to_equipment_even_if_lab_was_open() {
+    fn capture_shortcut_returns_to_the_equipment() {
         let (mut app, _) = isolated_app();
-        app.lab.open = true;
         app.menu_open = false;
         app.connect_brand = "dji".into();
         app.show_betafpv_equipment();
         assert!(app.menu_open && app.menu_tab == Tab::Connection);
         assert_eq!(app.connect_brand, "betafpv");
-        assert!(!app.lab.open && app.capture.is_none());
+        assert!(app.capture.is_none());
     }
 
     // Solo se inicia el worker de imagen. Sin socket, radio ni dispositivo físico.

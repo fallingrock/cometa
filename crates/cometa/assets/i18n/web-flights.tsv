@@ -45,7 +45,6 @@ Incompleto	Incomplete	Incomplet	Unvollständig	Неполное	Incomplet	不完
 Informe PDF y recorrido GeoJSON	PDF report and GeoJSON track	Rapport PDF et parcours GeoJSON	PDF-Bericht und GeoJSON-Strecke	Отчёт PDF и маршрут GeoJSON	Informe PDF i recorregut GeoJSON	PDF 报告和 GeoJSON 轨迹
 Ir a este momento	Go to this moment	Aller à cet instant	Zu diesem Moment	Перейти к этому моменту	Ves a aquest moment	跳到此刻
 Ir a un instante	Go to a time	Aller à un instant	Zu einem Zeitpunkt springen	Перейти к моменту	Ves a un instant	跳到指定时间
-Lecturas	Readings	Mesures	Messwerte	Измерения	Lectures	读数
 Leyendo los vuelos guardados…	Reading the saved flights…	Lecture des vols enregistrés…	Gespeicherte Flüge werden gelesen…	Читаем сохранённые полёты…	S’estan llegint els vols desats…	正在读取已保存的飞行…
 Llevarse el vuelo	Export the flight	Exporter le vol	Flug exportieren	Экспорт полёта	Exporta el vol	导出飞行
 Los archivos	The files	Les fichiers	Die Dateien	Файлы	Els fitxers	文件
@@ -72,7 +71,6 @@ Retraso	Delay	Retard	Verzögerung	Задержка	Retard	延迟
 Retraso del enlace	Link delay	Retard de la liaison	Funkverzögerung	Задержка связи	Retard de l’enllaç	链路延迟
 Se enseña una lectura de cada ~	Showing one reading of every ~	Une mesure sur ~ est affichée	Angezeigt wird jeder ~. Messwert	Показано каждое ~-е измерение	Es mostra una lectura de cada ~	每 ~ 条读数显示一条
 Sin altura	No height	Sans hauteur	Keine Höhe	Нет высоты	Sense altura	无高度
-Sin fecha	No date	Sans date	Ohne Datum	Без даты	Sense data	无日期
 Sin posiciones, fecha ni nombres. Siempre en un archivo nuevo	No positions, date or names. Always a new file	Sans positions, date ni noms. Toujours dans un nouveau fichier	Ohne Positionen, Datum oder Namen. Immer eine neue Datei	Без координат, даты и имён. Всегда в новый файл	Sense posicions, data ni noms. Sempre en un fitxer nou	不含位置、日期和名称。总是新文件
 Todos los vuelos	All flights	Tous les vols	Alle Flüge	Все полёты	Tots els vols	所有飞行
 Un segundo adelante	Forward one second	Avancer d’une seconde	Eine Sekunde vor	На секунду вперёд	Endavant un segon	前进 1 秒

@@ -101,7 +101,11 @@ export function family(id: Family): Connect {
       note: 'Cometa escucha en ese puerto.',
       tone: 'idle',
     },
-    usb: { ports: [{ value: 'usb', label: 'usbmodem01 · SPEEDYBEEF405' }], port: 'usb' },
+    usb: {
+      open: id === 'usb' && live,
+      ports: has('noboard') ? [] : [{ value: 'usb', label: 'usbmodem01 · Betaflight STM32G47x' }],
+      port: 'usb',
+    },
     sim: {
       craft: 'neo',
       crafts: [

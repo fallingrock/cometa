@@ -1,16 +1,10 @@
-//! Página «Banco»: revisión por USB de una FC Betaflight, solo lectura.
+//! The USB bench: a Betaflight flight controller read over its own cable.
 //!
-//! Vive en CONEXIÓN → Betaflight. Solo se usa sin sesión de vuelo, y mientras
-//! está a la vista (o conectada) los botones de vuelo del mando no vuelan.
-use crate::{
-    app::CometaApp,
-    i18n::{t, text},
-    theme::Tone,
-};
+//! Only used with no flight session, and while its page is on screen (or it is
+//! connected) the flight buttons of the pad do not fly.
+use crate::{app::CometaApp, i18n::fill, i18n::t, i18n::text, theme::Tone};
 use cometa_core::bench::{
-    self,
-    firmware::{FirmwareCheckState, FirmwareChecker},
-    Bench, BenchPort, BenchState, Estado, Phase, METEOR75_PRO,
+    self, failsafe::FailsafeWizard, firmware::FirmwareChecker, Bench, BenchPort, BenchState, Phase,
 };
 use cometa_core::sticks::{XINPUT_A, XINPUT_B, XINPUT_START, XINPUT_X, XINPUT_Y};
 use std::{
@@ -23,23 +17,27 @@ pub struct Banco {
     pub bench: Bench,
     pub(crate) ports: Vec<BenchPort>,
     listed_at: Option<Instant>,
-    /// Port enumeration running off the UI thread.
+    /// Port enumeration running off the app's thread.
     listing: Option<JoinHandle<Vec<BenchPort>>>,
-    /// The Betaflight click asked to connect as soon as the listing is in.
-    connect_when_listed: bool,
     pub(crate) selected: usize,
-    fw_checker: FirmwareChecker,
-    last_fw_state: FirmwareCheckState,
-    /// Export running off the UI thread; a notice arrives when it finishes.
-    export_done: Option<JoinHandle<String>>,
-    /// Asistente guiado de verificación de failsafe (100 % solo lectura).
-    pub failsafe: bench::failsafe::FailsafeWizard,
+    pub(crate) firmware: FirmwareChecker,
+    /// The guided failsafe check: it only watches what is read.
+    pub(crate) failsafe: FailsafeWizard,
+    /// The step of the check reached last: where it stopped if it failed.
+    pub(crate) failsafe_at: usize,
+    /// The board that the check and the heading below belong to.
+    pub(crate) board: Option<String>,
+    /// Heading when it was plugged in: the drawing starts facing forward.
+    pub(crate) yaw0: Option<f32>,
+    /// A board that tests make up, with no thread behind it.
+    #[cfg(test)]
+    pub(crate) pretend: Option<BenchState>,
 }
 
-/// Botones del mando que vuelan: foto, grabar, despegar, aterrizar y sport.
+/// Pad buttons that fly: photo, record, take off, land and sport.
 const FLIGHT_BUTTONS: u16 = XINPUT_A | XINPUT_X | XINPUT_Y | XINPUT_B | XINPUT_START;
 
-/// Quita los botones de vuelo cuando el banco tiene el mando.
+/// Takes the flight buttons away while the bench has the pad.
 pub fn flight_buttons(pressed: u16, bench_holds_pad: bool) -> u16 {
     if bench_holds_pad {
         pressed & !FLIGHT_BUTTONS
@@ -48,40 +46,78 @@ pub fn flight_buttons(pressed: u16, bench_holds_pad: bool) -> u16 {
     }
 }
 
-/// ¿Está la página a la vista?
+/// Is the page on screen?
 pub fn visible(app: &CometaApp) -> bool {
     app.on_connect_page() && app.connect_brand == "betaflight" && app.demo.is_none()
 }
 
+/// Debug builds only: `COMETA_BENCH_MOCK=demo|usb` puts a pretend board on the list.
+#[cfg(debug_assertions)]
+fn pretend_board() -> Option<bench::mock::Scenario> {
+    use bench::mock::Scenario;
+    match std::env::var("COMETA_BENCH_MOCK").ok()?.as_str() {
+        "usb" => Some(Scenario::usb_only()),
+        _ => Some(Scenario::demo()),
+    }
+}
+
+fn probe() -> Vec<BenchPort> {
+    #[cfg(debug_assertions)]
+    if pretend_board().is_some() {
+        return vec![BenchPort {
+            name: "usbmodem01".into(),
+            vid: 0x0483,
+            pid: 0x5740,
+            product: Some("Betaflight STM32G47x".into()),
+            serial_hash: None,
+        }];
+    }
+    bench::list_ports()
+}
+
 impl Banco {
-    /// El banco se queda los botones del mando si está a la vista o conectado.
-    pub fn holds_pad(&self, visible: bool) -> bool {
-        visible || self.bench.active()
+    pub(crate) fn active(&self) -> bool {
+        #[cfg(test)]
+        if self.pretend.is_some() {
+            return true;
+        }
+        self.bench.active()
     }
 
-    /// Enumera puertos cada 2 s mientras la página está abierta (no abre ninguno).
-    /// La enumeración va en un hilo: nunca bloquea la interfaz.
+    pub(crate) fn state(&self) -> BenchState {
+        #[cfg(test)]
+        if let Some(state) = &self.pretend {
+            return state.clone();
+        }
+        self.bench.snapshot()
+    }
+
+    pub(crate) fn disconnect(&mut self) {
+        #[cfg(test)]
+        {
+            self.pretend = None;
+        }
+        self.bench.disconnect();
+    }
+
+    /// The bench keeps the pad while its page is on screen or it is connected.
+    pub fn holds_pad(&self, visible: bool) -> bool {
+        visible || self.active()
+    }
+
+    /// Lists the ports every 2 s while the page is there (it opens none), on a
+    /// thread: it can take seconds.
     pub(crate) fn refresh_ports(&mut self) {
-        self.refresh_ports_with(bench::list_ports);
+        self.refresh_ports_with(probe);
     }
 
     fn refresh_ports_with(&mut self, probe: fn() -> Vec<BenchPort>) {
-        if self.listing.as_ref().is_some_and(|j| j.is_finished()) {
-            if let Some(job) = self.listing.take() {
-                self.ports = job.join().unwrap_or_default();
-                self.selected = self.selected.min(self.ports.len().saturating_sub(1));
-                if std::mem::take(&mut self.connect_when_listed) && !self.bench.active() {
-                    if let [port] = self.ports.as_slice() {
-                        self.bench.connect(port.clone());
-                    }
-                }
-            }
+        if let Some(job) = self.listing.take_if(|job| job.is_finished()) {
+            self.ports = job.join().unwrap_or_default();
+            self.selected = self.selected.min(self.ports.len().saturating_sub(1));
         }
-        if self.listing.is_some()
-            || self
-                .listed_at
-                .is_some_and(|t| t.elapsed() < Duration::from_secs(2))
-        {
+        let recent = |at: Instant| at.elapsed() < Duration::from_secs(2);
+        if self.listing.is_some() || self.listed_at.is_some_and(recent) {
             return;
         }
         self.listed_at = Some(Instant::now());
@@ -91,39 +127,15 @@ impl Banco {
             .ok();
     }
 
-    /// One deliberate Betaflight click may open a unique FC in read-only mode.
-    /// The ports are listed in the background; the connection follows.
-    pub(crate) fn connect_single(&mut self) {
-        if self.bench.active() {
+    pub(crate) fn connect(&mut self) {
+        let Some(port) = self.ports.get(self.selected).cloned() else {
             return;
+        };
+        #[cfg(debug_assertions)]
+        if let Some(scenario) = pretend_board() {
+            return self.bench.connect_mock(port, scenario);
         }
-        self.connect_when_listed = true;
-        self.listed_at = None;
-        self.refresh_ports();
-    }
-
-    pub fn next_port(&mut self) {
-        if !self.ports.is_empty() && !self.bench.active() {
-            self.selected = (self.selected + 1) % self.ports.len();
-        }
-    }
-
-    /// Conectar o desconectar el puerto elegido (botón o A del mando).
-    pub fn toggle(&mut self) {
-        if self.bench.active() {
-            self.bench.disconnect();
-        } else if let Some(p) = self.ports.get(self.selected).cloned() {
-            self.bench.connect(p);
-        }
-    }
-}
-
-fn tone(e: Estado) -> Tone {
-    match e {
-        Estado::Pass => Tone::Ok,
-        Estado::Warn => Tone::Warn,
-        Estado::Fail => Tone::Danger,
-        Estado::Na => Tone::Quiet,
+        self.bench.connect(port);
     }
 }
 
@@ -131,57 +143,16 @@ pub(crate) fn phase_text(s: &BenchState) -> (String, Tone) {
     match &s.phase {
         Phase::Idle => (t("Sin conectar").into(), Tone::Quiet),
         Phase::Connecting => (t("Conectando…").into(), Tone::Info),
-        Phase::Live => (t("En vivo · solo lectura").into(), Tone::Ok),
+        Phase::Live => (t("En vivo, solo lectura").into(), Tone::Ok),
         Phase::Waiting => (
-            text(format!(
-                "Desenchufado: esperando a que vuelva el dron… ({:.0}/8 s)",
-                s.waiting_elapsed_s.min(8.0)
-            )),
+            fill(
+                "Desenchufado: esperando a que vuelva (~ de 8 s)",
+                &[&s.waiting_elapsed_s.min(8.0).floor()],
+            ),
             Tone::Warn,
         ),
-        Phase::Failed(e) => (text(format!("No se pudo conectar: {e}")), Tone::Danger),
+        Phase::Failed(why) => (text(why), Tone::Danger),
     }
-}
-
-/// Guarda el informe (Markdown y JSON) junto a los vuelos, en `banco/`.
-/// La escritura va en un hilo: el aviso llega en el siguiente repintado.
-pub fn export(app: &mut CometaApp) {
-    if app.banco.export_done.is_some() {
-        return;
-    }
-    let s = app.banco.bench.snapshot();
-    if s.checks.is_empty() {
-        app.toast("Conecta la FC antes de exportar el informe", Tone::Warn);
-        return;
-    }
-    let now = chrono::Local::now();
-    let when = now.format("%Y-%m-%d %H:%M:%S").to_string();
-    let base = cometa_core::cred::flights_dir()
-        .join("banco")
-        .join(format!("banco-{}", now.format("%Y%m%d-%H%M%S")));
-    let mut md = bench::report_markdown(&s, &METEOR75_PRO, &when, &|x| text(x));
-    md.push_str("\n\n## Failsafe guiado\n\n");
-    md.push_str(&app.banco.failsafe.report_line());
-    md.push('\n');
-    let json = bench::report_json(&s, &METEOR75_PRO, &when);
-    app.banco.export_done = Some(std::thread::spawn(move || {
-        let dir = base.parent().map(std::path::Path::to_path_buf);
-        let saved = dir
-            .as_deref()
-            .map(std::fs::create_dir_all)
-            .unwrap_or(Ok(()))
-            .and_then(|_| std::fs::write(base.with_extension("md"), md))
-            .and_then(|_| {
-                std::fs::write(
-                    base.with_extension("json"),
-                    serde_json::to_string_pretty(&json).unwrap_or_default(),
-                )
-            });
-        match saved {
-            Ok(()) => format!("Informe guardado · {}", base.with_extension("md").display()),
-            Err(e) => format!("No se pudo guardar el informe · {e}"),
-        }
-    }));
 }
 
 #[cfg(test)]
@@ -235,21 +206,15 @@ mod tests {
 
     #[test]
     fn phases_have_text_and_tone() {
-        let live = BenchState {
-            phase: Phase::Live,
+        let of = |phase| BenchState {
+            phase,
+            waiting_elapsed_s: 3.4,
             ..Default::default()
         };
-        let waiting = BenchState {
-            phase: Phase::Waiting,
-            waiting_elapsed_s: 3.0,
-            ..Default::default()
-        };
-        let failed = BenchState {
-            phase: Phase::Failed("x".into()),
-            ..Default::default()
-        };
-        assert_eq!(phase_text(&live).1, Tone::Ok);
-        assert_eq!(phase_text(&waiting).1, Tone::Warn);
-        assert_eq!(phase_text(&failed).1, Tone::Danger);
+        assert_eq!(phase_text(&of(Phase::Live)).1, Tone::Ok);
+        let waiting = phase_text(&of(Phase::Waiting));
+        assert!(waiting.0.contains("3 de 8"), "{}", waiting.0);
+        assert_eq!(waiting.1, Tone::Warn);
+        assert_eq!(phase_text(&of(Phase::Failed("x".into()))).1, Tone::Danger);
     }
 }

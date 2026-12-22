@@ -52,7 +52,8 @@ export interface Connect {
   }
   video: Grabber
   mav: { endpoint: string; presets: Option<string>[]; note: string; tone: Tone }
-  usb: { ports: Option<string>[]; port: string }
+  /** `open`: the board is being read and the page of the bench takes over. */
+  usb: { open: boolean; ports: Option<string>[]; port: string }
   sim: { craft: string; crafts: { value: string; label: string; detail: string }[] }
 }
 

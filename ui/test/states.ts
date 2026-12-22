@@ -859,6 +859,1448 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       }
     }
   ],
+  "bench": [
+    {
+      "board": "BETAFPVG0",
+      "firmware": "Betaflight 0",
+      "waiting": null,
+      "attitude": {
+        "roll": 0,
+        "pitch": 0,
+        "yaw": 0,
+        "turn": 0
+      },
+      "verdict": "0 cosas por revisar",
+      "tone": "danger",
+      "review": [
+        {
+          "id": "B0",
+          "title": "Banderas de armado",
+          "value": "",
+          "why": "El dron está armado.",
+          "action": "Quita la batería ya, sin acercar las manos a las hélices.",
+          "tone": "danger",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Versión más reciente",
+          "value": "0 → 0 (0)",
+          "why": "Hay una versión más nueva de la misma rama.",
+          "action": "Actualizar es opcional y se hace en el Configurator: Cometa no flashea nada.",
+          "tone": "warn",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Enlace ELRS",
+          "value": "RSSI 0",
+          "why": "Llegan canales pero el RSSI es 0.",
+          "action": "",
+          "tone": "warn",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Receptor y puertos",
+          "value": "RX_SERIAL OSD AIRMODE ANTI_GRAVITY · RX CRSF · VCP MSP · UART0 RX",
+          "why": "Como el perfil, pero TELEMETRY está apagada: el dron no devolverá datos por radio.",
+          "action": "Para volar con Cometa por ELRS hará falta activarla en el Configurator.",
+          "tone": "warn",
+          "flags": []
+        }
+      ],
+      "good": [
+        {
+          "id": "B0",
+          "title": "Enlace MSP",
+          "value": "BTFL · API 0",
+          "why": "La FC contesta por MSP.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Firmware",
+          "value": "0",
+          "why": "Es el firmware de la copia de seguridad.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Placa",
+          "value": "BETAFPVG0 · SG0 · UID #0c0edd0b0",
+          "why": "Placa del perfil.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Sensores",
+          "value": "GYRO ACC",
+          "why": "Giroscopio y acelerómetro presentes.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Ciclo y carga",
+          "value": "0 µs · CPU 0 % · I0C 0",
+          "why": "Bucle de control y carga normales.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Temperatura",
+          "value": "0 °C",
+          "why": "Temperatura del procesador normal.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Acelerómetro calibrado",
+          "value": "",
+          "why": "Calibrado.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Acelerómetro (0 G)",
+          "value": "0 G",
+          "why": "Mide 0 G en reposo.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Giroscopio en reposo",
+          "value": "0 / 0 °/s",
+          "why": "Quieto: el giroscopio no deriva.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Nivel",
+          "value": "alabeo 0° · cabeceo 0°",
+          "why": "Plano en reposo.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Canales RC",
+          "value": "",
+          "why": "Canales RC activos en rango (0–0 µs).",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Batería",
+          "value": "0S · 0 V/celda",
+          "why": "0S cargada.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Corriente en reposo",
+          "value": "0 A",
+          "why": "Consumo en reposo normal.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "ESC y DShot",
+          "value": "0/0 ESC",
+          "why": "Los ESC contestan.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Caja negra (flash)",
+          "value": "0 / 0 MB · 0 %",
+          "why": "Flash lista y con espacio.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Modos",
+          "value": "ARM AUX0 0-0 · ANGLE AUX0 0-0 · HORIZON AUX0 0-0 · BEEPER AUX0 0-0 · FLIP OVER AFTER CRASH AUX0 0-0",
+          "why": "Igual que el perfil.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Failsafe",
+          "value": "DROP · 0 s",
+          "why": "Igual que el perfil: si pierde la radio, para los motores.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        }
+      ],
+      "skipped": [
+        {
+          "id": "B0",
+          "title": "Test guiado de ejes",
+          "value": "—",
+          "why": "Sin realizar: inicia el test guiado de ejes.",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        }
+      ],
+      "power": {
+        "cells": 0,
+        "volts": 0,
+        "amps": 0,
+        "age": null,
+        "load": 0,
+        "celsius": 0
+      },
+      "axes": {
+        "state": "idle",
+        "move": null,
+        "prompt": null,
+        "progress": null,
+        "passed": 0,
+        "steps": [
+          {
+            "label": "Inclinar a la derecha",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Inclinar a la izquierda",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Subir el morro",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Bajar el morro",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Girar a la derecha",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Girar a la izquierda",
+            "detail": "",
+            "state": "todo"
+          }
+        ],
+        "start": {
+          "label": "Empezar la prueba",
+          "can": true,
+          "why": null
+        }
+      },
+      "rc": {
+        "channels": [
+          {
+            "name": "Alabeo",
+            "does": "",
+            "us": 0
+          },
+          {
+            "name": "Cabeceo",
+            "does": "",
+            "us": 0
+          },
+          {
+            "name": "Guiñada",
+            "does": "",
+            "us": 0
+          },
+          {
+            "name": "Gas",
+            "does": "",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "ARM",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "ANGLE, HORIZON",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "FLIP OVER AFTER CRASH",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "BEEPER",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "",
+            "us": 0
+          }
+        ],
+        "lost": false,
+        "mode": 0
+      },
+      "failsafe": {
+        "title": "El failsafe ha fallado",
+        "detail": "Sin lectura del gas para confirmar el failsafe.",
+        "tone": "danger",
+        "running": false,
+        "passed": false,
+        "failed": true,
+        "steps": [
+          {
+            "label": "Comprobar el enlace",
+            "detail": "Con la emisora encendida",
+            "state": "failed"
+          },
+          {
+            "label": "Apagar la emisora",
+            "detail": "La placa tiene que notar que no está",
+            "state": "todo"
+          },
+          {
+            "label": "El gas baja solo",
+            "detail": "Lo que haría en vuelo",
+            "state": "todo"
+          },
+          {
+            "label": "Encender la emisora",
+            "detail": "El enlace tiene que volver",
+            "state": "todo"
+          }
+        ],
+        "start": {
+          "label": "Repetir la prueba",
+          "can": true,
+          "why": null
+        }
+      },
+      "blackbox": {
+        "supported": true,
+        "used": 0,
+        "total": 0,
+        "state": "failed",
+        "done": 0,
+        "size": 0,
+        "message": "La flash está vacía (0 B).",
+        "file": null,
+        "sha": null,
+        "logs": [],
+        "start": {
+          "label": "Descargar la caja negra",
+          "can": false,
+          "why": "No se descarga la caja negra con el dron armado."
+        }
+      },
+      "update": {
+        "note": "Sin comprobar en internet: se compara con las versiones que trae Cometa.",
+        "tone": "idle",
+        "busy": false
+      },
+      "report": {
+        "label": "Guardar el informe",
+        "can": true,
+        "why": null
+      },
+      "reads": "0 lecturas pedidas, 0 rechazadas"
+    },
+    {
+      "board": "BETAFPVG0",
+      "firmware": "Betaflight 0",
+      "waiting": null,
+      "attitude": {
+        "roll": 0,
+        "pitch": 0,
+        "yaw": 0,
+        "turn": 0
+      },
+      "verdict": "0 cosas por revisar",
+      "tone": "danger",
+      "review": [
+        {
+          "id": "B0",
+          "title": "Test guiado de ejes",
+          "value": "0/0",
+          "why": "Sin respuesta en algún eje al inclinar el dron.",
+          "action": "Revisa la IMU y el enlace MSP.",
+          "tone": "danger",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Versión más reciente",
+          "value": "0 → 0 (0)",
+          "why": "Hay una versión más nueva de la misma rama.",
+          "action": "Actualizar es opcional y se hace en el Configurator: Cometa no flashea nada.",
+          "tone": "warn",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Receptor y puertos",
+          "value": "RX_SERIAL OSD AIRMODE ANTI_GRAVITY · RX CRSF · VCP MSP · UART0 RX",
+          "why": "Como el perfil, pero TELEMETRY está apagada: el dron no devolverá datos por radio.",
+          "action": "Para volar con Cometa por ELRS hará falta activarla en el Configurator.",
+          "tone": "warn",
+          "flags": []
+        }
+      ],
+      "good": [
+        {
+          "id": "B0",
+          "title": "Enlace MSP",
+          "value": "BTFL · API 0",
+          "why": "La FC contesta por MSP.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Firmware",
+          "value": "0",
+          "why": "Es el firmware de la copia de seguridad.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Placa",
+          "value": "BETAFPVG0 · SG0 · UID #0c0edd0b0",
+          "why": "Placa del perfil.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Sensores",
+          "value": "GYRO ACC",
+          "why": "Giroscopio y acelerómetro presentes.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Ciclo y carga",
+          "value": "0 µs · CPU 0 % · I0C 0",
+          "why": "Bucle de control y carga normales.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Temperatura",
+          "value": "0 °C",
+          "why": "Temperatura del procesador normal.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Banderas de armado",
+          "value": "",
+          "why": "Solo las banderas normales en la mesa.",
+          "action": "",
+          "tone": "ok",
+          "flags": [
+            {
+              "name": "RXLOSS",
+              "why": "No llega señal del receptor. Es normal sin emisora encendida y enlazada.",
+              "tone": "ok"
+            }
+          ]
+        },
+        {
+          "id": "B0",
+          "title": "Acelerómetro calibrado",
+          "value": "",
+          "why": "Calibrado.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Acelerómetro (0 G)",
+          "value": "0 G",
+          "why": "Mide 0 G en reposo.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Giroscopio en reposo",
+          "value": "0 / 0 °/s",
+          "why": "Quieto: el giroscopio no deriva.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Nivel",
+          "value": "alabeo 0° · cabeceo 0°",
+          "why": "Plano en reposo.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Batería",
+          "value": "0S · 0 V/celda",
+          "why": "0S cargada.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Corriente en reposo",
+          "value": "0 A",
+          "why": "Consumo en reposo normal.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "ESC y DShot",
+          "value": "0/0 ESC",
+          "why": "Los ESC contestan.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Caja negra (flash)",
+          "value": "0 / 0 MB · 0 %",
+          "why": "Flash lista y con espacio.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Modos",
+          "value": "ARM AUX0 0-0 · ANGLE AUX0 0-0 · HORIZON AUX0 0-0 · BEEPER AUX0 0-0 · FLIP OVER AFTER CRASH AUX0 0-0",
+          "why": "Igual que el perfil.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Failsafe",
+          "value": "DROP · 0 s",
+          "why": "Igual que el perfil: si pierde la radio, para los motores.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        }
+      ],
+      "skipped": [
+        {
+          "id": "B0",
+          "title": "Canales RC",
+          "value": "",
+          "why": "Sin emisora · no aplica.",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Enlace ELRS",
+          "value": "Sin emisora · no aplica",
+          "why": "Sin emisora · no aplica.",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        }
+      ],
+      "power": {
+        "cells": 0,
+        "volts": 0,
+        "amps": 0,
+        "age": null,
+        "load": 0,
+        "celsius": 0
+      },
+      "axes": {
+        "state": "done",
+        "move": null,
+        "prompt": null,
+        "progress": null,
+        "passed": 0,
+        "steps": [
+          {
+            "label": "Inclinar a la derecha",
+            "detail": "Responde bien",
+            "state": "done"
+          },
+          {
+            "label": "Inclinar a la izquierda",
+            "detail": "Responde bien",
+            "state": "done"
+          },
+          {
+            "label": "Subir el morro",
+            "detail": "Responde al revés",
+            "state": "failed"
+          },
+          {
+            "label": "Bajar el morro",
+            "detail": "Se mueve otro eje",
+            "state": "failed"
+          },
+          {
+            "label": "Girar a la derecha",
+            "detail": "Sin respuesta",
+            "state": "failed"
+          },
+          {
+            "label": "Girar a la izquierda",
+            "detail": "Responde bien",
+            "state": "done"
+          }
+        ],
+        "start": {
+          "label": "Repetir la prueba",
+          "can": true,
+          "why": null
+        }
+      },
+      "rc": {
+        "channels": [
+          {
+            "name": "Alabeo",
+            "does": "",
+            "us": 0
+          },
+          {
+            "name": "Cabeceo",
+            "does": "",
+            "us": 0
+          },
+          {
+            "name": "Guiñada",
+            "does": "",
+            "us": 0
+          },
+          {
+            "name": "Gas",
+            "does": "",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "ARM",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "ANGLE, HORIZON",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "FLIP OVER AFTER CRASH",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "BEEPER",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "",
+            "us": 0
+          }
+        ],
+        "lost": true,
+        "mode": 0
+      },
+      "failsafe": {
+        "title": "El failsafe funciona",
+        "detail": "",
+        "tone": "ok",
+        "running": false,
+        "passed": true,
+        "failed": false,
+        "steps": [
+          {
+            "label": "Comprobar el enlace",
+            "detail": "Con la emisora encendida",
+            "state": "done"
+          },
+          {
+            "label": "Apagar la emisora",
+            "detail": "La placa tiene que notar que no está",
+            "state": "done"
+          },
+          {
+            "label": "El gas baja solo",
+            "detail": "Lo que haría en vuelo",
+            "state": "done"
+          },
+          {
+            "label": "Encender la emisora",
+            "detail": "El enlace tiene que volver",
+            "state": "done"
+          }
+        ],
+        "start": {
+          "label": "Repetir la prueba",
+          "can": true,
+          "why": null
+        }
+      },
+      "blackbox": {
+        "supported": true,
+        "used": 0,
+        "total": 0,
+        "state": "done",
+        "done": 0,
+        "size": 0,
+        "message": "",
+        "file": "blackbox.bbl",
+        "sha": "0f0a0f0a0f0a0f0a",
+        "logs": [
+          {
+            "index": 0,
+            "bytes": 0,
+            "date": "0-0-0T0:0:0",
+            "volts": 0
+          }
+        ],
+        "start": {
+          "label": "Descargar la caja negra",
+          "can": true,
+          "why": null
+        }
+      },
+      "update": {
+        "note": "Sin comprobar en internet: se compara con las versiones que trae Cometa.",
+        "tone": "idle",
+        "busy": false
+      },
+      "report": {
+        "label": "Guardar el informe",
+        "can": true,
+        "why": null
+      },
+      "reads": "0 lecturas pedidas, 0 rechazadas"
+    },
+    {
+      "board": "BETAFPVG0",
+      "firmware": "Betaflight 0",
+      "waiting": null,
+      "attitude": {
+        "roll": 0,
+        "pitch": 0,
+        "yaw": 0,
+        "turn": 0
+      },
+      "verdict": "0 cosas por revisar",
+      "tone": "warn",
+      "review": [
+        {
+          "id": "B0",
+          "title": "Versión más reciente",
+          "value": "0 → 0 (0)",
+          "why": "Hay una versión más nueva de la misma rama.",
+          "action": "Actualizar es opcional y se hace en el Configurator: Cometa no flashea nada.",
+          "tone": "warn",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Banderas de armado",
+          "value": "",
+          "why": "Hay banderas que conviene revisar: mira la explicación de cada una.",
+          "action": "",
+          "tone": "warn",
+          "flags": [
+            {
+              "name": "RXLOSS",
+              "why": "No llega señal del receptor. Es normal sin emisora encendida y enlazada.",
+              "tone": "ok"
+            },
+            {
+              "name": "CLI",
+              "why": "Hay un CLI abierto (lo dejó el Configurator u otro programa). Desenchufa el USB y vuelve a enchufarlo.",
+              "tone": "warn"
+            },
+            {
+              "name": "DSHOT_TELEM",
+              "why": "Normal con solo USB: sin batería los ESC no contestan.",
+              "tone": "ok"
+            }
+          ]
+        },
+        {
+          "id": "B0",
+          "title": "Receptor y puertos",
+          "value": "RX_SERIAL OSD AIRMODE ANTI_GRAVITY · RX CRSF · VCP MSP · UART0 RX",
+          "why": "Como el perfil, pero TELEMETRY está apagada: el dron no devolverá datos por radio.",
+          "action": "Para volar con Cometa por ELRS hará falta activarla en el Configurator.",
+          "tone": "warn",
+          "flags": []
+        }
+      ],
+      "good": [
+        {
+          "id": "B0",
+          "title": "Enlace MSP",
+          "value": "BTFL · API 0",
+          "why": "La FC contesta por MSP.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Firmware",
+          "value": "0",
+          "why": "Es el firmware de la copia de seguridad.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Placa",
+          "value": "BETAFPVG0 · SG0 · UID #0c0edd0b0",
+          "why": "Placa del perfil.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Sensores",
+          "value": "GYRO ACC",
+          "why": "Giroscopio y acelerómetro presentes.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Ciclo y carga",
+          "value": "0 µs · CPU 0 % · I0C 0",
+          "why": "Bucle de control y carga normales.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Temperatura",
+          "value": "0 °C",
+          "why": "Temperatura del procesador normal.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Acelerómetro calibrado",
+          "value": "",
+          "why": "Calibrado.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Acelerómetro (0 G)",
+          "value": "0 G",
+          "why": "Mide 0 G en reposo.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Giroscopio en reposo",
+          "value": "0 / 0 °/s",
+          "why": "Quieto: el giroscopio no deriva.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Nivel",
+          "value": "alabeo 0° · cabeceo 0°",
+          "why": "Plano en reposo.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Caja negra (flash)",
+          "value": "0 / 0 MB · 0 %",
+          "why": "Flash lista y con espacio.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Modos",
+          "value": "ARM AUX0 0-0 · ANGLE AUX0 0-0 · HORIZON AUX0 0-0 · BEEPER AUX0 0-0 · FLIP OVER AFTER CRASH AUX0 0-0",
+          "why": "Igual que el perfil.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Failsafe",
+          "value": "DROP · 0 s",
+          "why": "Igual que el perfil: si pierde la radio, para los motores.",
+          "action": "",
+          "tone": "ok",
+          "flags": []
+        }
+      ],
+      "skipped": [
+        {
+          "id": "B0",
+          "title": "Test guiado de ejes",
+          "value": "0/0",
+          "why": "Test de ejes en curso: sigue las indicaciones en pantalla.",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Canales RC",
+          "value": "",
+          "why": "Sin emisora · no aplica.",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Enlace ELRS",
+          "value": "Sin emisora · no aplica",
+          "why": "Sin emisora · no aplica.",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Batería",
+          "value": "0 V",
+          "why": "Sin batería: solo USB.",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "Corriente en reposo",
+          "value": "",
+          "why": "Sin batería: solo USB.",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        },
+        {
+          "id": "B0",
+          "title": "ESC y DShot",
+          "value": "",
+          "why": "Normal con solo USB: sin batería los ESC no contestan.",
+          "action": "",
+          "tone": "idle",
+          "flags": []
+        }
+      ],
+      "power": {
+        "cells": 0,
+        "volts": 0,
+        "amps": 0,
+        "age": 0,
+        "load": 0,
+        "celsius": 0
+      },
+      "axes": {
+        "state": "running",
+        "move": "rollRight",
+        "prompt": "Inclina el dron a la derecha (unos 0°).",
+        "progress": 0,
+        "passed": 0,
+        "steps": [
+          {
+            "label": "Inclinar a la derecha",
+            "detail": "",
+            "state": "now"
+          },
+          {
+            "label": "Inclinar a la izquierda",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Subir el morro",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Bajar el morro",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Girar a la derecha",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Girar a la izquierda",
+            "detail": "",
+            "state": "todo"
+          }
+        ],
+        "start": {
+          "label": "Empezar la prueba",
+          "can": false,
+          "why": null
+        }
+      },
+      "rc": {
+        "channels": [
+          {
+            "name": "Alabeo",
+            "does": "",
+            "us": 0
+          },
+          {
+            "name": "Cabeceo",
+            "does": "",
+            "us": 0
+          },
+          {
+            "name": "Guiñada",
+            "does": "",
+            "us": 0
+          },
+          {
+            "name": "Gas",
+            "does": "",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "ARM",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "ANGLE, HORIZON",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "FLIP OVER AFTER CRASH",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "BEEPER",
+            "us": 0
+          },
+          {
+            "name": "AUX0",
+            "does": "",
+            "us": 0
+          }
+        ],
+        "lost": true,
+        "mode": 0
+      },
+      "failsafe": {
+        "title": "Enciende la emisora",
+        "detail": "Enciende la emisora con hélices desmontadas para comprobar el enlace RC.",
+        "tone": "info",
+        "running": true,
+        "passed": false,
+        "failed": false,
+        "steps": [
+          {
+            "label": "Comprobar el enlace",
+            "detail": "Con la emisora encendida",
+            "state": "now"
+          },
+          {
+            "label": "Apagar la emisora",
+            "detail": "La placa tiene que notar que no está",
+            "state": "todo"
+          },
+          {
+            "label": "El gas baja solo",
+            "detail": "Lo que haría en vuelo",
+            "state": "todo"
+          },
+          {
+            "label": "Encender la emisora",
+            "detail": "El enlace tiene que volver",
+            "state": "todo"
+          }
+        ],
+        "start": {
+          "label": "Empezar la prueba",
+          "can": false,
+          "why": null
+        }
+      },
+      "blackbox": {
+        "supported": true,
+        "used": 0,
+        "total": 0,
+        "state": "downloading",
+        "done": 0,
+        "size": 0,
+        "message": "",
+        "file": null,
+        "sha": null,
+        "logs": [],
+        "start": {
+          "label": "Descargar la caja negra",
+          "can": false,
+          "why": null
+        }
+      },
+      "update": {
+        "note": "Sin comprobar en internet: se compara con las versiones que trae Cometa.",
+        "tone": "idle",
+        "busy": false
+      },
+      "report": {
+        "label": "Guardar el informe",
+        "can": true,
+        "why": null
+      },
+      "reads": "0 lecturas pedidas, 0 rechazadas"
+    },
+    {
+      "board": null,
+      "firmware": null,
+      "waiting": "Desenchufado: esperando a que vuelva (0 de 0 s)",
+      "attitude": null,
+      "verdict": "Leyendo la placa",
+      "tone": "idle",
+      "review": [],
+      "good": [],
+      "skipped": [],
+      "power": {
+        "cells": null,
+        "volts": null,
+        "amps": null,
+        "age": null,
+        "load": null,
+        "celsius": null
+      },
+      "axes": {
+        "state": "idle",
+        "move": null,
+        "prompt": null,
+        "progress": null,
+        "passed": 0,
+        "steps": [
+          {
+            "label": "Inclinar a la derecha",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Inclinar a la izquierda",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Subir el morro",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Bajar el morro",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Girar a la derecha",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Girar a la izquierda",
+            "detail": "",
+            "state": "todo"
+          }
+        ],
+        "start": {
+          "label": "Empezar la prueba",
+          "can": false,
+          "why": null
+        }
+      },
+      "rc": {
+        "channels": [],
+        "lost": false,
+        "mode": 0
+      },
+      "failsafe": {
+        "title": "Qué hace si pierde la emisora",
+        "detail": "Quita las hélices. Apagarás y encenderás la emisora mientras Cometa mira.",
+        "tone": "idle",
+        "running": false,
+        "passed": false,
+        "failed": false,
+        "steps": [
+          {
+            "label": "Comprobar el enlace",
+            "detail": "Con la emisora encendida",
+            "state": "todo"
+          },
+          {
+            "label": "Apagar la emisora",
+            "detail": "La placa tiene que notar que no está",
+            "state": "todo"
+          },
+          {
+            "label": "El gas baja solo",
+            "detail": "Lo que haría en vuelo",
+            "state": "todo"
+          },
+          {
+            "label": "Encender la emisora",
+            "detail": "El enlace tiene que volver",
+            "state": "todo"
+          }
+        ],
+        "start": {
+          "label": "Empezar la prueba",
+          "can": false,
+          "why": null
+        }
+      },
+      "blackbox": {
+        "supported": null,
+        "used": null,
+        "total": null,
+        "state": "idle",
+        "done": 0,
+        "size": 0,
+        "message": "",
+        "file": null,
+        "sha": null,
+        "logs": [],
+        "start": {
+          "label": "Descargar la caja negra",
+          "can": false,
+          "why": "La descarga requiere MSP v0 (esta sesión cayó a MSP v0)."
+        }
+      },
+      "update": {
+        "note": "Sin comprobar en internet: se compara con las versiones que trae Cometa.",
+        "tone": "idle",
+        "busy": false
+      },
+      "report": {
+        "label": "Guardar el informe",
+        "can": false,
+        "why": null
+      },
+      "reads": "0 lecturas pedidas, 0 rechazadas"
+    },
+    {
+      "board": null,
+      "firmware": null,
+      "waiting": null,
+      "attitude": null,
+      "verdict": "Leyendo la placa",
+      "tone": "idle",
+      "review": [],
+      "good": [],
+      "skipped": [],
+      "power": {
+        "cells": null,
+        "volts": null,
+        "amps": null,
+        "age": null,
+        "load": null,
+        "celsius": null
+      },
+      "axes": {
+        "state": "idle",
+        "move": null,
+        "prompt": null,
+        "progress": null,
+        "passed": 0,
+        "steps": [
+          {
+            "label": "Inclinar a la derecha",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Inclinar a la izquierda",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Subir el morro",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Bajar el morro",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Girar a la derecha",
+            "detail": "",
+            "state": "todo"
+          },
+          {
+            "label": "Girar a la izquierda",
+            "detail": "",
+            "state": "todo"
+          }
+        ],
+        "start": {
+          "label": "Empezar la prueba",
+          "can": false,
+          "why": null
+        }
+      },
+      "rc": {
+        "channels": [],
+        "lost": false,
+        "mode": 0
+      },
+      "failsafe": {
+        "title": "Qué hace si pierde la emisora",
+        "detail": "Quita las hélices. Apagarás y encenderás la emisora mientras Cometa mira.",
+        "tone": "idle",
+        "running": false,
+        "passed": false,
+        "failed": false,
+        "steps": [
+          {
+            "label": "Comprobar el enlace",
+            "detail": "Con la emisora encendida",
+            "state": "todo"
+          },
+          {
+            "label": "Apagar la emisora",
+            "detail": "La placa tiene que notar que no está",
+            "state": "todo"
+          },
+          {
+            "label": "El gas baja solo",
+            "detail": "Lo que haría en vuelo",
+            "state": "todo"
+          },
+          {
+            "label": "Encender la emisora",
+            "detail": "El enlace tiene que volver",
+            "state": "todo"
+          }
+        ],
+        "start": {
+          "label": "Empezar la prueba",
+          "can": false,
+          "why": null
+        }
+      },
+      "blackbox": {
+        "supported": null,
+        "used": null,
+        "total": null,
+        "state": "idle",
+        "done": 0,
+        "size": 0,
+        "message": "",
+        "file": null,
+        "sha": null,
+        "logs": [],
+        "start": {
+          "label": "Descargar la caja negra",
+          "can": false,
+          "why": "La descarga requiere MSP v0 (esta sesión cayó a MSP v0)."
+        }
+      },
+      "update": {
+        "note": "Sin comprobar en internet: se compara con las versiones que trae Cometa.",
+        "tone": "idle",
+        "busy": false
+      },
+      "report": {
+        "label": "Guardar el informe",
+        "can": false,
+        "why": null
+      },
+      "reads": "0 lecturas pedidas, 0 rechazadas"
+    }
+  ],
   "boxes": [
     [],
     [
@@ -1086,6 +2528,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
         "ports": [],
         "port": ""
       },
@@ -1218,6 +2661,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
         "ports": [],
         "port": ""
       },
@@ -1353,6 +2797,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
         "ports": [],
         "port": ""
       },
@@ -1477,6 +2922,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
         "ports": [],
         "port": ""
       },
@@ -1605,6 +3051,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
         "ports": [],
         "port": ""
       },
@@ -1738,6 +3185,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
         "ports": [],
         "port": ""
       },
@@ -1880,6 +3328,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
         "ports": [],
         "port": ""
       },
@@ -2009,6 +3458,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
         "ports": [],
         "port": ""
       },
@@ -2142,6 +3592,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
         "ports": [],
         "port": ""
       },
@@ -2275,6 +3726,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
         "ports": [],
         "port": ""
       },
@@ -2388,6 +3840,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
         "ports": [],
         "port": ""
       },
@@ -2505,6 +3958,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
         "ports": [],
         "port": ""
       },
@@ -2622,6 +4076,136 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
+        "ports": [],
+        "port": ""
+      },
+      "sim": {
+        "craft": "neo",
+        "crafts": [
+          {
+            "value": "neo",
+            "label": "Neo, estable",
+            "detail": "Se queda quieto al soltar los mandos."
+          },
+          {
+            "value": "gas",
+            "label": "Meteor0, gas manual",
+            "detail": "El gas se queda donde lo dejas, como en la radio."
+          },
+          {
+            "value": "angle",
+            "label": "Meteor0, Angle",
+            "detail": "Se nivela solo y ayuda a mantener la altura."
+          },
+          {
+            "value": "acro",
+            "label": "Meteor0, Acro",
+            "detail": "Sin nivelar: para practicar freestyle."
+          }
+        ]
+      }
+    },
+    {
+      "family": "usb",
+      "stage": "connecting",
+      "note": "Desenchufado: esperando a que vuelva (0 de 0 s)",
+      "tone": "warn",
+      "go": {
+        "label": "Conectando",
+        "can": false,
+        "why": null
+      },
+      "stop": {
+        "label": "Cancelar",
+        "can": true,
+        "why": null
+      },
+      "steps": [
+        {
+          "label": "Puerto",
+          "detail": "Buscar la placa",
+          "state": "now"
+        },
+        {
+          "label": "Lectura",
+          "detail": "Leer versión, sensores y batería",
+          "state": "todo"
+        }
+      ],
+      "problem": null,
+      "offers": [],
+      "neo": {
+        "ssid": "",
+        "hasKey": false
+      },
+      "fpv": {
+        "ports": [],
+        "port": "",
+        "searching": false,
+        "channel": "0",
+        "channels": [
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          }
+        ],
+        "baud": "0",
+        "bauds": [
+          {
+            "value": "0",
+            "label": "0k"
+          },
+          {
+            "value": "0",
+            "label": "0k"
+          },
+          {
+            "value": "0",
+            "label": "0k"
+          }
+        ],
+        "angle": null,
+        "level": null
+      },
+      "video": {
+        "devices": [],
+        "device": "",
+        "open": false,
+        "can": false,
+        "note": "Llega con retraso: para pilotar, usa las gafas.",
+        "tone": "idle",
+        "manual": null
+      },
+      "mav": {
+        "endpoint": "udpin:0:0",
+        "presets": [
+          {
+            "value": "udpout:0:0",
+            "label": "DroneBridge"
+          },
+          {
+            "value": "udpin:0:0",
+            "label": "Simulador SITL"
+          }
+        ],
+        "note": "Cometa escucha en ese puerto.",
+        "tone": "idle"
+      },
+      "usb": {
+        "open": true,
         "ports": [],
         "port": ""
       },
@@ -2746,6 +4330,132 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "tone": "idle"
       },
       "usb": {
+        "open": false,
+        "ports": [],
+        "port": ""
+      },
+      "sim": {
+        "craft": "neo",
+        "crafts": [
+          {
+            "value": "neo",
+            "label": "Neo, estable",
+            "detail": "Se queda quieto al soltar los mandos."
+          },
+          {
+            "value": "gas",
+            "label": "Meteor0, gas manual",
+            "detail": "El gas se queda donde lo dejas, como en la radio."
+          },
+          {
+            "value": "angle",
+            "label": "Meteor0, Angle",
+            "detail": "Se nivela solo y ayuda a mantener la altura."
+          },
+          {
+            "value": "acro",
+            "label": "Meteor0, Acro",
+            "detail": "Sin nivelar: para practicar freestyle."
+          }
+        ]
+      }
+    },
+    {
+      "family": "usb",
+      "stage": "live",
+      "note": "En vivo, solo lectura",
+      "tone": "ok",
+      "go": null,
+      "stop": {
+        "label": "Desconectar",
+        "can": true,
+        "why": null
+      },
+      "steps": [
+        {
+          "label": "Puerto",
+          "detail": "Buscar la placa",
+          "state": "done"
+        },
+        {
+          "label": "Lectura",
+          "detail": "Leer versión, sensores y batería",
+          "state": "done"
+        }
+      ],
+      "problem": null,
+      "offers": [],
+      "neo": {
+        "ssid": "",
+        "hasKey": false
+      },
+      "fpv": {
+        "ports": [],
+        "port": "",
+        "searching": false,
+        "channel": "0",
+        "channels": [
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          }
+        ],
+        "baud": "0",
+        "bauds": [
+          {
+            "value": "0",
+            "label": "0k"
+          },
+          {
+            "value": "0",
+            "label": "0k"
+          },
+          {
+            "value": "0",
+            "label": "0k"
+          }
+        ],
+        "angle": null,
+        "level": null
+      },
+      "video": {
+        "devices": [],
+        "device": "",
+        "open": false,
+        "can": false,
+        "note": "Llega con retraso: para pilotar, usa las gafas.",
+        "tone": "idle",
+        "manual": null
+      },
+      "mav": {
+        "endpoint": "udpin:0:0",
+        "presets": [
+          {
+            "value": "udpout:0:0",
+            "label": "DroneBridge"
+          },
+          {
+            "value": "udpin:0:0",
+            "label": "Simulador SITL"
+          }
+        ],
+        "note": "Cometa escucha en ese puerto.",
+        "tone": "idle"
+      },
+      "usb": {
+        "open": true,
         "ports": [],
         "port": ""
       },
@@ -7285,6 +8995,21 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
   "pad_live": [
     {
       "pad": null
+    },
+    {
+      "pad": {
+        "sticks": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "triggers": [
+          0,
+          0
+        ],
+        "held": []
+      }
     }
   ],
   "picture": [
@@ -9334,6 +11059,43 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "trail": []
     }
   ],
+  "sticks": [
+    null,
+    {
+      "pad": null
+    },
+    {
+      "pad": {
+        "left": [
+          0,
+          0
+        ],
+        "right": [
+          0,
+          0
+        ],
+        "axes": [
+          {
+            "name": "Alabeo",
+            "plain": 0,
+            "angle": 0
+          },
+          {
+            "name": "Cabeceo",
+            "plain": 0,
+            "angle": 0
+          },
+          {
+            "name": "Guiñada",
+            "plain": 0,
+            "angle": 0
+          }
+        ],
+        "lb": false,
+        "rb": false
+      }
+    }
+  ],
   "stream": [
     {
       "step": "edit",
@@ -9482,6 +11244,20 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     }
   ],
   "system": [
+    {
+      "language": "system",
+      "version": "0",
+      "update": {
+        "stage": "idle",
+        "version": null,
+        "detail": null,
+        "blocker": "Cierra el banco USB antes de actualizar.",
+        "installs": false,
+        "from_source": false,
+        "guide": true
+      },
+      "motion_forced": false
+    },
     {
       "language": "system",
       "version": "0",

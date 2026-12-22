@@ -12,8 +12,8 @@ pub mod checks;
 pub mod failsafe;
 pub mod firmware;
 pub mod link;
-#[cfg(test)]
-mod mock;
+#[cfg(any(test, debug_assertions))]
+pub mod mock;
 pub mod proto;
 
 pub use axes::{AxisStep, AxisStepOutcome, AxisTest, AxisTestPhase};
@@ -154,6 +154,22 @@ impl Bench {
             .ok();
     }
 
+    /// A pretend board, for developing the page without one. Debug builds only.
+    #[cfg(debug_assertions)]
+    pub fn connect_mock(&mut self, port: BenchPort, scenario: mock::Scenario) {
+        let (born, log) = (Instant::now(), Arc::default());
+        self.connect_with_timeouts(
+            port,
+            Box::new(move |port| {
+                let mut fc = mock::MockFc::new(scenario.clone());
+                (fc.born, fc.shared) = (born, Arc::clone(&log));
+                Ok((port.clone(), Box::new(fc) as Box<dyn Transport>))
+            }),
+            RECONNECT_TIMEOUT,
+            RETRY,
+        );
+    }
+
     pub fn disconnect(&mut self) {
         self.cancel_bb.store(true, Ordering::Relaxed);
         self.stop.store(true, Ordering::Relaxed);
@@ -241,6 +257,26 @@ fn opt(link: &mut FcLink, code: u16) -> Result<Option<Vec<u8>>, LinkError> {
     }
 }
 
+/// What the bench would publish after a moment with a pretend board.
+#[cfg(debug_assertions)]
+pub fn mock_state(scenario: mock::Scenario) -> BenchState {
+    let mut link = FcLink::new(Box::new(mock::MockFc::new(scenario)));
+    let mut reading = Reading::default();
+    let mut live = || -> Result<(), LinkError> {
+        read_static(&mut link, &mut reading)?;
+        (0..101).try_for_each(|tick| read_live(&mut link, &mut reading, tick, 0.04))
+    };
+    live().expect("the pretend board answers");
+    BenchState {
+        phase: Phase::Live,
+        checks: checks::run(&reading, &METEOR75_PRO),
+        sent: link.sent,
+        refused: link.refused,
+        reading,
+        ..Default::default()
+    }
+}
+
 /// Saludo y datos que no cambian mientras está enchufado.
 pub(crate) fn read_static(link: &mut FcLink, r: &mut Reading) -> Result<(), LinkError> {
     r.api = Some(link.handshake()?);
@@ -307,12 +343,14 @@ pub(crate) fn read_live(
             r.push_rc(ch, dt_s * 2.0);
         }
     }
+    r.power_age_s += dt_s;
     if tick.is_multiple_of(10) {
         if let Some(v) = opt(link, cmd::ANALOG)?.and_then(|d| proto::analog(&d)) {
             r.analog = Some(v);
         }
         if let Some(v) = opt(link, cmd::BATTERY_STATE)?.and_then(|d| proto::battery_state(&d)) {
             r.battery = Some(v);
+            r.power_age_s = 0.0;
         }
         if let Some(v) = opt(link, cmd::MOTOR_TELEMETRY)?.and_then(|d| proto::motor_telemetry(&d)) {
             r.motors = Some(v);
@@ -1012,5 +1050,36 @@ mod tests {
         assert_eq!(v["solo_lectura"], true);
         assert_eq!(v["comprobaciones"].as_array().unwrap().len(), 22);
         assert_eq!(v["lecturas"]["uid_hash"], uid.as_str());
+    }
+
+    #[test]
+    fn a_report_never_carries_the_folders_of_the_user() {
+        let mut state = mock_state(Scenario::usb_only());
+        state.blackbox = BlackboxState::Done(BlackboxDownload {
+            path: PathBuf::from("/Users/someone/Downloads/blackbox.bbl"),
+            bytes: 1,
+            sha256: "0".into(),
+            verified: true,
+            logs: Vec::new(),
+        });
+        let json = report_json(&state, &METEOR75_PRO, "now").to_string();
+        assert!(json.contains("blackbox.bbl") && !json.contains("someone"));
+    }
+
+    #[test]
+    fn a_battery_that_stops_answering_grows_old() {
+        let mut link = FcLink::new(Box::new(MockFc::new(Scenario::with_battery())));
+        let mut r = Reading::default();
+        read_static(&mut link, &mut r).unwrap();
+        read_live(&mut link, &mut r, 0, 0.04).unwrap();
+        assert_eq!(r.power_age_s, 0.0);
+        (1..10).for_each(|tick| read_live(&mut link, &mut r, tick, 0.5).unwrap());
+        assert!(r.power_age_s > 4.0 && r.battery.is_some());
+    }
+
+    #[test]
+    fn a_port_without_permission_says_how_to_get_it() {
+        let error = OpenError::Other("Permission denied (os error 13)".into());
+        assert!(!error.is_busy() && error.message().contains("dialout"));
     }
 }

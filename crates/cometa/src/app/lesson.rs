@@ -324,7 +324,7 @@ impl CometaApp {
             return Source::Simulator;
         }
         if self.capture.is_some()
-            || self.banco.bench.active()
+            || self.banco.active()
             || !self.controller.idle_for_demo()
             || self.auto_connect.is_some()
             || !matches!(

@@ -426,7 +426,7 @@ En este equipo	On this device	Sur cet appareil	Auf diesem Gerät	На этом �
 En la Tienda de modelos	In the Model store	Dans le catalogue de modèles	Im Modellkatalog	В каталоге моделей	A la Botiga de models	在模型商店中
 En tierra	On ground	Au sol	Am Boden	На земле	A terra	地面
 En tierra el Neo 1 no mueve el gimbal (motores parados). Despega y repite.	On the ground the Neo 1 does not move the gimbal (motors stopped). Take off and retry.	Au sol, le Neo 1 ne bouge pas le gimbal (moteurs arrêtés). Décollez et recommencez.	Am Boden bewegt der Neo 1 den Gimbal nicht (Motoren aus). Abheben und wiederholen.	На земле Neo 1 не двигает подвес (моторы остановлены). Взлетите и повторите.	En terra el Neo 1 no mou el gimbal (motors aturats). Enlaira't i repeteix.	在地面上，Neo 1 不会转动云台（电机已停）。请起飞后重试。
-En vivo	Live	En direct	Live	В реальном времени	En directe	实时
+En vivo	Live	En direct	Live	Есть сигнал	En directe	实时
 En vivo · solo lectura	Live · read-only	En direct · lecture seule	Live · nur lesen	В реальном времени · только чтение	En directe · només lectura	实时 · 只读
 En vuelo	In flight	En vol	Im Flug	В полёте	En vol	飞行中
 Enciende el Neo y espera el autochequeo	Power on the Neo and wait for the self-check	Allumez le Neo et attendez l'autotest	Neo einschalten und den Selbsttest abwarten	Включите Neo и дождитесь самопроверки	Encén el Neo i espera l'autocomprovació	开启 Neo 并等待自检完成
@@ -1350,7 +1350,6 @@ zona muerta	dead zone	zone morte	Totzone	мёртвая зона	zona morta	摇�
 ~ s de estabilidad	~ s of stability	~ s de stabilité	~ s Stabilität	стабильность: ~ с	~ s d'estabilitat	稳定 ~ s
 ~ sat	~ sat	~ sat	~ Sat.	~ спутн.	~ sat	~ 颗卫星
 ~ — 0,25 s en neutro para activar los controles	~ — hold 0.25 s at neutral to enable controls	~ — 0,25 s au neutre pour activer les commandes	~ — 0,25 s in Neutralstellung, um die Steuerung zu aktivieren	~ — 0,25 с в нейтрали для включения управления	~ — 0,25 s en neutre per activar els controls	~ — 回中保持 0.25 s 以启用控制
-¡El dron está ARMADO!	The drone is ARMED!	Le drone est ARMÉ !	Die Drohne ist SCHARF!	Дрон ВООРУЖЁН (ARMED)!	El dron està ARMAT!	无人机已解锁（ARMED）！
 ¡MANDO DESCONECTADO! ELRS solicita desarmar	CONTROLLER DISCONNECTED! ELRS disarm requested	MANETTE DÉCONNECTÉE ! Désarmement ELRS demandé	CONTROLLER GETRENNT! ELRS-Entschärfung angefordert	ГЕЙМПАД ОТКЛЮЧЁН! Запрошено выключение ARM через ELRS	COMANDAMENT DESCONNECTAT! ELRS sol·licita desarmar	手柄已断开！ELRS 已请求锁定
 ¡MANDO DESCONECTADO! sticks a cero (teclado como respaldo)	CONTROLLER DISCONNECTED! sticks zeroed (keyboard as fallback)	MANETTE DÉCONNECTÉE ! sticks à zéro (clavier en secours)	CONTROLLER GETRENNT! Sticks auf null (Tastatur als Ersatz)	ГЕЙМПАД ОТКЛЮЧЁН! стики в ноль (клавиатура как запасной вариант)	COMANDAMENT DESCONNECTAT! sticks a zero (teclat com a suport)	手柄已断开！摇杆归零（键盘作备用）
 «~» aplicado en vuelo	«~» applied in flight	« ~ » appliqué en vol	„~“ im Flug angewendet	«~» применено в полёте	«~» aplicat en vol	已在飞行中应用“~”

@@ -40,11 +40,18 @@ pub struct BblLogSummary {
 /// Resultado de una descarga `.bbl` verificada en disco.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BlackboxDownload {
+    /// Reports are shared: only the file name leaves, never the user's folders.
+    #[serde(serialize_with = "file_name_only")]
     pub path: PathBuf,
     pub bytes: usize,
     pub sha256: String,
     pub verified: bool,
     pub logs: Vec<BblLogSummary>,
+}
+
+fn file_name_only<S: serde::Serializer>(path: &Path, out: S) -> Result<S::Ok, S::Error> {
+    let name = path.file_name().unwrap_or_default();
+    out.serialize_str(&name.to_string_lossy())
 }
 
 /// Estado visible de la descarga de Blackbox en la UI del banco.

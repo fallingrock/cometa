@@ -78,7 +78,7 @@ pub(super) fn current_link(app: &CometaApp) -> Option<Family> {
     if app.demo.is_some() {
         return Some(Family::Sim);
     }
-    if app.banco.bench.active() {
+    if app.banco.active() {
         return Some(Family::Bench);
     }
     if app.controller.busy() {
@@ -108,7 +108,7 @@ fn shown(app: &CometaApp) -> Family {
 
 fn stage(app: &CometaApp, family: Family) -> &'static str {
     if family == Family::Bench {
-        return match app.banco.bench.snapshot().phase {
+        return match app.banco.state().phase {
             Phase::Idle => "idle",
             Phase::Connecting | Phase::Waiting => "connecting",
             Phase::Live => "live",
@@ -186,7 +186,7 @@ fn path(app: &CometaApp, family: Family, stage: &str) -> Vec<(&'static str, &'st
             ),
         ],
         Family::Bench => {
-            let bench = app.banco.bench.snapshot();
+            let bench = app.banco.state();
             let live = bench.phase == Phase::Live;
             vec![
                 (t("Puerto"), t("Buscar la placa"), live),
@@ -236,7 +236,7 @@ fn words(app: &CometaApp, family: Family, stage: &str) -> (String, Tone) {
         }
         "closing" => (t("Devolviendo el Wi-Fi al ordenador").into(), Tone::Info),
         "error" => (t("No se pudo conectar").into(), Tone::Danger),
-        _ if family == Family::Bench => crate::banco::phase_text(&app.banco.bench.snapshot()),
+        _ if family == Family::Bench => crate::banco::phase_text(&app.banco.state()),
         "live" if family == Family::Sim => (t("En marcha.").into(), Tone::Ok),
         _ => match link(app) {
             ("live", ..) if family == Family::Fpv => (text(&s.status_text), Tone::Ok),
@@ -400,7 +400,7 @@ fn radio_note(app: &CometaApp) -> Value {
 
 fn failure(app: &CometaApp, family: Family) -> Value {
     let s = &app.snapshot;
-    let why = match app.banco.bench.snapshot().phase {
+    let why = match app.banco.state().phase {
         Phase::Failed(why) if family == Family::Bench => why,
         _ if s.stage != Stage::Error => app.banner_text.clone(),
         _ if s.error.is_empty() => s.status_text.clone(),
@@ -601,6 +601,9 @@ fn connect(app: &mut CometaApp) -> Value {
             "tone": tone(mav_level),
         },
         "usb": {
+            // The page of the bench replaces this one, also while a pulled cable comes back.
+            "open": family == Family::Bench
+                && matches!(app.banco.state().phase, Phase::Live | Phase::Waiting),
             "ports": boards.collect::<Vec<_>>(),
             "port": app.banco.ports.get(app.banco.selected).map_or("", |port| &port.name),
         },
@@ -665,7 +668,7 @@ fn open(app: &mut CometaApp, ctx: &egui::Context) {
                 }
             }
         }
-        Family::Bench => app.banco.toggle(),
+        Family::Bench => app.banco.connect(),
         Family::Mav => app.connect(ConnectKind::Mavlink {
             endpoint: app.mavlink_endpoint.trim().into(),
         }),
@@ -678,7 +681,7 @@ fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) ->
         "connect.go" => open(app, ctx),
         "connect.stop" => match current_link(app) {
             Some(Family::Sim) => app.toggle_demo(ctx),
-            Some(Family::Bench) => app.banco.bench.disconnect(),
+            Some(Family::Bench) => app.banco.disconnect(),
             Some(_) => app.disconnect(),
             None => {}
         },
@@ -706,7 +709,7 @@ fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) ->
         "connect.usb" => {
             let port = args.str("port")?;
             let found = app.banco.ports.iter().position(|one| one.name == port);
-            if let Some(i) = found.filter(|_| !app.banco.bench.active()) {
+            if let Some(i) = found.filter(|_| !app.banco.active()) {
                 app.banco.selected = i;
             }
         }

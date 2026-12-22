@@ -76,7 +76,7 @@ impl FailsafeWizard {
                     self.turn_off_since = Some(now);
                     self.step = FailsafeStep::TurnOffTx;
                     self.detail =
-                        "Enlace RC detectado. Ahora APAGA la emisora (sin hélices) y espera."
+                        "Enlace RC detectado. Ahora apaga la emisora (sin hélices) y espera."
                             .into();
                 }
             }
@@ -94,7 +94,7 @@ impl FailsafeWizard {
                     .is_some_and(|t| now.saturating_duration_since(t) >= TX_OFF_TIMEOUT)
                 {
                     self.step = FailsafeStep::Failed;
-                    self.detail = "FALLO: 15 s con la emisora apagada y el receptor sigue sin declarar pérdida de señal (¿repite el último valor?). Revisa el failsafe del receptor.".into();
+                    self.detail = "15 s con la emisora apagada y el receptor sigue sin declarar pérdida de señal (¿repite el último valor?). Revisa el failsafe del receptor.".into();
                 }
             }
             FailsafeStep::ConfirmFailsafe => {
@@ -105,8 +105,7 @@ impl FailsafeWizard {
                         .is_some_and(|t| now.saturating_duration_since(t) >= TX_OFF_TIMEOUT)
                     {
                         self.step = FailsafeStep::Failed;
-                        self.detail =
-                            "FALLO: sin lectura del gas para confirmar el failsafe.".into();
+                        self.detail = "Sin lectura del gas para confirmar el failsafe.".into();
                     }
                     return;
                 };
@@ -119,14 +118,14 @@ impl FailsafeWizard {
                     }
                     self.step = FailsafeStep::Failed;
                     self.detail = format!(
-                        "FALLO: el gas permaneció alto ({th} µs) en failsafe; debe bajar a 1050 µs o menos."
+                        "El gas permaneció alto ({th} µs) en failsafe; debe bajar a 1050 µs o menos."
                     );
                     return;
                 }
                 self.failsafe_throttle = Some(th);
                 self.step = FailsafeStep::TurnOnTx;
                 self.detail =
-                    "Failsafe confirmado en tierra. Ahora ENCIENDE la emisora para comprobar la recuperación."
+                    "Failsafe confirmado en tierra. Ahora enciende la emisora para comprobar la recuperación."
                         .into();
             }
             FailsafeStep::TurnOnTx => {
@@ -276,6 +275,6 @@ mod tests {
         assert_eq!(wiz.step, FailsafeStep::TurnOffTx);
         wiz.observe_at(&live, t0 + Duration::from_secs(16));
         assert_eq!(wiz.step, FailsafeStep::Failed);
-        assert!(wiz.detail.starts_with("FALLO"), "{}", wiz.detail);
+        assert!(wiz.detail.starts_with("15 s"), "{}", wiz.detail);
     }
 }

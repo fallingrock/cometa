@@ -472,7 +472,7 @@ fn ready_to_arm(p: &crate::sticks::GamepadReading, mode_one: bool, inverted: boo
 
 /// Shared by the ELRS transmitter and the Meteor practice profile.
 /// The throttle component is raw: the cut latch must run before the deadzone.
-pub(crate) fn pilot_axes(
+pub fn pilot_axes(
     [lx, ly, rx, ry]: [f64; 4],
     mode: u8,
     invert: [bool; 4],

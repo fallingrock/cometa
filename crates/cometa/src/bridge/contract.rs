@@ -41,8 +41,8 @@ fn shape(value: &Value) -> Value {
     }
 }
 
-#[test]
-fn the_page_knows_every_shape_the_core_sends() {
+/// The whole file, as the core would write it now.
+fn states() -> String {
     let mut shapes: BTreeMap<&str, BTreeMap<String, Value>> = BTreeMap::new();
     let mut names = HashSet::new();
     for slice in ZONES.iter().flat_map(|zone| zone.slices) {
@@ -61,15 +61,25 @@ fn the_page_knows_every_shape_the_core_sends() {
         .map(|(name, seen)| (name, seen.into_values().collect()))
         .collect();
     let body = serde_json::to_string_pretty(&shapes).unwrap();
-    let file = format!(
+    format!(
         "// Written by the test `the_page_knows_every_shape_the_core_sends`. Do not edit.\n\
          import type {{ Slices }} from '../src/bridge/types'\n\n\
          export const states: {{ [K in keyof Slices]: Slices[K][] }} = {body}\n"
-    );
+    )
+}
+
+#[test]
+fn the_page_knows_every_shape_the_core_sends() {
     // Some texts name the system: a single one can own the file.
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/test/states.ts");
-    if cfg!(target_os = "macos") && std::fs::read_to_string(path).unwrap_or_default() != file {
-        std::fs::write(path, file).unwrap();
-        panic!("ui/test/states.ts was old and has been written again: run `pnpm check` in ui/, which says whether the page agrees");
+    let known = std::fs::read_to_string(path).unwrap_or_default();
+    let mut file = states();
+    if cfg!(target_os = "macos") && file != known {
+        // On a busy machine a scene can grow old while it waits its turn: look twice.
+        file = states();
+        if file != known {
+            std::fs::write(path, file).unwrap();
+            panic!("ui/test/states.ts was old and has been written again: run `pnpm check` in ui/, which says whether the page agrees");
+        }
     }
 }

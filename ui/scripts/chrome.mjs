@@ -130,7 +130,7 @@ export const PROBE = `(() => {
     const port = scroller(el)?.getBoundingClientRect()
     return [0.2, 0.5, 0.8].some((part) => {
       const [x, y] = [box.left + box.width * part, box.top + box.height / 2]
-      if (port && (x < port.left || x > port.right || y < port.top || y > port.bottom)) return false
+      if (port && (x < port.left || x >= port.right || y < port.top || y >= port.bottom)) return false
       const hit = document.elementFromPoint(x, y)
       return hit && !el.contains(hit) && !hit.contains(el)
     })

@@ -39,7 +39,7 @@ impl CometaApp {
         if self.capture.is_some() || self.video_live {
             return Some("Cierra el vídeo externo antes de actualizar.");
         }
-        if self.banco.bench.active() {
+        if self.banco.active() {
             return Some("Cierra el banco USB antes de actualizar.");
         }
         None

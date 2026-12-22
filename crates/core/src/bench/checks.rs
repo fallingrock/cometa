@@ -79,6 +79,9 @@ pub struct Reading {
     pub rc: Option<Vec<u16>>,
     pub analog: Option<Analog>,
     pub battery: Option<BatteryState>,
+    /// Seconds since the battery last answered: a silent board keeps the old figure.
+    #[serde(skip)]
+    pub power_age_s: f32,
     pub battery_config: Option<BatteryConfig>,
     pub flash: Option<FlashSummary>,
     pub features: Option<u32>,
@@ -640,7 +643,7 @@ fn b08(r: &Reading) -> Check {
             t,
             Estado::Fail,
             format!("ARMED {valor}"),
-            "¡El dron está ARMADO!",
+            "El dron está armado.",
             "Quita la batería ya, sin acercar las manos a las hélices.",
         );
     }

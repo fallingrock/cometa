@@ -314,6 +314,10 @@ impl OpenError {
                 "Puerto ocupado ({port}): otro programa lo está usando (cierra Betaflight Configurator)."
             ),
             Self::NotFound(_) => "el puerto no está".into(),
+            // Linux: the user is not in the group that owns the serial ports.
+            Self::Other(m) if m.to_ascii_lowercase().contains("permission denied") => {
+                "Sin permiso para abrir el puerto: añade tu usuario al grupo dialout y vuelve a iniciar sesión.".into()
+            }
             Self::Other(m) => m.clone(),
         }
     }

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import relief from '../assets/relief.svg'
+import Bench from '../bench/Bench'
+import { StickTest } from '../bench/StickTest'
 import { ask, slice, useSlice } from '../bridge/client'
 import { Button, Choices, Field, Segmented, Select, Switch } from '../kit/controls'
 import { Icon } from '../kit/Icon'
@@ -8,7 +10,8 @@ import { Note, TEXT } from '../kit/layout'
 import { cx, figure } from '../lib/format'
 import { msg, t } from '../lib/t'
 import DRONES from './drones.json'
-import type { Connect, Family, Grabber, Step } from './types'
+import { Steps } from './Steps'
+import type { Connect, Family, Grabber } from './types'
 
 interface Kind {
   id: Family
@@ -38,53 +41,6 @@ function Drawing({ of, class: cls }: { of: keyof typeof DRONES; class?: string }
       // biome-ignore lint/security/noDangerouslySetInnerHtml: our own drawings
       dangerouslySetInnerHTML={{ __html: g }}
     />
-  )
-}
-
-/** The way to the aircraft, on the thread: what is done is Flare, what is left is a thin line. */
-function Steps({ steps }: { steps: Step[] }) {
-  return (
-    <ol class="grid">
-      {steps.map((step, i) => {
-        const last = i === steps.length - 1
-        const passed = step.state === 'done'
-        return (
-          <li
-            key={step.label}
-            class="relative flex gap-4 pb-5 last:pb-0"
-            aria-current={step.state === 'now' ? 'step' : undefined}
-          >
-            {!last && (
-              <span
-                class={cx(
-                  'absolute top-3 bottom-0 left-[5px] w-0.5 translate-y-1',
-                  passed ? 'bg-flare' : 'bg-line-2',
-                )}
-              />
-            )}
-            <span
-              class={cx(
-                'relative mt-1.5 size-3 shrink-0 rotate-45 border-2',
-                passed && 'border-flare bg-flare',
-                step.state === 'now' && 'border-flare bg-night',
-                step.state === 'todo' && 'border-line-2 bg-night',
-                step.state === 'failed' && 'border-red bg-red',
-              )}
-            />
-            <span class="min-w-0">
-              <span class={cx('block font-medium', step.state === 'todo' && 'text-paper-2')}>
-                {step.label}
-              </span>
-              {step.detail && (
-                <span class={cx('block text-sm', step.state === 'failed' ? 'text-red' : 'text-paper-2')}>
-                  {step.detail}
-                </span>
-              )}
-            </span>
-          </li>
-        )
-      })}
-    </ol>
   )
 }
 
@@ -169,6 +125,7 @@ function Fpv({ fpv, video }: Connect) {
             />
           </Pick>
         </More>
+        <DryRun />
         <Video video={video} wanted />
       </div>
     </>
@@ -275,8 +232,24 @@ function Mav({ mav }: Connect) {
   )
 }
 
+/** The pad is only read while it is open. */
+function DryRun() {
+  // The mock pages are photographed with it open through `?dry`; the app always starts closed.
+  const [open, setOpen] = useState(import.meta.env.DEV && new URLSearchParams(location.search).has('dry'))
+  return (
+    <More title={t('Probar el mando sin transmitir')} open={open} onToggle={setOpen}>
+      {open && <StickTest />}
+    </More>
+  )
+}
+
 function Usb({ usb }: Connect) {
-  if (!usb.ports.length) return null
+  if (!usb.ports.length)
+    return (
+      <p class="text-paper-2 text-sm">
+        {t('No se ve ninguna placa. Usa un cable de datos y cierra Betaflight Configurator.')}
+      </p>
+    )
   return (
     <Pick label={t('Placa')}>
       <Select
@@ -387,6 +360,8 @@ const OPTIONS: Partial<Record<Family, (connect: Connect) => preact.ComponentChil
 export default function ConnectPage() {
   const connect = useSlice('connect')
   if (!connect) return <main class="flex-1" />
+  // With a flight controller on the cable, this page is its bench.
+  if (connect.family === 'usb' && connect.usb.open) return <Bench connect={connect} />
   const chosen = FAMILIES.find((family) => family.id === connect.family) ?? NEO
   const Options = OPTIONS[connect.family]
   const live = connect.stage === 'live'
@@ -451,7 +426,12 @@ export default function ConnectPage() {
           {connect.steps.length > 0 && <Steps steps={connect.steps} />}
           {family === 'sim' && !busy && <Sim {...connect} />}
           {!live && !busy && Options && <Options {...connect} />}
-          {fpv.angle != null && <Angle on={fpv.angle} level={fpv.level} />}
+          {fpv.angle != null && (
+            <div>
+              <Angle on={fpv.angle} level={fpv.level} />
+              <DryRun />
+            </div>
+          )}
           {live && family !== 'usb' && family !== 'sim' && <Video video={connect.video} />}
         </section>
       </div>

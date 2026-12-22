@@ -1,0 +1,135 @@
+1 cosa por revisar	1 thing to check	1 point à vérifier	1 Punkt zu prüfen	1 пункт требует проверки	1 cosa per revisar	1 项需检查
+Alabeo	Roll	Roulis	Rollen	Крен	Alabeig	横滚
+alabeo ~° · cabeceo ~°	roll ~° · pitch ~°	roulis ~° · tangage ~°	Rollen ~° · Nicken ~°	крен ~° · тангаж ~°	alabeig ~° · capcineig ~°	横滚 ~° · 俯仰 ~°
+Apaga la emisora	Switch the radio off	Éteignez la radiocommande	Schalte die Fernsteuerung aus	Выключите аппаратуру	Apaga l'emissora	关闭遥控器
+Apagar la emisora	Switch the radio off	Éteindre la radiocommande	Fernsteuerung ausschalten	Выключить аппаратуру	Apagar l'emissora	关闭遥控器
+API MSP	MSP API	API MSP	MSP-API	API MSP	API MSP	MSP API
+Atención	Attention	Attention	Achtung	Внимание	Atenció	注意
+Bajar el morro	Lower the nose	Baisser le nez	Nase senken	Опустить нос	Abaixar el morro	压低机头
+Buscar versiones nuevas	Look for new versions	Chercher de nouvelles versions	Nach neuen Versionen suchen	Искать новые версии	Cerca versions noves	查找新版本
+Cabeceo	Pitch	Tangage	Nicken	Тангаж	Capcineig	俯仰
+Cabeceo y alabeo	Pitch and roll	Tangage et roulis	Nicken und Rollen	Тангаж и крен	Capcineig i alabeig	俯仰与横滚
+Cabeceo y guiñada	Pitch and yaw	Tangage et lacet	Nicken und Gieren	Тангаж и рыскание	Capcineig i guinyada	俯仰与偏航
+Cada barra tiene que seguir a su palanca o a su interruptor.	Each bar must follow its stick or switch.	Chaque barre doit suivre son manche ou son interrupteur.	Jeder Balken muss seinem Knüppel oder Schalter folgen.	Каждая полоса должна следовать своему стику или тумблеру.	Cada barra ha de seguir la seva palanca o el seu interruptor.	每条横条都应跟随对应的摇杆或开关。
+Caja negra	Blackbox	Boîte noire	Blackbox	Чёрный ящик	Caixa negra	黑匣子
+Carga del procesador	Processor load	Charge du processeur	Prozessorlast	Загрузка процессора	Càrrega del processador	处理器负载
+Coge la placa sin batería y haz seis movimientos. Cometa mira si gira igual.	Pick up the board with no battery and make six movements. Cometa checks that it turns the same way.	Prenez la carte sans batterie et faites six mouvements. Cometa vérifie qu’elle tourne pareil.	Nimm die Platine ohne Akku und mache sechs Bewegungen. Cometa prüft, ob sie gleich dreht.	Возьмите плату без батареи и сделайте шесть движений. Cometa проверит, что она поворачивается так же.	Agafa la placa sense bateria i fes sis moviments. Cometa mira si gira igual.	拿起未接电池的飞控板做六个动作，Cometa 检查它是否同向转动。
+Cometa no actualiza la placa: eso se hace en el Configurator.	Cometa does not update the board: that is done in the Configurator.	Cometa ne met pas la carte à jour : cela se fait dans le Configurator.	Cometa aktualisiert die Platine nicht: Das geschieht im Configurator.	Cometa не обновляет плату: это делается в Configurator.	Cometa no actualitza la placa: això es fa al Configurator.	Cometa 不更新飞控板：请在 Configurator 中进行。
+Comprobaciones bien: ~	Checks passed: ~	Contrôles réussis : ~	Bestandene Prüfungen: ~	Пройденные проверки: ~	Comprovacions correctes: ~	通过的检查：~
+Comprobando el gas	Checking the throttle	Vérification des gaz	Gas wird geprüft	Проверка газа	Comprovant el gas	正在检查油门
+Comprobar el enlace	Check the link	Vérifier la liaison	Verbindung prüfen	Проверить связь	Comprovar l'enllaç	检查链路
+Con la emisora encendida	With the radio on	Radiocommande allumée	Bei eingeschalteter Fernsteuerung	Аппаратура включена	Amb l'emissora encesa	遥控器开启时
+Con los mandos enviándose no hay prueba.	There is no dry run while the sticks are being sent.	Pas d’essai à blanc pendant que les commandes sont envoyées.	Kein Trockentest, solange die Steuerung gesendet wird.	Пока команды передаются, проверка вхолостую недоступна.	Amb els comandaments enviant-se no hi ha prova.	正在发送操纵指令时无法空测。
+Conecta la placa antes de guardar el informe	Connect the board before saving the report	Branchez la carte avant d’enregistrer le rapport	Schließe die Platine an, bevor du den Bericht speicherst	Подключите плату, прежде чем сохранять отчёт	Connecta la placa abans de desar l'informe	保存报告前请先连接飞控板
+Conecta un mando para probarlo.	Connect a gamepad to try it.	Branchez une manette pour l’essayer.	Schließe ein Gamepad an, um es zu testen.	Подключите геймпад, чтобы проверить.	Connecta un comandament per provar-lo.	请连接手柄进行测试。
+Consumo	Current draw	Consommation	Stromverbrauch	Потребление	Consum	耗电
+Dato de hace ~ s	Figure from ~ s ago	Donnée d’il y a ~ s	Wert von vor ~ s	Данные ~ с назад	Dada de fa ~ s	~ 秒前的数据
+dato guardado de hoy	saved earlier today	donnée enregistrée aujourd’hui	heute gespeicherter Stand	сохранено сегодня	dada desada d'avui	今天保存的数据
+Dejar la prueba	Leave the check	Quitter le test	Test abbrechen	Прервать проверку	Deixa la prova	退出测试
+Derecha	Right	Droite	Rechts	Правый	Dreta	右
+Descarga incompleta: la FC solo entregó ~ de ~ B. No se da por válida.	Incomplete download: the FC delivered only ~ of ~ B. It is not accepted.	Téléchargement incomplet : la FC n’a livré que ~ sur ~ o. Il n’est pas validé.	Unvollständiger Download: Der FC lieferte nur ~ von ~ B. Er gilt nicht.	Загрузка неполная: контроллер передал только ~ из ~ Б. Она не засчитана.	Baixada incompleta: la FC només ha lliurat ~ de ~ B. No es dona per vàlida.	下载不完整：飞控只发送了 ~ / ~ 字节，结果无效。
+Descargando	Downloading	Téléchargement	Wird heruntergeladen	Загрузка	Baixant	正在下载
+Descargar la caja negra	Download the blackbox	Télécharger la boîte noire	Blackbox herunterladen	Скачать чёрный ящик	Baixa la caixa negra	下载黑匣子
+Desenchufado: esperando a que vuelva (~ de 8 s)	Unplugged: waiting for it to come back (~ of 8 s)	Débranché : attente de son retour (~ sur 8 s)	Ausgesteckt: Warten auf die Rückkehr (~ von 8 s)	Отключено: ждём возвращения (~ из 8 с)	Desendollat: esperant que torni (~ de 8 s)	已拔出：等待重新连接（~ / 8 秒）
+Dirección MSP inesperada: esperada ~, recibida ~.	Unexpected MSP address: expected ~, received ~.	Adresse MSP inattendue : attendue ~, reçue ~.	Unerwartete MSP-Adresse: erwartet ~, erhalten ~.	Неожиданный адрес MSP: ожидался ~, получен ~.	Adreça MSP inesperada: esperada ~, rebuda ~.	MSP 地址异常：应为 ~，收到 ~。
+Ejes	Axes	Axes	Achsen	Оси	Eixos	轴向
+El dron está armado.	The drone is armed.	Le drone est armé.	Die Drohne ist scharf.	Дрон взведён.	El dron està armat.	无人机已解锁。
+El enlace tiene que volver	The link must come back	La liaison doit revenir	Die Verbindung muss zurückkommen	Связь должна восстановиться	L'enllaç ha de tornar	链路必须恢复
+El failsafe funciona	The failsafe works	Le failsafe fonctionne	Das Failsafe funktioniert	Failsafe работает	El failsafe funciona	失控保护正常
+El failsafe ha fallado	The failsafe failed	Le failsafe a échoué	Das Failsafe ist fehlgeschlagen	Failsafe не сработал	El failsafe ha fallat	失控保护失败
+El gas baja solo	The throttle drops by itself	Les gaz tombent tout seuls	Das Gas fällt von selbst	Газ сам опускается	El gas baixa sol	油门自动降下
+el puerto no está	the port is not there	le port n’est pas là	der Port ist nicht da	порта нет	el port no hi és	端口不存在
+Empezar la prueba	Start the check	Commencer le test	Test starten	Начать проверку	Comença la prova	开始测试
+En ANGLE progresivo	Progressive ANGLE	ANGLE progressif	ANGLE progressiv	ANGLE с прогрессией	ANGLE progressiu	渐进 ANGLE
+En curso	In progress	En cours	Läuft	Идёт	En curs	进行中
+En vivo, solo lectura	Live, read only	En direct, lecture seule	Live, nur Lesen	Напрямую, только чтение	En directe, només lectura	实时，只读
+Encender la emisora	Switch the radio on	Allumer la radiocommande	Fernsteuerung einschalten	Включить аппаратуру	Encendre l'emissora	打开遥控器
+Enciende la emisora	Switch the radio on	Allumez la radiocommande	Schalte die Fernsteuerung ein	Включите аппаратуру	Encén l'emissora	打开遥控器
+Enciende la emisora con hélices desmontadas para comprobar el enlace RC.	Switch the radio on, with the props off, to check the RC link.	Allumez la radiocommande, hélices retirées, pour vérifier la liaison RC.	Schalte die Fernsteuerung bei abgenommenen Propellern ein, um die RC-Verbindung zu prüfen.	Включите аппаратуру, сняв пропеллеры, чтобы проверить радиосвязь.	Encén l'emissora, sense hèlixs, per comprovar l'enllaç RC.	拆下桨叶后打开遥控器，以检查遥控链路。
+Enlace RC detectado. Ahora apaga la emisora (sin hélices) y espera.	RC link found. Now switch off the radio (props off) and wait.	Liaison RC détectée. Éteignez maintenant la radiocommande (sans hélices) et attendez.	RC-Verbindung erkannt. Schalte jetzt die Fernsteuerung aus (ohne Propeller) und warte.	Радиосвязь найдена. Теперь выключите аппаратуру (без пропеллеров) и подождите.	Enllaç RC detectat. Ara apaga l'emissora (sense hèlixs) i espera.	已检测到遥控链路。现在关闭遥控器（无桨叶）并等待。
+Error MSP al leer la flash: ~	MSP error reading the flash: ~	Erreur MSP en lisant la flash : ~	MSP-Fehler beim Lesen des Flash: ~	Ошибка MSP при чтении flash: ~	Error MSP en llegir la flash: ~	读取闪存时 MSP 出错：~
+Es normal si está apagada o sin enlazar. Enciéndela para ver los canales moverse.	Normal if it is off or not bound. Switch it on to see the channels move.	Normal si elle est éteinte ou non appairée. Allumez-la pour voir bouger les canaux.	Normal, wenn sie aus oder nicht gebunden ist. Schalte sie ein, um die Kanäle zu sehen.	Это нормально, если она выключена или не привязана. Включите её, чтобы увидеть движение каналов.	És normal si està apagada o sense enllaçar. Encén-la per veure moure els canals.	关闭或未对频时属正常。打开后即可看到通道变化。
+Esta placa no tiene memoria para grabar los vuelos.	This board has no memory to record flights.	Cette carte n’a pas de mémoire pour enregistrer les vols.	Diese Platine hat keinen Speicher für Flüge.	У этой платы нет памяти для записи полётов.	Aquesta placa no té memòria per gravar els vols.	这块飞控板没有记录飞行的存储器。
+Failsafe confirmado en tierra. Ahora enciende la emisora para comprobar la recuperación.	Failsafe confirmed on the ground. Now switch on the radio to check the recovery.	Failsafe confirmé au sol. Rallumez la radiocommande pour vérifier la reprise.	Failsafe am Boden bestätigt. Schalte jetzt die Fernsteuerung ein, um die Wiederverbindung zu prüfen.	Failsafe подтверждён на земле. Теперь включите аппаратуру, чтобы проверить восстановление.	Failsafe confirmat a terra. Ara encén l'emissora per comprovar la recuperació.	已在地面确认失控保护。现在打开遥控器以检查恢复情况。
+Failsafe guiado: FAIL (~)	Guided failsafe: FAIL (~)	Failsafe guidé : FAIL (~)	Geführtes Failsafe: FAIL (~)	Проверка failsafe: FAIL (~)	Failsafe guiat: FAIL (~)	引导式失控保护：FAIL（~）
+Failsafe guiado: no ejecutado	Guided failsafe: not run	Failsafe guidé : non exécuté	Geführtes Failsafe: nicht durchgeführt	Проверка failsafe: не выполнялась	Failsafe guiat: no executat	引导式失控保护：未执行
+Failsafe guiado: PASS (RXLOSS=~, gas failsafe=~)	Guided failsafe: PASS (RXLOSS=~, failsafe throttle=~)	Failsafe guidé : PASS (RXLOSS=~, gaz failsafe=~)	Geführtes Failsafe: PASS (RXLOSS=~, Failsafe-Gas=~)	Проверка failsafe: PASS (RXLOSS=~, газ failsafe=~)	Failsafe guiat: PASS (RXLOSS=~, gas failsafe=~)	引导式失控保护：PASS（RXLOSS=~，失控保护油门=~）
+Fallado	Failed	Échoué	Fehlgeschlagen	Не пройдено	Fallat	未通过
+15 s con la emisora apagada y el receptor sigue sin declarar pérdida de señal (¿repite el último valor?). Revisa el failsafe del receptor.	15 s with the radio off and the receiver still reports no signal loss (repeating the last value?). Check the receiver failsafe.	15 s radiocommande éteinte et le récepteur ne signale toujours aucune perte (répète-t-il la dernière valeur ?). Vérifiez le failsafe du récepteur.	15 s mit ausgeschalteter Fernsteuerung und der Empfänger meldet keinen Signalverlust (wiederholt er den letzten Wert?). Prüfe das Failsafe des Empfängers.	15 с с выключенной аппаратурой, а приёмник не сообщает о потере сигнала (повторяет последнее значение?). Проверьте failsafe приёмника.	15 s amb l'emissora apagada i el receptor encara no declara pèrdua de senyal (repeteix l'últim valor?). Revisa el failsafe del receptor.	遥控器关闭 15 秒后接收机仍未报告信号丢失（是否在重复最后的值？）。请检查接收机的失控保护。
+El gas permaneció alto (~ µs) en failsafe; debe bajar a 1050 µs o menos.	Throttle stayed high (~ µs) in failsafe; it must drop to 1050 µs or less.	Les gaz sont restés hauts (~ µs) en failsafe ; ils doivent descendre à 1050 µs ou moins.	Das Gas blieb im Failsafe hoch (~ µs); es muss auf 1050 µs oder weniger fallen.	Газ остался высоким (~ мкс) при failsafe; он должен упасть до 1050 мкс или ниже.	El gas s'ha mantingut alt (~ µs) en failsafe; ha de baixar a 1050 µs o menys.	失控保护时油门仍偏高（~ µs）；应降到 1050 µs 或更低。
+Sin lectura del gas para confirmar el failsafe.	No throttle reading to confirm the failsafe.	Aucune lecture des gaz pour confirmer le failsafe.	Kein Gaswert, um das Failsafe zu bestätigen.	Нет показаний газа, чтобы подтвердить failsafe.	Sense lectura del gas per confirmar el failsafe.	没有油门读数，无法确认失控保护。
+Gas y alabeo	Throttle and roll	Gaz et roulis	Gas und Rollen	Газ и крен	Gas i alabeig	油门与横滚
+Gas y guiñada	Throttle and yaw	Gaz et lacet	Gas und Gieren	Газ и рыскание	Gas i guinyada	油门与偏航
+Girar a la derecha	Turn to the right	Tourner à droite	Nach rechts drehen	Поворот вправо	Girar a la dreta	向右旋转
+Girar a la izquierda	Turn to the left	Tourner à gauche	Nach links drehen	Поворот влево	Girar a l'esquerra	向左旋转
+grabados de ~	recorded of ~	enregistrés sur ~	aufgezeichnet von ~	записано из ~	gravats de ~	已记录，共 ~
+Guardada y comprobada	Saved and verified	Enregistrée et vérifiée	Gespeichert und geprüft	Сохранено и проверено	Desada i comprovada	已保存并校验
+Guardar el informe	Save the report	Enregistrer le rapport	Bericht speichern	Сохранить отчёт	Desa l'informe	保存报告
+Guiñada	Yaw	Lacet	Gieren	Рыскание	Guinyada	偏航
+Haz el movimiento del dibujo y vuelve a dejarla plana.	Make the movement in the drawing, then lay it flat again.	Faites le mouvement du dessin, puis reposez-la à plat.	Mach die Bewegung aus der Zeichnung und lege sie wieder flach hin.	Повторите движение с рисунка и снова положите ровно.	Fes el moviment del dibuix i torna a deixar-la plana.	按图示动作移动，然后放平。
+Inclinar a la derecha	Tilt to the right	Incliner à droite	Nach rechts neigen	Наклон вправо	Inclinar a la dreta	向右倾斜
+Inclinar a la izquierda	Tilt to the left	Incliner à gauche	Nach links neigen	Наклон влево	Inclinar a l'esquerra	向左倾斜
+Izquierda	Left	Gauche	Links	Левый	Esquerra	左
+La FC devolvió un bloque comprimido (~); se esperaba compress=0.	The FC returned a compressed block (~); compress=0 was expected.	La FC a renvoyé un bloc compressé (~) ; compress=0 était attendu.	Der FC lieferte einen komprimierten Block (~); erwartet war compress=0.	Контроллер вернул сжатый блок (~); ожидалось compress=0.	La FC ha tornat un bloc comprimit (~); s'esperava compress=0.	飞控返回了压缩数据块（~）；应为 compress=0。
+La placa no se lee mientras tanto. No la desenchufes.	The board is not read meanwhile. Do not unplug it.	La carte n’est pas lue pendant ce temps. Ne la débranchez pas.	Die Platine wird solange nicht gelesen. Zieh sie nicht ab.	Пока идёт загрузка, плата не читается. Не отключайте её.	Mentrestant la placa no es llegeix. No la desendollis.	期间不读取飞控板。请勿拔出。
+La placa tiene que notar que no está	The board must notice it is gone	La carte doit remarquer son absence	Die Platine muss merken, dass sie fehlt	Плата должна заметить, что её нет	La placa ha de notar que no hi és	飞控板必须察觉遥控器已消失
+La placa todavía no ha dado los canales del receptor.	The board has not reported the receiver channels yet.	La carte n’a pas encore donné les canaux du récepteur.	Die Platine hat die Empfängerkanäle noch nicht gemeldet.	Плата ещё не передала каналы приёмника.	La placa encara no ha donat els canals del receptor.	飞控板尚未提供接收机通道。
+La placa, inclinada como está de verdad	The board, tilted as it really is	La carte, inclinée comme en vrai	Die Platine, geneigt wie in Wirklichkeit	Плата, наклонённая как на самом деле	La placa, inclinada com està de veritat	按实际姿态倾斜的飞控板
+Lecturas	Readings	Mesures	Messwerte	Показания	Lectures	读数
+Leyendo la placa	Reading the board	Lecture de la carte	Platine wird gelesen	Чтение платы	Llegint la placa	正在读取飞控板
+Lo que haría en vuelo	What it would do in flight	Ce qu’elle ferait en vol	Was sie im Flug täte	Как она поступит в полёте	El que faria en vol	飞行中会如何处理
+Los dos a la vez desarman.	Both at once disarm.	Les deux ensemble désarment.	Beide zugleich entschärfen.	Оба вместе снимают арминг.	Tots dos alhora desarmen.	同时按下即上锁。
+Mueve la emisora	Move the radio controls	Actionnez la radiocommande	Bewege die Steuerknüppel	Подвигайте стики	Mou l'emissora	拨动遥控器
+Mueve las palancas. No se envía nada al dron.	Move the sticks. Nothing is sent to the drone.	Bougez les sticks. Rien n’est envoyé au drone.	Bewege die Sticks. Es wird nichts an die Drohne gesendet.	Двигайте стики. На дрон ничего не передаётся.	Mou les palanques. No s'envia res al dron.	拨动摇杆。不会向无人机发送任何指令。
+No llega la emisora	The radio is not coming through	La radiocommande n’arrive pas	Kein Signal der Fernsteuerung	Сигнал аппаратуры не приходит	No arriba l'emissora	收不到遥控器信号
+No responde, saltar	No response, skip	Aucune réponse, passer	Keine Reaktion, überspringen	Нет реакции, пропустить	No respon, omet	无响应，跳过
+No responden todos los ESC.	Not all ESCs respond.	Tous les ESC ne répondent pas.	Nicht alle ESCs antworten.	Отвечают не все ESC.	No responen tots els ESC.	并非所有电调都有响应。
+No se pudo guardar el archivo .bbl: ~	Could not save the .bbl file: ~	Impossible d’enregistrer le fichier .bbl : ~	Die .bbl-Datei konnte nicht gespeichert werden: ~	Не удалось сохранить файл .bbl: ~	No s'ha pogut desar el fitxer .bbl: ~	无法保存 .bbl 文件：~
+No se pudo guardar el informe: ~	Could not save the report: ~	Impossible d’enregistrer le rapport : ~	Der Bericht konnte nicht gespeichert werden: ~	Не удалось сохранить отчёт: ~	No s'ha pogut desar l'informe: ~	无法保存报告：~
+No se ve ninguna placa. Usa un cable de datos y cierra Betaflight Configurator.	No board in sight. Use a data cable and close Betaflight Configurator.	Aucune carte visible. Utilisez un câble de données et fermez Betaflight Configurator.	Keine Platine zu sehen. Nimm ein Datenkabel und schließe den Betaflight Configurator.	Плата не видна. Используйте кабель с данными и закройте Betaflight Configurator.	No es veu cap placa. Fes servir un cable de dades i tanca Betaflight Configurator.	未发现飞控板。请使用数据线并关闭 Betaflight Configurator。
+No tiene	None	Absente	Keine	Нет	No en té	无
+Partes del banco	Sections of the bench	Sections du banc	Bereiche der Prüfbank	Разделы стенда	Parts del banc	测试台分区
+Preguntando en GitHub…	Asking GitHub…	Interrogation de GitHub…	GitHub wird abgefragt…	Запрос к GitHub…	Preguntant a GitHub…	正在查询 GitHub…
+Probar el mando sin transmitir	Try the gamepad without transmitting	Essayer la manette sans émettre	Gamepad ohne Senden testen	Проверить геймпад без передачи	Prova el comandament sense transmetre	不发射信号试用手柄
+Problema	Problem	Problème	Problem	Проблема	Problema	问题
+Prueba de failsafe superada: corte limpio y recuperación RC correcta.	Failsafe check passed: clean cut and the RC link came back.	Test du failsafe réussi : coupure nette et reprise correcte de la liaison RC.	Failsafe-Test bestanden: sauberer Schnitt und die RC-Verbindung kam zurück.	Проверка failsafe пройдена: чистое отключение и связь восстановилась.	Prova de failsafe superada: tall net i recuperació RC correcta.	失控保护测试通过：切断干净，遥控链路恢复正常。
+Publicadas: ~ en la rama 4.5 y ~ la última	Published: ~ on the 4.5 branch and ~ the latest	Publiées : ~ sur la branche 4.5 et ~ la dernière	Veröffentlicht: ~ im Zweig 4.5 und ~ als neueste	Выпущены: ~ в ветке 4.5 и ~ последняя	Publicades: ~ a la branca 4.5 i ~ l'última	已发布：4.5 分支 ~，最新版 ~
+puerto perdido: ~	port lost: ~	port perdu : ~	Port verloren: ~	порт потерян: ~	port perdut: ~	端口丢失：~
+Puerto USB perdido durante la descarga: ~	USB port lost during the download: ~	Port USB perdu pendant le téléchargement : ~	USB-Port beim Herunterladen verloren: ~	USB-порт потерян во время загрузки: ~	S'ha perdut el port USB durant la baixada: ~	下载过程中 USB 端口丢失：~
+Pérdida de emisora detectada: comprobando gas en valor de seguridad…	Radio loss detected: checking that the throttle is at its safe value…	Perte de la radiocommande détectée : vérification des gaz à la valeur de sécurité…	Verlust der Fernsteuerung erkannt: prüfe, ob das Gas auf dem Sicherheitswert ist…	Потеря аппаратуры обнаружена: проверяется безопасное значение газа…	Pèrdua de l'emissora detectada: comprovant que el gas és al valor de seguretat…	已检测到遥控丢失：正在检查油门是否处于安全值…
+Quita las hélices. Apagarás y encenderás la emisora mientras Cometa mira.	Take the props off. You will switch the radio off and on while Cometa watches.	Retirez les hélices. Vous éteindrez et rallumerez la radiocommande pendant que Cometa observe.	Nimm die Propeller ab. Du schaltest die Fernsteuerung aus und ein, während Cometa zusieht.	Снимите пропеллеры. Вы выключите и включите аппаратуру, а Cometa будет наблюдать.	Treu les hèlixs. Apagaràs i encendràs l'emissora mentre Cometa mira.	请拆下桨叶。你将关闭再打开遥控器，Cometa 在旁观察。
+Qué hace si pierde la emisora	What it does if the radio is lost	Que fait-elle sans radiocommande	Was passiert ohne Fernsteuerung	Что будет при потере аппаратуры	Què fa si perd l'emissora	遥控丢失时会怎样
+Receptor	Receiver	Récepteur	Empfänger	Приёмник	Receptor	接收机
+Repetir la prueba	Run again	Refaire le test	Test wiederholen	Повторить проверку	Repeteix la prova	重新测试
+Responde al revés	Responds backwards	Répond à l’envers	Reagiert verkehrt herum	Реагирует наоборот	Respon al revés	响应相反
+Responde bien	Responds correctly	Répond bien	Reagiert richtig	Реагирует верно	Respon bé	响应正确
+Se copia a tu ordenador. La placa no se borra.	It is copied to your computer. The board is not erased.	Copiée sur votre ordinateur. La carte n’est pas effacée.	Wird auf deinen Computer kopiert. Die Platine wird nicht gelöscht.	Копируется на компьютер. Память платы не стирается.	Es copia a l'ordinador. La placa no s'esborra.	复制到你的电脑，不会擦除飞控板。
+Se enviaría	Would send	Serait envoyé	Würde senden	Отправилось бы	S'enviaria	将发送
+Se mueve otro eje	Another axis moves	Un autre axe bouge	Eine andere Achse bewegt sich	Движется другая ось	Es mou un altre eix	另一个轴在动
+Se perdió la conexión con la placa: repite la prueba.	The connection to the board was lost: run the check again.	La connexion avec la carte a été perdue : refaites le test.	Die Verbindung zur Platine ging verloren: Wiederhole den Test.	Связь с платой потеряна: повторите проверку.	S'ha perdut la connexió amb la placa: repeteix la prova.	与飞控板的连接已断开：请重新测试。
+Sin batería, solo USB	No battery, USB only	Sans batterie, USB seul	Ohne Akku, nur USB	Без батареи, только USB	Sense bateria, només USB	无电池，仅 USB
+Sin caja negra	No blackbox	Pas de boîte noire	Keine Blackbox	Нет чёрного ящика	Sense caixa negra	没有黑匣子
+Sin canales	No channels	Aucun canal	Keine Kanäle	Нет каналов	Sense canals	没有通道
+Sin comprobar en internet: se compara con las versiones que trae Cometa.	Not checked online: compared with the versions that ship with Cometa.	Non vérifié en ligne : comparaison avec les versions fournies avec Cometa.	Nicht online geprüft: Vergleich mit den Versionen, die Cometa mitbringt.	В интернете не проверялось: сравнение с версиями, встроенными в Cometa.	Sense comprovar a internet: es compara amb les versions que porta Cometa.	未联网检查：与 Cometa 内置的版本比较。
+Sin comprobar: ~	Not checked: ~	Non vérifiés : ~	Nicht geprüft: ~	Не проверено: ~	Sense comprovar: ~	未检查：~
+Sin conexión: no se ha podido comprobar.	Offline: it could not be checked.	Hors ligne : impossible de vérifier.	Offline: Es konnte nicht geprüft werden.	Нет сети: проверить не удалось.	Sense connexió: no s'ha pogut comprovar.	离线：无法检查。
+Sin emisora	No radio	Sans radio	Kein Sender	Нет аппаратуры	Sense emissora	无遥控器
+Sin fecha	No date	Sans date	Ohne Datum	Без даты	Sense data	无日期
+Sin permiso para abrir el puerto: añade tu usuario al grupo dialout y vuelve a iniciar sesión.	No permission to open the port: add your user to the dialout group and sign in again.	Pas d’autorisation pour ouvrir le port : ajoutez votre utilisateur au groupe dialout et reconnectez-vous.	Keine Berechtigung für den Port: Füge deinen Benutzer zur Gruppe dialout hinzu und melde dich neu an.	Нет прав на открытие порта: добавьте пользователя в группу dialout и войдите снова.	Sense permís per obrir el port: afegeix el teu usuari al grup dialout i torna a iniciar sessió.	无权打开端口：请把你的用户加入 dialout 组后重新登录。
+Sin probar	Not tested	Pas testé	Nicht getestet	Не проверено	Sense provar	未测试
+Sin telemetría de motores.	No motor telemetry.	Pas de télémétrie des moteurs.	Keine Motortelemetrie.	Нет телеметрии моторов.	Sense telemetria dels motors.	没有电机遥测。
+Solo lectura	Read only	Lecture seule	Nur Lesen	Только чтение	Només lectura	只读
+Subir el morro	Raise the nose	Lever le nez	Nase heben	Поднять нос	Apujar el morro	抬起机头
+Superado	Passed	Réussi	Bestanden	Пройдено	Superat	通过
+timeout en MSP_DATAFLASH_READ	timeout on MSP_DATAFLASH_READ	délai dépassé sur MSP_DATAFLASH_READ	Zeitüberschreitung bei MSP_DATAFLASH_READ	тайм-аут MSP_DATAFLASH_READ	temps esgotat a MSP_DATAFLASH_READ	MSP_DATAFLASH_READ 超时
+Todo en orden	All in order	Tout est en ordre	Alles in Ordnung	Всё в порядке	Tot en ordre	一切正常
+Un momento.	One moment.	Un instant.	Einen Moment.	Минуту.	Un moment.	请稍候。
+Vuelve a encenderla	Switch it back on	Rallumez-la	Schalte sie wieder ein	Включите её снова	Torna-la a encendre	重新打开它
+Vuelve a enchufar el cable. Cometa sigue sola en cuanto la placa conteste.	Plug the cable back in. Cometa carries on by itself once the board answers.	Rebranchez le câble. Cometa reprend toute seule dès que la carte répond.	Stecke das Kabel wieder ein. Cometa macht von selbst weiter, sobald die Platine antwortet.	Подключите кабель снова. Cometa продолжит сама, как только плата ответит.	Torna a endollar el cable. Cometa continua sola quan la placa contesti.	请重新插上数据线。飞控板一有响应，Cometa 会自动继续。
+~ cosas por revisar	~ things to check	~ points à vérifier	~ Punkte zu prüfen	Пунктов для проверки: ~	~ coses per revisar	~ 项需检查
+~ de 6 bien	~ of 6 good	~ sur 6 bons	~ von 6 gut	верно ~ из 6	~ de 6 bé	6 项中 ~ 项正确
+~ de 6 movimientos bien	~ of 6 moves good	~ mouvements sur 6 bons	~ von 6 Bewegungen gut	верных движений: ~ из 6	~ de 6 moviments bé	6 个动作中 ~ 个正确
+~ lecturas pedidas, ~ rechazadas	~ reads requested, ~ refused	~ lectures demandées, ~ refusées	~ Abfragen gesendet, ~ abgewiesen	Запросов чтения: ~, отклонено: ~	~ lectures demanades, ~ rebutjades	已请求读取 ~ 次，拒绝 ~ 次
+~ pulsado	~ pressed	~ appuyé	~ gedrückt	~ нажат	~ premut	~ 已按下
+~ suelto	~ released	~ relâché	~ losgelassen	~ отпущен	~ sense prémer	~ 未按
+¿Responde hacia donde toca?	Does it respond the right way?	Réagit-elle dans le bon sens ?	Reagiert sie richtig herum?	Реагирует в нужную сторону?	Respon cap on toca?	响应方向对吗？

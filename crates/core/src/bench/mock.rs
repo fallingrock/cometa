@@ -45,6 +45,8 @@ pub struct Scenario {
     pub box_ids: Vec<u8>,
     pub uid: [u8; 12],
     pub motors_invalid_centi_pct: u16,
+    /// The board is picked up and the sticks move by themselves (see `moved`).
+    pub live: bool,
 }
 
 impl Scenario {
@@ -90,6 +92,7 @@ impl Scenario {
             box_ids: vec![0, 1, 2, 13, 35],
             uid: *b"MOCK-UID-001",
             motors_invalid_centi_pct: 10_000,
+            live: false,
         }
     }
 
@@ -103,6 +106,51 @@ impl Scenario {
             motors_invalid_centi_pct: 0,
             ..Self::usb_only()
         }
+    }
+
+    /// For walking through the page: a charged battery, a recorded flight, a hand
+    /// that tilts the board and a transmitter that goes off now and then.
+    pub fn demo() -> Self {
+        let header = b"H Product:Blackbox flight data recorder by Nicholas Sherlock\nH Log start datetime:2026-12-20T10:12:00\nH vbatref:420\n";
+        let flash_data: Vec<u8> = header.iter().copied().chain(vec![7; 400_000]).collect();
+        Self {
+            live: true,
+            flash_used: flash_data.len() as u32,
+            flash_data,
+            rssi: 900,
+            ..Self::with_battery()
+        }
+    }
+
+    /// The demo at second `t`.
+    fn moved(&self, t: f32) -> Self {
+        let mut s = self.clone();
+        // Level, right, left, nose up, nose down, then a turn and back.
+        let poses: [[i16; 3]; 12] = [
+            [0, 0, 87],
+            [280, 0, 87],
+            [0, 0, 87],
+            [-280, 0, 87],
+            [0, 0, 87],
+            [0, 280, 87],
+            [0, 0, 87],
+            [0, -280, 87],
+            [0, 0, 87],
+            [0, 0, 127],
+            [0, 0, 87],
+            [0, 0, 47],
+        ];
+        s.attitude = poses[(t / 1.5) as usize % poses.len()];
+        if t % 16.0 >= 12.0 {
+            s.arming_flags |= 1 << 2;
+            s.rssi = 0;
+            s.rc_channels[..4].copy_from_slice(&[1500, 1500, 1500, 885]);
+        } else {
+            s.arming_flags &= !(1 << 2);
+            let at = |phase: f32| (1500.0 + 420.0 * (t * 1.3 + phase).sin()) as u16;
+            s.rc_channels[..4].copy_from_slice(&[at(0.0), at(1.6), at(3.1), at(4.7)]);
+        }
+        s
     }
 
     /// Alguien dejó el CLI abierto.
@@ -145,7 +193,8 @@ pub struct MockLog {
 
 pub struct MockFc {
     pub scenario: Scenario,
-    log: Arc<Mutex<MockLog>>,
+    pub(super) shared: Arc<Mutex<MockLog>>,
+    pub(super) born: std::time::Instant,
     parser: MspParser,
     out: VecDeque<u8>,
     /// Bytes por lectura (0 = todo lo pendiente).
@@ -158,7 +207,8 @@ impl MockFc {
     pub fn new(scenario: Scenario) -> Self {
         Self {
             scenario,
-            log: Arc::default(),
+            shared: Arc::default(),
+            born: std::time::Instant::now(),
             parser: MspParser::to_fc(),
             out: VecDeque::new(),
             chunk: 0,
@@ -168,14 +218,18 @@ impl MockFc {
     }
 
     pub fn log(&self) -> Arc<Mutex<MockLog>> {
-        self.log.clone()
+        self.shared.clone()
     }
 
     fn reply(&mut self, code: u16, req_data: &[u8], v2: bool) {
         if self.push_displayport {
             self.frame(cmd::DISPLAYPORT, &[3, 0, 0, 0, b'A'], v2);
         }
-        match payload(&self.scenario, code, req_data) {
+        let moved = self
+            .scenario
+            .live
+            .then(|| self.scenario.moved(self.born.elapsed().as_secs_f32()));
+        match payload(moved.as_ref().unwrap_or(&self.scenario), code, req_data) {
             Some(d) => self.frame(code, &d, v2),
             None => self.error(code, v2),
         }
@@ -218,14 +272,14 @@ impl MockFc {
 
 impl Write for MockFc {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if crate::sync::lock(&self.log).unplugged {
+        if crate::sync::lock(&self.shared).unplugged {
             return Err(Error::new(ErrorKind::BrokenPipe, "desenchufado"));
         }
         let v2 = buf.get(1) == Some(&b'X');
         for &b in buf {
             if let Ok(Some(pkt)) = self.parser.parse(b) {
-                crate::sync::lock(&self.log).received.push(pkt.cmd);
-                if !((v2 && self.v1_only) || crate::sync::lock(&self.log).silent) {
+                crate::sync::lock(&self.shared).received.push(pkt.cmd);
+                if !((v2 && self.v1_only) || crate::sync::lock(&self.shared).silent) {
                     let req = pkt.data.as_slice().to_vec();
                     self.reply(pkt.cmd, &req, v2);
                 }
@@ -240,7 +294,7 @@ impl Write for MockFc {
 
 impl Read for MockFc {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if crate::sync::lock(&self.log).unplugged {
+        if crate::sync::lock(&self.shared).unplugged {
             return Err(Error::new(ErrorKind::BrokenPipe, "desenchufado"));
         }
         if self.out.is_empty() {
