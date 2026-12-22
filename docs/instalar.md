@@ -121,7 +121,7 @@ Abre **Ajustes (F7) › Sistema › Actualizaciones**.
 3. **ACTUALIZAR A X.Y.Z** (solo en Windows) comprueba primero la firma de `cometa.exe.sha256` y después el SHA-256 de `cometa.exe`. Si falla alguna comprobación, se cancela la instalación.
 4. Al terminar aparece **REINICIAR AHORA**: Cometa se relanza con los mismos argumentos.
 
-Qué sustituye: solo `cometa.exe`. El exe anterior queda como `cometa.exe.old` (se borra en el siguiente arranque). Las DLL de FFmpeg, ONNX Runtime, DirectML y los modelos no se actualizan: si una versión nueva exigiera otras DLL, hay que reponerlas a mano.
+Qué sustituye: solo `cometa.exe`. El exe anterior queda como `cometa.exe.old` (se borra en el siguiente arranque; si Windows lo tiene bloqueado, usa `.old1`…`.old9`). El cambio es una sola operación de Windows, así que nunca falta `cometa.exe`. Las DLL de FFmpeg, ONNX Runtime, DirectML y los modelos no se actualizan: si una versión nueva exigiera otras DLL, hay que reponerlas a mano.
 
 Si **ACTUALIZAR** o **REINICIAR** aparecen desactivados, revisa el aviso bajo el botón. Detén la grabación, cierra el vídeo externo o el banco USB, sal de la demo y termina cualquier conexión activa o pendiente. Una conexión fallida que ya terminó no impide actualizar.
 

@@ -7,6 +7,7 @@ import {
   pollDevice,
   revokeDevice,
   startDevice,
+  unlinkDevice,
 } from "./device.ts";
 import {
   deleteAccount,
@@ -78,6 +79,7 @@ async function route(request: Request, env: AppEnv): Promise<Response> {
   if (path === "/api/device/approve" && method === "POST") return approveDevice(request, env);
   if (path === "/api/device/revoke" && method === "POST") return revokeDevice(request, env);
   if (path === "/api/devices" && method === "GET") return listDevices(request, env);
+  if (path === "/api/devices" && method === "DELETE") return unlinkDevice(request, env, url.searchParams.get("id") ?? "");
 
   // Desktop sync and live ingest: device bearer token, never browser cookies.
   if (path.startsWith("/api/sync/") || path === "/api/ingest/live") {

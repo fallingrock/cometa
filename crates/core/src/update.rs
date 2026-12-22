@@ -257,14 +257,78 @@ pub fn rename_retry(from: &Path, to: &Path) -> std::io::Result<()> {
     last
 }
 
+/// Nombre libre para la copia del exe actual. Un `.old` anterior se borra, pero
+/// en Windows puede seguir bloqueado (antivirus, proceso vivo): entonces
+/// `.old1`…`.old9`, para que no impida actualizar. Lo que no sea un archivo no se toca.
+fn backup_path(
+    exe: &Path,
+    remove: &dyn Fn(&Path) -> std::io::Result<()>,
+) -> Result<PathBuf, String> {
+    for n in 0..=9 {
+        let candidate = sibling(
+            exe,
+            &if n == 0 {
+                ".old".into()
+            } else {
+                format!(".old{n}")
+            },
+        );
+        match candidate.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(candidate),
+            Err(e) => return Err(format!("no pude comprobar {}: {e}", candidate.display())),
+            Ok(meta) if !meta.is_file() => {
+                return Err(format!("{} no es un archivo", candidate.display()))
+            }
+            Ok(_) if remove(&candidate).is_ok() => return Ok(candidate),
+            Ok(_) => {}
+        }
+    }
+    Err("todas las copias .old siguen bloqueadas".into())
+}
+
+/// Si el exe falta y hay copia, la devuelve a su sitio.
+#[cfg(any(windows, test))]
+fn restore_backup(exe: &Path, old: &Path) -> std::io::Result<()> {
+    if exe.symlink_metadata().is_err() && old.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        rename_retry(old, exe)?;
+    }
+    Ok(())
+}
+
+/// Sustituye el exe y deja el anterior en `old` en una sola llamada del
+/// sistema: no hay instante sin `cometa.exe` si el equipo se apaga a mitad.
+#[cfg(windows)]
+fn replace_file(exe: &Path, new: &Path, old: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
+    let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain(Some(0)).collect() };
+    let (exe, new, old) = (wide(exe), wide(new), wide(old));
+    // SAFETY: the three paths are NUL-terminated UTF-16 that outlive the call;
+    // the exclude and reserved arguments must be null.
+    let ok = unsafe {
+        ReplaceFileW(
+            exe.as_ptr(),
+            new.as_ptr(),
+            old.as_ptr(),
+            0,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// Deja `bytes` como el exe. Windows deja renombrar un exe en marcha, no
 /// sobrescribirlo: el actual pasa a `.old` y se borra en el siguiente arranque.
 fn swap_in(exe: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
-    let old = sibling(exe, ".old");
-    if !exe.symlink_metadata().is_ok_and(|m| m.is_file()) || old.symlink_metadata().is_ok() {
-        return Err("falta el ejecutable actual o aún existe una copia .old".into());
+    if !exe.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return Err("falta el ejecutable actual".into());
     }
+    let old = backup_path(exe, &|p| std::fs::remove_file(p))?;
     let mut tmp = tempfile::Builder::new()
         .prefix(".cometa-update-")
         .tempfile_in(exe.parent().ok_or("directorio no válido")?)
@@ -273,6 +337,19 @@ fn swap_in(exe: &Path, bytes: &[u8]) -> Result<(), String> {
         .and_then(|_| tmp.as_file().sync_all())
         .map_err(|e| format!("no pude escribir el exe nuevo: {e}"))?;
     let new = tmp.into_temp_path();
+    #[cfg(windows)]
+    {
+        let mut last = replace_file(exe, &new, &old);
+        for _ in 0..15 {
+            if last.is_ok() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            last = replace_file(exe, &new, &old);
+        }
+        // Whatever it left behind, the exe must exist before the fallback.
+        let _ = restore_backup(exe, &old);
+    }
     rename_retry(exe, &old).map_err(|e| format!("no pude apartar el exe actual: {e}"))?;
     if let Err(e) = rename_retry(&new, exe) {
         // Sin esto el acceso directo apuntaría a un exe que ya no existe.
@@ -293,6 +370,13 @@ pub fn cleanup_old(exe: &Path) -> std::io::Result<()> {
     let old = sibling(exe, ".old");
     if !exe.symlink_metadata()?.is_file() {
         return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    // Names `swap_in` falls back to when `.old` was locked: best effort.
+    for n in 1..=9 {
+        let alt = sibling(exe, &format!(".old{n}"));
+        if alt.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            let _ = std::fs::remove_file(alt);
+        }
     }
     // A previous Windows process can still hold an image handle just
     // after it releases the instance lock. Bound retries to 300 ms.
@@ -723,6 +807,64 @@ mod tests {
     }
 
     #[test]
+    fn a_locked_old_backup_does_not_block_the_next_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("cometa.exe");
+        std::fs::write(&exe, b"v1").unwrap();
+        let old = sibling(&exe, ".old");
+        std::fs::write(&old, b"stale").unwrap();
+        // Windows refuses to delete a file an antivirus or a live process holds.
+        let locked = |p: &Path| {
+            if p == old {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            } else {
+                std::fs::remove_file(p)
+            }
+        };
+        let backup = backup_path(&exe, &locked).unwrap();
+        assert_eq!(backup, sibling(&exe, ".old1"));
+        std::fs::write(&backup, b"locked too").unwrap();
+        let backup = backup_path(&exe, &|p: &Path| {
+            if p == old || p == sibling(&exe, ".old1") {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            } else {
+                std::fs::remove_file(p)
+            }
+        })
+        .unwrap();
+        assert_eq!(backup, sibling(&exe, ".old2"));
+        // An unlocked stale copy is simply replaced; a non-file is never touched.
+        assert_eq!(
+            backup_path(&exe, &|p: &Path| std::fs::remove_file(p)).unwrap(),
+            old
+        );
+        std::fs::remove_file(sibling(&exe, ".old1")).unwrap();
+        std::fs::create_dir(&old).unwrap();
+        assert!(backup_path(&exe, &|p: &Path| std::fs::remove_file(p)).is_err());
+        std::fs::remove_dir(&old).unwrap();
+        // Start-up cleanup also clears the alternate names.
+        std::fs::write(sibling(&exe, ".old3"), b"x").unwrap();
+        cleanup_old(&exe).unwrap();
+        assert!(!sibling(&exe, ".old3").exists());
+    }
+
+    #[test]
+    fn an_interrupted_swap_puts_the_original_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("cometa.exe");
+        let old = sibling(&exe, ".old");
+        std::fs::write(&old, b"original").unwrap();
+        restore_backup(&exe, &old).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"original");
+        assert!(!old.exists());
+        // With an exe in place the backup is never moved over it.
+        std::fs::write(&old, b"other").unwrap();
+        restore_backup(&exe, &old).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"original");
+        assert!(old.exists());
+    }
+
+    #[test]
     fn swap_replaces_exe_and_keeps_old_until_cleanup() {
         let dir = std::env::temp_dir().join(format!("cometa-swap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -732,8 +874,6 @@ mod tests {
         assert_eq!(std::fs::read(&exe).unwrap(), b"nuevo");
         assert_eq!(std::fs::read(dir.join("cometa.exe.old")).unwrap(), b"viejo");
         assert!(!dir.join("cometa.exe.new").exists());
-        assert!(swap_in(&exe, b"otra").is_err());
-        assert_eq!(std::fs::read(&exe).unwrap(), b"nuevo");
         cleanup_old(&exe).unwrap();
         swap_in(&exe, b"otra").unwrap();
         assert_eq!(std::fs::read(dir.join("cometa.exe.old")).unwrap(), b"nuevo");

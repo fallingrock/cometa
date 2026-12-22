@@ -7,6 +7,7 @@
     "dev": "node scripts/assets.mjs && cf dev",
     "build": "node scripts/assets.mjs && cf build",
     "deploy": "node scripts/assets.mjs && cf deploy",
+    "test": "node --test test/*.test.ts",
     "typecheck": "cf workers types && tsc"
   },
   "devDependencies": {

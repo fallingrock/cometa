@@ -9,11 +9,12 @@ use cometa_core::sightings::Sighting;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const MAX_SAMPLES: usize = 20_000;
 const MAX_ROUTE_POINTS: usize = 4_000;
 
-pub(crate) fn list(root: &Path) -> Vec<Mission> {
+pub(crate) fn list(root: &Path) -> Arc<Vec<Mission>> {
     mission::history_readonly(root)
 }
 
@@ -21,7 +22,7 @@ pub(crate) fn find(root: &Path, id: &str) -> Option<Mission> {
     if !safe_id(id) {
         return None;
     }
-    list(root).into_iter().find(|m| m.id == id)
+    list(root).iter().find(|m| m.id == id).cloned()
 }
 
 pub(crate) fn safe_id(id: &str) -> bool {
@@ -415,7 +416,7 @@ fn small_file(path: &Path) -> Option<Vec<u8>> {
 /// Full gallery catalog: `{ items: [...], counts: {video, photo, sighting}, total }`.
 /// Each item carries its linked mission when the journal already owns it.
 pub(crate) fn media(root: &Path) -> Value {
-    let mut missions = list(root);
+    let mut missions = list(root).to_vec();
     let mut photo_owner: HashMap<PathBuf, String> = HashMap::new();
     let mut sighting_owner: HashMap<PathBuf, String> = HashMap::new();
     let mut meta: HashMap<String, (String, String, f64, f64)> = HashMap::new();

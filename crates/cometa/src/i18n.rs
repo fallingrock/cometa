@@ -282,6 +282,11 @@ pub fn text(source: impl AsRef<str>) -> String {
     render(source.as_ref()).into_owned()
 }
 
+/// A UI key in another language than the current one (`code` is `es`, `en`, …).
+pub(crate) fn text_in(source: &str, code: &str) -> String {
+    translate(source, index_of(code).unwrap_or(1)).into_owned()
+}
+
 /// English wording of a UI key, for technical logs that must stay English.
 pub fn english(source: &str) -> String {
     translate(source, 1).into_owned()

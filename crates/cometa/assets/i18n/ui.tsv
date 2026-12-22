@@ -2209,3 +2209,22 @@ Betaflight espera el fix de GPS (WAIT): no se arma hasta que lo tenga	Betaflight
 Betaflight está en un modo que Cometa no arma: solo Acro, Angle, Horizon o Air	Betaflight is in a mode Cometa will not arm in: only Acro, Angle, Horizon or Air	Betaflight est dans un mode où Cometa n'arme pas : seulement Acro, Angle, Horizon ou Air	Betaflight ist in einem Modus, in dem Cometa nicht schaltet: nur Acro, Angle, Horizon oder Air	Betaflight в режиме, в котором Cometa не взводит: только Acro, Angle, Horizon или Air	Betaflight està en un mode on Cometa no arma: només Acro, Angle, Horizon o Air	Betaflight 所处模式下 Cometa 不会解锁：仅限 Acro、Angle、Horizon 或 Air
 Otra placa: la comprobación del perfil Meteor75 no se aplica.	Another board: the Meteor75 profile check does not apply.	Autre carte : la vérification du profil Meteor75 ne s'applique pas.	Andere Platine: die Prüfung des Meteor75-Profils gilt hier nicht.	Другая плата: проверка профиля Meteor75 не применяется.	Una altra placa: la comprovació del perfil Meteor75 no s'aplica.	其他主板：Meteor75 配置检查不适用。
 Si es otra placa Betaflight, las comprobaciones del perfil Meteor75 no se aplican.	If it is another Betaflight board, the Meteor75 profile checks do not apply.	Si c'est une autre carte Betaflight, les vérifications du profil Meteor75 ne s'appliquent pas.	Bei einer anderen Betaflight-Platine gelten die Prüfungen des Meteor75-Profils nicht.	Если это другая плата Betaflight, проверки профиля Meteor75 не применяются.	Si és una altra placa Betaflight, les comprovacions del perfil Meteor75 no s'apliquen.	若是其他 Betaflight 主板，Meteor75 配置检查不适用。
+INFORME DE CAMPO	FIELD REPORT	RAPPORT DE TERRAIN	FELDBERICHT	FIELD REPORT	INFORME DE CAMP	FIELD REPORT
+DURACIÓN	DURATION	DURÉE	DAUER	DURATION	DURADA	DURATION
+RECORRIDO	TRACK	TRAJET	STRECKE	TRACK	RECORREGUT	TRACK
+ALTURA MÁX.	MAX HEIGHT	HAUTEUR MAX.	MAX. HÖHE	MAX HEIGHT	ALÇADA MÀX.	MAX HEIGHT
+AVISTAMIENTOS	SIGHTINGS	OBSERVATIONS	SICHTUNGEN	SIGHTINGS	AVISTAMENTS	SIGHTINGS
+muestras	samples	échantillons	Messwerte	samples	mostres	samples
+Batería mín.	Min. battery	Batterie min.	Min. Akku	Min. battery	Bateria mín.	Min. battery
+Velocidad máx.	Peak speed	Vitesse max.	Höchstgeschw.	Peak speed	Velocitat màx.	Peak speed
+fotos	photos	photos	Fotos	photos	fotos	photos
+No se asignó ninguna ubicación a esta misión.	No location was assigned to this mission.	Aucun lieu n'a été attribué à cette mission.	Dieser Mission wurde kein Ort zugeordnet.	No location was assigned to this mission.	No s'ha assignat cap ubicació a aquesta missió.	No location was assigned to this mission.
+Solo trazado · WGS84	Track only · WGS84	Tracé seul · WGS84	Nur Spur · WGS84	Track only · WGS84	Només traçat · WGS84	Track only · WGS84
+NORTE ARRIBA	NORTH UP	NORD EN HAUT	NORDEN OBEN	NORTH UP	NORD A DALT	NORTH UP
+ÁMBAR	AMBER	AMBRE	BERNSTEIN	AMBER	AMBRE	AMBER
+Observaciones	Observations	Observations	Beobachtungen	Observations	Observacions	Observations
+Notas de campo	Field notes	Notes de terrain	Feldnotizen	Field notes	Notes de camp	Field notes
+No hay fotografías ni avistamientos registrados.	No photographs or sightings recorded.	Aucune photo ni observation enregistrée.	Keine Fotos oder Sichtungen aufgezeichnet.	No photographs or sightings recorded.	No hi ha fotografies ni avistaments registrats.	No photographs or sightings recorded.
+Puntuación del modelo	Model score	Score du modèle	Modellwert	Model score	Puntuació del model	Model score
+Las estimaciones de los sensores y las predicciones del modelo requieren revisión. Comprueba los datos de ubicación antes de compartir.	Sensor estimates and model predictions require review. Check location data before sharing.	Les estimations des capteurs et les prédictions du modèle doivent être vérifiées. Contrôlez les données de position avant de partager.	Sensorschätzungen und Modellvorhersagen müssen geprüft werden. Prüfe die Standortdaten vor dem Teilen.	Sensor estimates and model predictions require review. Check location data before sharing.	Les estimacions dels sensors i les prediccions del model s'han de revisar. Comprova les dades d'ubicació abans de compartir.	Sensor estimates and model predictions require review. Check location data before sharing.
+EXPORTACIÓN LOCAL	LOCAL EXPORT	EXPORT LOCAL	LOKALER EXPORT	LOCAL EXPORT	EXPORTACIÓ LOCAL	LOCAL EXPORT

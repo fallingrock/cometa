@@ -96,10 +96,36 @@ struct Running {
     shared: Arc<Mutex<State>>,
 }
 
+/// A DragValue changes the port every frame: restart the server only once the
+/// number has stayed the same this long.
+pub(crate) const PORT_SETTLE: Duration = Duration::from_millis(500);
+
+/// True once `port` has been the pending value for `wait`.
+fn port_settled(
+    pending: &mut Option<(u16, Instant)>,
+    port: u16,
+    now: Instant,
+    wait: Duration,
+) -> bool {
+    match pending {
+        Some((p, since)) if *p == port => now.duration_since(*since) >= wait,
+        _ => {
+            *pending = Some((port, now));
+            false
+        }
+    }
+}
+
+type Desired = (WebPanelScope, u16);
+
 #[derive(Default)]
 pub struct WebPanel {
     running: Option<Running>,
-    applied: Option<(WebPanelScope, u16)>,
+    applied: Option<Desired>,
+    /// Port being dragged, and since when.
+    port_drag: Option<(u16, Instant)>,
+    /// Tailscale lookup in progress: it runs an external program, so never on the UI thread.
+    starting: Option<(Desired, std::sync::mpsc::Receiver<Result<Running, String>>)>,
     last_error: Option<String>,
     last_live: Option<Instant>,
 }
@@ -110,11 +136,39 @@ impl WebPanel {
         let desired = settings
             .web_panel_enabled
             .then_some((settings.web_panel_scope, settings.web_panel_port));
+        if let Some((wanted, rx)) = &self.starting {
+            match rx.try_recv() {
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                result => {
+                    let current = desired == Some(*wanted);
+                    self.starting = None;
+                    match result {
+                        Ok(Ok(running)) if current => self.running = Some(running),
+                        Ok(Ok(mut running)) => stop_running(&mut running), // settings moved on meanwhile
+                        Ok(Err(error)) if current => self.last_error = Some(error),
+                        Err(_) if current => {
+                            self.last_error = Some("No se pudo arrancar el panel.".into())
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         if self.applied == desired
             && (self.running.is_some() || self.last_error.is_some() || desired.is_none())
         {
+            self.port_drag = None;
             return;
         }
+        // Same scope, new port: the user is probably still dragging the number.
+        if let (Some((scope, port)), Some((applied_scope, _))) = (desired, self.applied) {
+            if scope == applied_scope
+                && !port_settled(&mut self.port_drag, port, Instant::now(), PORT_SETTLE)
+            {
+                return;
+            }
+        }
+        self.port_drag = None;
         self.stop();
         self.applied = desired;
         self.last_error = None;
@@ -122,7 +176,29 @@ impl WebPanel {
             log_event("info", "panel_stopped reason=settings");
             return;
         };
-        match start(scope, port) {
+        if scope == WebPanelScope::Tailscale {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.starting = Some(((scope, port), rx));
+            let spawned = thread::Builder::new()
+                .name("cometa-web-start".into())
+                .spawn(move || {
+                    if let Err(std::sync::mpsc::SendError(Ok(mut running))) =
+                        tx.send(start(scope, port))
+                    {
+                        stop_running(&mut running); // nobody is waiting for it any more
+                    }
+                });
+            if spawned.is_err() {
+                self.starting = None;
+                self.last_error = Some("No se pudo arrancar el panel.".into());
+            }
+            return;
+        }
+        self.finish_start(scope, port, start(scope, port));
+    }
+
+    fn finish_start(&mut self, scope: WebPanelScope, port: u16, result: Result<Running, String>) {
+        match result {
             Ok(running) => {
                 cometa_core::logbuf::info(
                     "web",
@@ -151,11 +227,9 @@ impl WebPanel {
     }
 
     pub fn stop(&mut self) {
+        self.starting = None;
         if let Some(mut running) = self.running.take() {
-            running.stop.store(true, Ordering::SeqCst);
-            if let Some(join) = running.join.take() {
-                let _ = join.join();
-            }
+            stop_running(&mut running);
             cometa_core::logbuf::info("web", "panel_stopped");
         }
     }
@@ -256,6 +330,13 @@ impl Drop for WebPanel {
     }
 }
 
+fn stop_running(running: &mut Running) {
+    running.stop.store(true, Ordering::SeqCst);
+    if let Some(join) = running.join.take() {
+        let _ = join.join();
+    }
+}
+
 fn log_event(level: &str, msg: &str) {
     match level {
         "warn" => cometa_core::logbuf::warn("web", msg),
@@ -325,33 +406,49 @@ fn local_lan_ip() -> Option<IpAddr> {
     None
 }
 
+/// Output of an external program, or `None` if it fails or outlives `limit`
+/// (a stuck `tailscale` must not hang the caller).
+fn command_output(program: &str, args: &[&str], limit: Duration) -> Option<String> {
+    let mut child = cometa_core::proc::command(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let mut text = String::new();
+        let _ = std::io::Read::read_to_string(&mut stdout, &mut text);
+        let _ = tx.send(text);
+    });
+    let text = rx.recv_timeout(limit).ok();
+    if text.is_none() {
+        let _ = child.kill();
+    }
+    let status = child.wait().ok()?;
+    text.filter(|_| status.success())
+}
+
 fn tailscale_ip() -> Option<IpAddr> {
-    if let Ok(out) = cometa_core::proc::command("tailscale")
-        .args(["ip", "-4"])
-        .output()
-    {
-        if out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            if let Some(ip) = text
-                .split_whitespace()
-                .find_map(|s| s.parse::<IpAddr>().ok())
-            {
-                return Some(ip);
-            }
+    const LIMIT: Duration = Duration::from_secs(3);
+    if let Some(text) = command_output("tailscale", &["ip", "-4"], LIMIT) {
+        if let Some(ip) = text
+            .split_whitespace()
+            .find_map(|s| s.parse::<IpAddr>().ok())
+        {
+            return Some(ip);
         }
     }
     // Fallback: parse `ifconfig`/`ip` output for a CGNAT 100.64/10 address.
     for (cmd, args) in [("ifconfig", &[][..]), ("ip", &["-4", "-o", "addr"][..])] {
-        if let Ok(out) = cometa_core::proc::command(cmd).args(args).output() {
-            let text = String::from_utf8_lossy(&out.stdout);
+        if let Some(text) = command_output(cmd, args, LIMIT) {
             for token in text.split(|c: char| c.is_whitespace() || c == ':' || c == '/') {
-                if let Ok(ip) = token.parse::<IpAddr>() {
-                    if let IpAddr::V4(v4) = ip {
-                        let octets = v4.octets();
-                        if octets[0] == 100 && (64..=127).contains(&octets[1]) && !v4.is_loopback()
-                        {
-                            return Some(ip);
-                        }
+                if let Ok(IpAddr::V4(v4)) = token.parse::<IpAddr>() {
+                    let octets = v4.octets();
+                    if octets[0] == 100 && (64..=127).contains(&octets[1]) && !v4.is_loopback() {
+                        return Some(IpAddr::V4(v4));
                     }
                 }
             }
@@ -458,6 +555,115 @@ mod tests {
         );
         panel.stop();
         assert!(panel.address().is_none());
+    }
+
+    #[test]
+    fn dragging_the_port_restarts_the_server_once_it_settles() {
+        let mut pending = None;
+        let t0 = Instant::now();
+        let wait = Duration::from_millis(500);
+        assert!(!port_settled(&mut pending, 8001, t0, wait));
+        assert!(!port_settled(
+            &mut pending,
+            8002,
+            t0 + Duration::from_millis(400),
+            wait
+        ));
+        assert!(
+            !port_settled(&mut pending, 8002, t0 + Duration::from_millis(800), wait),
+            "timer restarts on a new value"
+        );
+        assert!(port_settled(
+            &mut pending,
+            8002,
+            t0 + Duration::from_millis(950),
+            wait
+        ));
+
+        let mut panel = WebPanel::default();
+        let first = free_port();
+        let mut settings = Settings {
+            web_panel_enabled: true,
+            web_panel_scope: WebPanelScope::Local,
+            web_panel_port: first,
+            ..Default::default()
+        };
+        panel.sync(&settings);
+        assert_eq!(panel.address().unwrap().port(), first);
+        settings.web_panel_port = free_port();
+        panel.sync(&settings);
+        assert_eq!(
+            panel.address().unwrap().port(),
+            first,
+            "restarted while dragging"
+        );
+        std::thread::sleep(PORT_SETTLE + Duration::from_millis(100));
+        panel.sync(&settings);
+        assert_eq!(panel.address().unwrap().port(), settings.web_panel_port);
+        panel.stop();
+    }
+
+    #[test]
+    fn tailscale_lookup_never_runs_on_the_calling_thread() {
+        let mut panel = WebPanel::default();
+        let settings = Settings {
+            web_panel_enabled: true,
+            web_panel_scope: WebPanelScope::Tailscale,
+            web_panel_port: free_port(),
+            ..Default::default()
+        };
+        panel.sync(&settings);
+        assert!(
+            panel.starting.is_some(),
+            "the lookup must run in the background"
+        );
+        panel.stop();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stuck_command_times_out() {
+        let started = Instant::now();
+        assert!(command_output("sleep", &["30"], Duration::from_millis(200)).is_none());
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(
+            command_output("echo", &["hi"], Duration::from_secs(5)).as_deref(),
+            Some("hi\n")
+        );
+    }
+
+    #[test]
+    fn history_is_cached_until_the_folder_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        // Settled files: a modification time inside the last seconds is never cached.
+        let settle = |path: &std::path::Path| {
+            std::fs::File::open(path)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        };
+        let csv = include_bytes!("../../../../docs/examples/oaks.csv");
+        std::fs::write(root.join("oaks.csv"), csv).unwrap();
+        settle(&root.join("oaks.csv"));
+        settle(root);
+        let first = data::list(root);
+        assert_eq!(first.len(), 1);
+        assert!(
+            std::sync::Arc::ptr_eq(&first, &data::list(root)),
+            "second request re-read the folder"
+        );
+        std::fs::create_dir_all(root.join("missions")).unwrap();
+        let flight = serde_json::json!({"id": "flight-test", "source": "Wi-Fi", "samples": [
+            {"time": 1791794520.0, "gps": [40.6231, -3.6409], "altitude": 10.0, "battery": 90.0, "speed": 2.0, "link_age_ms": 30.0},
+            {"time": 1791794521.0, "gps": [40.6232, -3.6408], "altitude": 12.0, "battery": 89.0, "speed": 2.5, "link_age_ms": 40.0}]});
+        let journal = root.join("missions/flight-test.json");
+        std::fs::write(&journal, flight.to_string()).unwrap();
+        for p in [&journal, &root.join("missions"), &root.to_path_buf()] {
+            settle(p);
+        }
+        assert_eq!(data::list(root).len(), 2, "a new flight must appear");
     }
 
     #[test]

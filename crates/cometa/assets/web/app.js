@@ -2694,10 +2694,9 @@ const fmtDayY = (t) => {
   if (!Number.isFinite(t) || t < 946684800) return '—';
   try { return new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(t * 1000)).replace(/\./g, ''); } catch (e) { return '—'; }
 };
-// Linked devices (cloud only). The browser can list them but not revoke them: the API only lets a device revoke itself.
+// Linked devices (cloud only). The owner can unlink any of them, e.g. a lost computer.
 function deviceListHtml(devices, failed) {
   const linkBtn = `<a class="btn sm" href="/device">${L('Vincular un equipo')}</a>`;
-  const unlink = `<p class="quota-note">${L('Para desvincular un equipo, hazlo desde la app: Ajustes → Sistema → Panel en la nube → Desvincular.')}</p>`;
   if (failed) return `<div class="empty" role="alert">${L('No se pudo cargar la lista de equipos.')}<br><br><button class="btn sm" id="devices-retry" type="button">${L('Reintentar')}</button></div>`;
   if (!devices.length) return `<div class="empty">${L('Todavía no hay equipos vinculados. En la app de escritorio, abre Ajustes → Sistema → Panel en la nube e introduce el código de 8 caracteres.')}</div><div class="account-actions">${linkBtn}</div>`;
   const now = Date.now() / 1000;
@@ -2705,9 +2704,9 @@ function deviceListHtml(devices, failed) {
     const seen = Number(d.last_seen) > 0 ? fmtRel(Number(d.last_seen)) : L('Sin actividad aún');
     const exp = Number(d.expires_at), expired = Number.isFinite(exp) && exp > 0 && exp < now;
     return `<li class="dev-row"><span class="dev-ico" aria-hidden="true">${icon('host', 16)}</span><div class="dev-main"><b>${esc(d.name || L('Equipo'))}</b>
-      <dl class="dev-meta"><div><dt>${L('Última sincronización')}</dt><dd>${d.last_sync ? esc(fmtRel(Number(d.last_sync))) : '—'}</dd></div><div><dt>${L('Visto')}</dt><dd>${esc(seen)}</dd></div><div><dt>${L('Vinculado')}</dt><dd>${esc(fmtDayY(Number(d.created_at)))}</dd></div><div><dt>${expired ? L('Acceso caducado') : L('Acceso hasta')}</dt><dd>${esc(fmtDayY(exp))}</dd></div></dl></div></li>`;
+      <dl class="dev-meta"><div><dt>${L('Última sincronización')}</dt><dd>${d.last_sync ? esc(fmtRel(Number(d.last_sync))) : '—'}</dd></div><div><dt>${L('Visto')}</dt><dd>${esc(seen)}</dd></div><div><dt>${L('Vinculado')}</dt><dd>${esc(fmtDayY(Number(d.created_at)))}</dd></div><div><dt>${expired ? L('Acceso caducado') : L('Acceso hasta')}</dt><dd>${esc(fmtDayY(exp))}</dd></div></dl><button class="btn sm danger" type="button" data-unlink="${attr(d.id)}" data-name="${attr(d.name || L('Equipo'))}">${L('Desvincular')}</button></div></li>`;
   }).join('');
-  return `<ul class="dev-list">${rows}</ul>${unlink}<div class="account-actions">${linkBtn}</div>`;
+  return `<ul class="dev-list">${rows}</ul><div class="account-actions">${linkBtn}</div>`;
 }
 // Storage split by type from the media list (real sizes); "rest" is whatever the quota holds beyond those files.
 function storageSplit(used, limit) {
@@ -2789,6 +2788,23 @@ async function renderAccount() {
     try { const r = await api('/api/devices', { silent: true }); list = Array.isArray(r && r.devices) ? r.devices : []; state.devices = list; updateNetChip(); } catch (e) { if (e.message === 'unauthorized') return; }
     if (!list) { retry.disabled = false; retry.removeAttribute('aria-busy'); retry.textContent = L('Reintentar'); toast(L('Sigue sin responder. Inténtalo de nuevo en un momento.'), 'warn'); return; }
     const body = $('#devices-body'); if (body) { body.innerHTML = deviceListHtml(list, false); const n = $('#acc-devices'); if (n && n.nextElementSibling) n.nextElementSibling.textContent = list.length; }
+  };
+  const devicesBody = $('#devices-body');
+  if (devicesBody) devicesBody.onclick = (ev) => {
+    const btn = ev.target.closest && ev.target.closest('[data-unlink]');
+    if (!btn) return;
+    confirmDialog({
+      title: L('Desvincular equipo'),
+      message: btn.dataset.name + '\n' + L('Dejará de sincronizar hasta que lo vuelvas a vincular. Lo que ya subió se conserva.'),
+      confirmLabel: L('Desvincular'),
+      onConfirm: async () => {
+        await api('/api/devices?id=' + encodeURIComponent(btn.dataset.unlink), { method: 'DELETE', headers: { 'X-Cometa-Delete': btn.dataset.unlink } });
+        const r = await api('/api/devices', { silent: true });
+        const list = Array.isArray(r && r.devices) ? r.devices : [];
+        state.devices = list; updateNetChip();
+        if (devicesBody.isConnected) { devicesBody.innerHTML = deviceListHtml(list, false); const n = $('#acc-devices'); if (n && n.nextElementSibling) n.nextElementSibling.textContent = list.length; }
+      },
+    });
   };
   sessionCard();
 }
