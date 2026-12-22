@@ -2082,6 +2082,9 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                     land_failed &= kind != SafetyKind::Land || active.is_none();
                     if active.is_none() {
                         deferred.push_back((enqueued, cmd));
+                    } else {
+                        // The warning of an earlier order no longer holds.
+                        crate::sync::lock(&shared.snapshot).takeoff_refusal.clear();
                     }
                 }
                 continue;
@@ -4457,6 +4460,29 @@ mod tests {
             "the sticks stay muted after the autopilot refused to land"
         );
         assert_eq!(vehicle.observed.land_sends.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_new_land_order_clears_the_previous_refusal() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let session = flying_session(&vehicle, "land-refusal-cleared");
+        vehicle.observed.deny_with.store(0, Ordering::SeqCst);
+        session.request_land();
+        assert!(wait_until(3, || {
+            session.snapshot().takeoff_refusal.contains("rechazó")
+        }));
+        vehicle.observed.deny_with.store(-1, Ordering::SeqCst);
+        session.request_land();
+        assert!(wait_until(3, || vehicle
+            .observed
+            .lands
+            .load(Ordering::SeqCst)
+            == 1));
+        assert!(
+            wait_until(1, || session.snapshot().takeoff_refusal.is_empty()),
+            "{}",
+            session.snapshot().takeoff_refusal
+        );
     }
 
     #[test]
