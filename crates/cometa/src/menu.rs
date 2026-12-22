@@ -1,5 +1,5 @@
 //! Names shared by the menu pages: which page a key opens, the settings
-//! sections, the notes of each version and the searches that ignore accents.
+//! sections and the notes of each version.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Tab {
@@ -61,42 +61,6 @@ pub enum SettingsPage {
     System,
     Keys,
     Stream,
-}
-
-// ---------------------------------------------------------------------------
-// CONEXIÓN
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// AJUSTES
-// ---------------------------------------------------------------------------
-
-/// Minúsculas sin tildes, para buscar «video» y encontrar «vídeo».
-pub(crate) fn fold(s: &str) -> String {
-    s.to_lowercase()
-        .replace('ß', "ss")
-        .replace('æ', "ae")
-        .replace('œ', "oe")
-        .chars()
-        .filter(|c| !('\u{0300}'..='\u{036f}').contains(c))
-        .map(|c| match c {
-            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ă' | 'ą' => 'a',
-            'ç' | 'ć' => 'c',
-            'é' | 'è' | 'ê' | 'ë' | 'ę' => 'e',
-            'í' | 'ì' | 'î' | 'ï' | 'ı' => 'i',
-            'ł' => 'l',
-            'ñ' | 'ń' => 'n',
-            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
-            'ś' => 's',
-            'ş' => 's',
-            'ú' | 'ù' | 'û' | 'ü' => 'u',
-            'ý' | 'ÿ' => 'y',
-            'ź' | 'ż' => 'z',
-            'ğ' => 'g',
-            'ţ' => 't',
-            c => c,
-        })
-        .collect()
 }
 
 pub(crate) const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
@@ -161,14 +125,6 @@ mod tests {
                 ("0.1.0".to_string(), "- a")
             ]
         );
-    }
-
-    #[test]
-    fn fold_ignores_accents_and_case() {
-        assert_eq!(fold("Batería vídeo"), "bateria video");
-        assert_eq!(fold("Vi\u{301}deo Łódź Œil"), "video lodz oeil");
-        assert_eq!(fold("Straße Öl Çağrı"), "strasse ol cagri");
-        assert!(fold("vídeo captura").contains(&fold("video")));
     }
 
     /// La tecla F de cada pestaña es su POSICIÓN EN LA NAV. Este test existe

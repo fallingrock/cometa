@@ -910,7 +910,7 @@ mod tests {
             session::{Session, SessionConfig},
             sticks::NullSticks,
         };
-        let (mut app, _) = crate::app::interaction::isolated_app();
+        let mut app = crate::app::interaction::isolated_app();
         let log = app.controller.log.clone();
         let connect =
             || Session::new(SessionConfig::new(log.clone(), Arc::new(NullSticks))).shared();

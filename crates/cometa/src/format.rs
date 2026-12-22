@@ -1,14 +1,14 @@
-//! Lógica pura de la interfaz (sin dibujar): estado del enlace, checklist, tamaño del
-//! vídeo, ejes del teclado y vista de sticks. Portado de `display.py` y testeable.
+//! Lógica pura de la interfaz: estado del enlace, avisos de vuelo, puerta de despegue,
+//! ejes del teclado y vista de sticks.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
+use crate::keys::Key;
 use cometa_core::driver::Capabilities;
 use cometa_core::flight::CH_CENTER;
 use cometa_core::session::{Snapshot, Stage, StickSend, KEYBOARD_STALE};
 use cometa_core::settings::{InputSource, Settings};
 use cometa_core::sticks::GamepadReading;
-use egui::Key;
 
 use crate::i18n::{fill, t};
 use crate::theme::Tone;
@@ -45,174 +45,6 @@ pub fn in_link(stage: Stage) -> bool {
     LINK_STAGES.contains(&stage)
 }
 
-pub fn driver_badge(method: &str, simulated: bool) -> &'static str {
-    if simulated {
-        return "DEMO";
-    }
-
-    match method {
-        "ble" | "wifi" | "udp" => "DJI NEO",
-        "crsf" => "ELRS",
-        "msp" => "BETAFLIGHT",
-        "mavlink" => "MAVLINK",
-        "" => "SIN DRON",
-        _ => "ENLACE",
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CheckState {
-    Ok,
-    Info,
-    Warn,
-    Pending,
-}
-
-/// (título, tono, texto) del estado del enlace, en lenguaje de piloto.
-pub fn connection_summary(
-    snap: Option<&Snapshot>,
-    banner_stage: &str,
-    banner_text: &str,
-    video_live: bool,
-    fps: f32,
-) -> (String, Tone, String) {
-    if banner_stage == "demo" {
-        return (
-            "DEMO · SIN DRON".into(),
-            Tone::Info,
-            "Sesión simulada, sin dron real".into(),
-        );
-    }
-    if let Some(s) = snap {
-        if s.stage == Stage::Error {
-            let text = if s.error.is_empty() {
-                s.status_text.clone()
-            } else {
-                s.error.clone()
-            };
-            return ("ERROR".into(), Tone::Danger, text);
-        }
-        // CRSF no usa Wi-Fi, ni negocia vídeo o autoridad de control.
-        if s.method == "crsf" {
-            return match s.stage {
-                Stage::Live => ("ELRS · DATOS".into(), Tone::Ok, s.status_text.clone()),
-                Stage::Disconnected => ("SIN ENLACE".into(), Tone::Quiet, s.status_text.clone()),
-                _ => (
-                    "ESPERANDO ELRS".into(),
-                    Tone::Info,
-                    if s.status_text.is_empty() {
-                        "Esperando datos del módulo serie".into()
-                    } else {
-                        s.status_text.clone()
-                    },
-                ),
-            };
-        }
-        if s.stage == Stage::Live {
-            let age = s.link_age_s.unwrap_or(0.0);
-            if age > 4.0 {
-                return (
-                    "ENLACE PERDIDO".into(),
-                    Tone::Danger,
-                    format!("Sin datos {age:.0} s · sticks a neutro"),
-                );
-            }
-            if s.method == "mavlink" && !s.control_ready() {
-                // MAVLink has no Wi-Fi pairing: it only waits for the vehicle's position.
-                return (
-                    "ESPERANDO VEHÍCULO".into(),
-                    Tone::Info,
-                    "Hay enlace MAVLink, pero aún no llega la posición del vehículo.".into(),
-                );
-            }
-            if !s.control_ready() {
-                return (
-                    "DRON NO LISTO".into(),
-                    Tone::Warn,
-                    "Hay transporte, pero falta el enlace Wi-Fi del dron o datos. Reempareja si persiste."
-                        .into(),
-                );
-            }
-            if video_live {
-                return (
-                    "EN VIVO".into(),
-                    Tone::Ok,
-                    format!("Enlace {:.0} ms · vídeo {fps:.0} fps", age * 1000.0),
-                );
-            }
-            return (
-                "CONTROL LISTO".into(),
-                Tone::Info,
-                "Telemetría recibida; esperando vídeo".into(),
-            );
-        }
-    }
-    if let Some(s) = snap {
-        if in_link(s.stage) {
-            return ("CONECTANDO".into(), Tone::Info, s.status_text.clone());
-        }
-    }
-    if banner_stage == "ble_button" {
-        return (
-            "PULSA EL BOTÓN DEL NEO".into(),
-            Tone::Warn,
-            "Mantenlo pulsado 2-3 s, hasta que parpadeen sus LED.\n\
-             Cometa espera hasta 35 s y sigue sola en cuanto el dron lo confirme."
-                .into(),
-        );
-    }
-    if FLOW_STAGES.contains(&banner_stage) {
-        return ("CONECTANDO".into(), Tone::Info, banner_text.to_string());
-    }
-    if banner_stage == "error" {
-        return ("ERROR".into(), Tone::Danger, banner_text.to_string());
-    }
-    (
-        "SIN ENLACE".into(),
-        Tone::Quiet,
-        "Elige el dron y pulsa CONECTAR".into(),
-    )
-}
-
-/// Versión corta para el chip de la barra superior.
-pub fn chip_summary(title: &str, snap: Option<&Snapshot>, banner_stage: &str, fps: f32) -> String {
-    let age = snap.and_then(|s| s.link_age_s).unwrap_or(0.0);
-    match title {
-        "PULSA EL BOTÓN DEL NEO" => "PULSA EL BOTÓN".into(),
-        "CONECTANDO" => {
-            let stage = if FLOW_STAGES.contains(&banner_stage) {
-                banner_stage
-            } else {
-                "connecting"
-            };
-            match stage {
-                "ble_scan" => "Buscando por Bluetooth",
-                "ble_connect" => "Conectando Bluetooth",
-                "ble_pair" => "Emparejando",
-                "ble_retry" => "Reintentando Bluetooth",
-                "ble_button" => "En el Neo, ahora",
-                "ble_approved" => "Emparejado",
-                "ble_creds" => "Leyendo su Wi-Fi",
-                "ble_done" => "Bluetooth listo",
-                "wifi" => "Entrando en su Wi-Fi",
-                "retry" => "Reintentando",
-                _ => "Abriendo el enlace",
-            }
-            .to_string()
-        }
-        "DEMO · SIN DRON" => "Sesión simulada".into(),
-        "ELRS · DATOS" => "Telemetría ELRS".into(),
-        "ESPERANDO ELRS" => "Esperando ELRS".into(),
-        "ERROR" => "Toca para ver el detalle".into(),
-        "ENLACE PERDIDO" => format!("Sin datos hace {age:.0} s"),
-        "DRON NO LISTO" => "Faltan enlace o datos".into(),
-        "EN VIVO" => format!("{:.0} ms · {fps:.0} fps", age * 1000.0),
-        "CONTROL LISTO" => "Esperando el vídeo".into(),
-        "SIN ENLACE" => "Toca para conectar".into(),
-        other => other.to_string(),
-    }
-}
-
 /// Etapas del enlace: BLE → WI-FI → UDP → WLM → VÍDEO.
 pub fn pipeline_states(
     snap: Option<&Snapshot>,
@@ -237,86 +69,6 @@ pub fn pipeline_states(
     ]
 }
 
-/// Antes del primer paso no hay índice anterior. Cuando todos han terminado,
-/// no queda ningún paso activo. Wi-Fi y UDP pueden saltarse Bluetooth.
-pub fn next_link_step(stages: &[(&str, bool)]) -> Option<usize> {
-    let next = stages.iter().rposition(|(_, ok)| *ok).map_or(0, |i| i + 1);
-    (next < stages.len()).then_some(next)
-}
-
-#[cfg(test)]
-#[test]
-fn link_progress_starts_empty_and_can_skip_bluetooth() {
-    let mut stages = pipeline_states(None, "idle", false);
-    assert_eq!(next_link_step(&stages), Some(0));
-    stages[1].1 = true;
-    assert_eq!(next_link_step(&stages), Some(2));
-    stages[4].1 = true;
-    assert_eq!(next_link_step(&stages), None);
-}
-
-/// Checklist de prevuelo en vivo (8 filas) con su estado.
-pub fn checklist_items(snap: Option<&Snapshot>, banner_stage: &str) -> Vec<(String, CheckState)> {
-    let states = pipeline_states(snap, banner_stage, false);
-    let auth = snap.and_then(|s| s.authority);
-    let video_ok = snap.map(|s| s.video_synced).unwrap_or(false);
-    let out = vec![
-        (
-            "Enciende el Neo y espera el autochequeo".to_string(),
-            CheckState::Info,
-        ),
-        (
-            "Bluetooth autorizado".to_string(),
-            if states[0].1 {
-                CheckState::Ok
-            } else {
-                CheckState::Pending
-            },
-        ),
-        (
-            "Wi-Fi del dron unido".to_string(),
-            if states[1].1 {
-                CheckState::Ok
-            } else {
-                CheckState::Pending
-            },
-        ),
-        (
-            "Enlace de datos (UDP) abierto".to_string(),
-            if states[2].1 {
-                CheckState::Ok
-            } else {
-                CheckState::Pending
-            },
-        ),
-        (
-            "Telemetría recibida".to_string(),
-            if states[3].1 {
-                CheckState::Ok
-            } else {
-                CheckState::Pending
-            },
-        ),
-        (
-            "Control concedido".to_string(),
-            match auth {
-                Some(cometa_core::flight::LinkState::Granted) => CheckState::Ok,
-                Some(cometa_core::flight::LinkState::Denied) => CheckState::Warn,
-                None => CheckState::Pending,
-            },
-        ),
-        (
-            "Vídeo HEVC en vivo".to_string(),
-            if video_ok {
-                CheckState::Ok
-            } else {
-                CheckState::Pending
-            },
-        ),
-    ];
-    out
-}
-
 /// Guía de recuperación de arranque en frío (a los 6 s sin control).
 pub fn cold_recovery_required(snap: Option<&Snapshot>) -> bool {
     let Some(s) = snap else { return false };
@@ -326,52 +78,6 @@ pub fn cold_recovery_required(snap: Option<&Snapshot>) -> bool {
         && !s.control_ready()
         && !s.flew_this_session
         && s.session_age_s.unwrap_or(0.0) >= 6.0
-}
-
-pub fn cold_recovery_steps(no_ip: bool) -> Vec<(String, CheckState)> {
-    if no_ip {
-        // «No se obtuvo IP»: la Wi-Fi del dron no da dirección → receta SOLO UDP.
-        return vec![
-            (
-                "1. El equipo ya está en la Wi-Fi del dron".to_string(),
-                CheckState::Info,
-            ),
-            (
-                "2. Pulsa SOLO UDP (no reintentes Bluetooth)".to_string(),
-                CheckState::Warn,
-            ),
-            (
-                "3. Si no hay IP 192.168.2.x: olvida la red del Neo y vuelve a unirte".to_string(),
-                CheckState::Info,
-            ),
-            (
-                "4. Apaga Wi-Fi y Bluetooth del móvil".to_string(),
-                CheckState::Info,
-            ),
-            (
-                "5. Si sigue sin IP, reinicia el Neo y espera 20 s".to_string(),
-                CheckState::Info,
-            ),
-        ];
-    }
-    vec![
-        (
-            "1. Apaga Wi-Fi y Bluetooth del móvil".to_string(),
-            CheckState::Info,
-        ),
-        (
-            "2. Pulsa REINTENTAR BLUETOOTH".to_string(),
-            CheckState::Warn,
-        ),
-        (
-            "3. Mantén el botón del Neo 2-3 s si lo pide".to_string(),
-            CheckState::Info,
-        ),
-        (
-            "4. Si vuelve a fallar, reinicia el Neo y espera 20 s".to_string(),
-            CheckState::Info,
-        ),
-    ]
 }
 
 /// The one thing the pilot has to know now. The texts are already translated.
@@ -536,7 +242,7 @@ pub fn video_target_size(w: u32, h: u32, cw: u32, ch: u32, fill: bool) -> Option
 }
 
 /// Ejes del teclado de respaldo [lx, ly, rx, ry, gimbal] (Modo 2).
-pub fn keyboard_axes(keys: &HashSet<Key>) -> [f64; 5] {
+pub fn keyboard_axes(keys: &BTreeSet<Key>) -> [f64; 5] {
     let on = |k: Key| keys.contains(&k);
     let lx = f64::from(on(Key::D)) - f64::from(on(Key::A));
     let ly = f64::from(on(Key::W)) - f64::from(on(Key::S));
@@ -620,59 +326,9 @@ pub fn sticks_view(
     )
 }
 
-/// Texto de una celda de telemetría: sin dato es «—», nunca un cero inventado.
-pub fn format_cell(value: Option<&str>) -> String {
-    match value {
-        None => "—".into(),
-        Some(v) => v.to_string(),
-    }
-}
-
-/// Línea de diagnóstico del mando (ranura, otras ranuras, quién lo retiene).
-pub fn pad_diagnostics(slot: Option<u8>, others: &[u8], hogs: &[String]) -> String {
-    let mut parts = vec![match slot {
-        Some(s) => format!("conectado (ranura XInput {s})"),
-        None => "no detectado".into(),
-    }];
-    if !others.is_empty() {
-        parts.push(format!(
-            "otras ranuras: {}",
-            others
-                .iter()
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
-    }
-    if !hogs.is_empty() {
-        parts.push(format!("lo retiene: {}", hogs.join(", ")));
-    }
-    parts.join(" · ")
-}
-
-/// Modo de vuelo acortado para el chip de la barra.
-pub fn mode_chip(snap: Option<&Snapshot>) -> String {
-    let Some(s) = snap else {
-        return "NORMAL · 60%".into();
-    };
-    let gain = (s.gain * 100.0).round() as i64;
-    format!(
-        "{} · {gain}%",
-        if s.sport_mode { "SPORT" } else { "NORMAL" }
-    )
-}
-
 // ---------------------------------------------------------------------------
-// Tanda A: salud del enlace y prevuelo bloqueante
+// Prevuelo bloqueante
 // ---------------------------------------------------------------------------
-
-/// Motivo por el que NO se debe despegar (None = prevuelo OK).
-/// Solo información disponible: si falta un dato, no se inventa un OK.
-/// Prevuelo con los ajustes por defecto (tests y llamantes sin Settings).
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn preflight_block(snap: &Snapshot) -> Option<String> {
-    preflight_block_with_options(snap, false, &Settings::default())
-}
 
 /// Solo el Neo consume los ejes del teclado en este flujo de despegue.
 /// Sin mando, siempre se exige una pulsación de T y confirmación aparte.
@@ -806,16 +462,6 @@ impl MavlinkHold {
         }
     }
 
-    /// Subtítulo corto del raíl.
-    pub fn short(self) -> &'static str {
-        match self {
-            Self::UnvalidatedProfile => "sin validar",
-            Self::NoVehicle => "sin vehículo",
-            Self::NoStickCapability => "sin sticks",
-            Self::NoCommandCapability => "sin despegue",
-        }
-    }
-
     pub fn log_reason(self) -> &'static str {
         match self {
             Self::UnvalidatedProfile => "unvalidated_profile",
@@ -881,11 +527,6 @@ pub fn mavlink_vehicle_live(snap: &Snapshot) -> bool {
         && snap.osd.is_some()
 }
 
-/// El neutro de 0,25 s se ve cuando el piloto ya salió de SEGURO y el driver aún no abre sticks.
-pub fn neutral_hold_visible(snap: &Snapshot) -> bool {
-    snap.awaiting_neutral && !snap.dry
-}
-
 /// Salir de SEGURO: perfil DroneBridge o SITL, telemetría de vehículo y `Capabilities.sticks`.
 /// No arma ni despega. Sin perfil o sin vehículo, se queda en SEGURO.
 pub fn mavlink_leave_safe(
@@ -921,59 +562,19 @@ pub fn mavlink_commands(
     Ok(())
 }
 
-/// Salud del enlace en lenguaje de piloto, para chip/panel.
-pub fn link_health_line(
-    health: Option<&cometa_core::link_health::LinkHealth>,
-    fps: f32,
-) -> (String, Tone) {
-    use cometa_core::link_health::LinkQuality;
-    let Some(h) = health else {
-        return ("—".into(), Tone::Quiet);
-    };
-    let tone = match h.quality {
-        LinkQuality::Good => Tone::Ok,
-        LinkQuality::Fair => Tone::Warn,
-        LinkQuality::Poor => Tone::Danger,
-        LinkQuality::Unknown => Tone::Quiet,
-    };
-    let mut text = h.chip_es(fps);
-    if let Some(stall) = h.video_stall_s {
-        if stall > 1.0 {
-            text.push_str(&format!(" · sin frames {stall:.1} s"));
-        }
-    }
-    if h.queue_drops > 0 {
-        text.push_str(&format!(" · {} bloques descartados", h.queue_drops));
-    }
-    (text, tone)
-}
-
-/// ¿El vídeo muestra signos de degradación (para un aviso ámbar preventivo)?
-pub fn video_unstable(health: Option<&cometa_core::link_health::LinkHealth>) -> bool {
-    let Some(h) = health else { return false };
-    h.queue_drops > 0
-        || h.video_stall_s.map(|s| s > 1.0).unwrap_or(false)
-        || h.keyframe_age_s.map(|s| s < 2.0).unwrap_or(false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use cometa_core::demo::demo_snapshot;
     use cometa_core::flight::decode_osd;
 
-    #[test]
-    fn driver_badge_describes_active_session() {
-        assert_eq!(driver_badge("ble", true), "DEMO");
-        assert_eq!(driver_badge("crsf", false), "ELRS");
-        assert_eq!(driver_badge("unknown", false), "ENLACE");
-        assert_eq!(driver_badge("", false), "SIN DRON");
-        assert_eq!(driver_badge("ble", false), "DJI NEO");
-        assert_eq!(driver_badge("msp", false), "BETAFLIGHT");
-        assert_eq!(driver_badge("mavlink", false), "MAVLINK");
-    }
-    fn keys(list: &[Key]) -> HashSet<Key> {
+    fn keys(list: &[Key]) -> BTreeSet<Key> {
         list.iter().copied().collect()
+    }
+
+    /// What stops a takeoff with the settings of a fresh install.
+    fn preflight_block(s: &Snapshot) -> Option<String> {
+        preflight_block_with_options(s, false, &Settings::default())
     }
 
     #[test]
@@ -1015,13 +616,13 @@ mod tests {
     }
 
     #[test]
-    fn pipeline_and_checklist_with_demo() {
+    fn the_link_stages_are_all_done_in_the_demo_and_none_without_a_session() {
         let snap = demo_snapshot();
         let states = pipeline_states(Some(&snap), "demo", true);
         assert!(states.iter().all(|(_, ok)| *ok), "{states:?}");
-        let items = checklist_items(Some(&snap), "demo");
-        assert_eq!(items.len(), 7, "la fila de DJI Fly salió del checklist");
-        assert_eq!(items[6].1, CheckState::Ok); // vídeo sincronizado
+        assert!(pipeline_states(None, "idle", false)
+            .iter()
+            .all(|(_, ok)| !ok));
         assert!(!cold_recovery_required(Some(&snap)));
     }
 
@@ -1033,54 +634,6 @@ mod tests {
         assert!(cold_recovery_required(Some(&snap)));
         snap.flew_this_session = true;
         assert!(!cold_recovery_required(Some(&snap)));
-        assert_eq!(cold_recovery_steps(false).len(), 4);
-        assert!(cold_recovery_steps(true)[1].0.contains("SOLO UDP"));
-    }
-
-    #[test]
-    fn connection_summary_states() {
-        assert_eq!(
-            connection_summary(None, "idle", "", false, 0.0).0,
-            "SIN ENLACE"
-        );
-        assert_eq!(
-            connection_summary(Some(&demo_snapshot()), "demo", "", true, 30.0).0,
-            "DEMO · SIN DRON"
-        );
-        let mut snap = demo_snapshot();
-        snap.link_age_s = Some(5.2);
-        let (title, tone, text) = connection_summary(Some(&snap), "", "", false, 0.0);
-        assert_eq!(title, "ENLACE PERDIDO");
-        assert_eq!(tone, Tone::Danger);
-        assert!(text.contains("5 s"));
-        snap.link_age_s = Some(0.01);
-        snap.authority = None;
-        assert_eq!(
-            connection_summary(Some(&snap), "", "", false, 0.0).0,
-            "DRON NO LISTO"
-        );
-        snap.authority = Some(cometa_core::flight::LinkState::Granted);
-        assert_eq!(
-            connection_summary(Some(&snap), "", "", false, 0.0).0,
-            "CONTROL LISTO"
-        );
-        assert_eq!(
-            connection_summary(Some(&snap), "", "", true, 29.0).0,
-            "EN VIVO"
-        );
-    }
-
-    /// El paso «pulsa el botón» es el que ve quien empareja: su título y su
-    /// explicación deben ser frases de `ui.tsv`, o en inglés se quedan en español.
-    #[test]
-    fn button_prompt_is_translatable() {
-        let (title, tone, text) = connection_summary(None, "ble_button", "", false, 0.0);
-        assert_eq!(title, "PULSA EL BOTÓN DEL NEO");
-        assert_eq!(tone, Tone::Warn);
-        // La guardia i18n_coverage ya exige fila en ui.tsv para cada t("...") literal;
-        // aquí solo se fija que el paso usa el título traducido y su explicación.
-        assert!(text.starts_with("Mantenlo pulsado 2-3 s"));
-        assert!(text.contains("35 s"));
     }
 
     #[test]
@@ -1154,25 +707,6 @@ mod tests {
     }
 
     #[test]
-    fn chip_and_mode_texts() {
-        assert_eq!(
-            chip_summary("EN VIVO", Some(&demo_snapshot()), "", 29.0),
-            "12 ms · 29 fps"
-        );
-        assert_eq!(
-            chip_summary("CONECTANDO", None, "wifi", 0.0),
-            "Entrando en su Wi-Fi"
-        );
-        assert_eq!(mode_chip(Some(&demo_snapshot())), "NORMAL · 60%");
-        assert_eq!(format_cell(None), "—");
-        assert_eq!(format_cell(Some("12.4")), "12.4");
-        assert_eq!(
-            pad_diagnostics(Some(0), &[1], &["steam.exe".into()]),
-            "conectado (ranura XInput 0) · otras ranuras: 1 · lo retiene: steam.exe"
-        );
-    }
-
-    #[test]
     fn elrs_status_never_advertises_wifi_recovery() {
         let mut s = Snapshot {
             method: "crsf".into(),
@@ -1180,19 +714,12 @@ mod tests {
             session_age_s: Some(12.0),
             ..Default::default()
         };
-        let status = |s: &Snapshot| connection_summary(Some(s), "connecting", "", false, 0.0);
-        assert_eq!(status(&s).0, "ESPERANDO ELRS");
         s.dry = false;
         assert!(warning_message(Some(&s), 20).unwrap().lost);
         s.dry = true;
         assert!(warning_message(Some(&s), 20).is_none_or(|w| !w.lost));
         s.stage = Stage::Live;
-        s.status_text = "ELRS 85 %".into();
-        assert_eq!(status(&s).2, s.status_text);
         assert!(!cold_recovery_required(Some(&s)));
-        s.stage = Stage::Error;
-        s.error = "Sin datos".into();
-        assert_eq!(status(&s).2, "Sin datos");
     }
 
     #[test]
@@ -1370,43 +897,6 @@ mod tests {
         assert_eq!(takeoff_gate(&demo_snapshot(), &st), TakeoffGate::Go);
     }
 
-    #[test]
-    fn link_health_and_unstable_video() {
-        use cometa_core::link_health::{LinkHealth, LinkQuality};
-        let good = LinkHealth::evaluate(
-            Some(0.02),
-            Some(50.0),
-            Some(20.0),
-            100,
-            0,
-            0,
-            0,
-            0,
-            Some(0.02),
-            Some(5.0),
-        );
-        assert_eq!(good.quality, LinkQuality::Good);
-        let (text, tone) = link_health_line(Some(&good), 30.0);
-        assert_eq!(text, "20 ms · 50 Hz · 30 fps");
-        assert_eq!(tone, Tone::Ok);
-        assert!(!video_unstable(Some(&good)));
-        let bad = LinkHealth::evaluate(
-            Some(0.02),
-            Some(50.0),
-            Some(20.0),
-            100,
-            2,
-            2,
-            0,
-            0,
-            Some(1.5),
-            Some(0.5),
-        );
-        assert!(video_unstable(Some(&bad)));
-        assert_eq!(link_health_line(Some(&bad), 30.0).1, Tone::Danger);
-        assert_eq!(link_health_line(None, 0.0), ("—".into(), Tone::Quiet));
-    }
-
     fn live_mavlink() -> Snapshot {
         use cometa_core::link_health::LinkHealth;
         let mut s = demo_snapshot();
@@ -1493,17 +983,11 @@ mod tests {
             mavlink_leave_safe("udpout:10.0.0.8:14550", stick_caps(true), &snap),
             Ok(())
         );
-        assert_eq!(
-            connection_summary(Some(&snap), "", "", false, 0.0).0,
-            "CONTROL LISTO"
-        );
         // Linked but without a position yet: wait for the vehicle, never re-pair.
         snap.osd = None;
         snap.authority = None;
         snap.session_age_s = Some(30.0);
         assert!(!cold_recovery_required(Some(&snap)));
-        let (title, tone, _) = connection_summary(Some(&snap), "", "", false, 0.0);
-        assert_eq!((title.as_str(), tone), ("ESPERANDO VEHÍCULO", Tone::Info));
     }
 
     #[test]
@@ -1526,13 +1010,12 @@ mod tests {
             mavlink_leave_safe("udpout:10.0.0.8:14550", caps, &blind),
             Err(MavlinkHold::NoVehicle)
         );
-        assert!(!neutral_hold_visible(&snap));
     }
 
     #[test]
-    fn capabilities_gate_sticks_and_takeoff_and_neutral_is_visible() {
+    fn capabilities_gate_sticks_and_takeoff() {
         let endpoint = "udpout:10.0.0.8:14550";
-        let mut snap = live_mavlink();
+        let snap = live_mavlink();
         let mut caps = stick_caps(true);
         caps.sticks = false;
         assert_eq!(
@@ -1548,8 +1031,5 @@ mod tests {
         );
         caps.commands = true;
         assert_eq!(mavlink_commands(endpoint, caps, &snap), Ok(()));
-        snap.dry = false;
-        snap.awaiting_neutral = true;
-        assert!(neutral_hold_visible(&snap));
     }
 }

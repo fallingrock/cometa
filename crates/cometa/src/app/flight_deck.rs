@@ -26,9 +26,7 @@ impl CometaApp {
             return;
         }
         if self.demo.is_some() {
-            if let Some(ctx) = self.pending_ctx.clone() {
-                self.toggle_demo(&ctx);
-            }
+            self.toggle_demo();
         } else if self.at_start() {
             self.menu_open = false;
         } else {

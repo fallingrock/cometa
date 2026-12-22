@@ -6,10 +6,8 @@
 //! the link from the first one: two pages must never fly at once.
 
 use super::{FromPage, Msg};
-use crate::web_panel::data::FileLink;
 use crate::web_panel::http::{
-    accept_loop, constant_eq, host_is_local, random_hex, read_request, send_bytes_under,
-    send_file_under, Request,
+    accept_loop, constant_eq, host_is_local, random_hex, read_request, send_bytes_under, Request,
 };
 use cometa_core::sync::lock;
 use cometa_core::video::RgbFrame;
@@ -42,7 +40,6 @@ pub(crate) const REPLAY: usize = 2;
 /// What the app answers for an address it lends.
 pub(crate) enum Loan {
     Bytes(&'static str, Cow<'static, [u8]>),
-    File(FileLink),
 }
 /// Receives what follows the name and the query of the address.
 pub(crate) type Lender = Arc<dyn Fn(&str, &str) -> Option<Loan> + Send + Sync>;
@@ -135,7 +132,6 @@ fn serve(mut stream: TcpStream, shared: &Arc<Shared>) -> std::io::Result<()> {
         Some(Loan::Bytes(mime, body)) => {
             send_bytes_under(CSP, &mut stream, 200, mime, &body, "private, max-age=86400")
         }
-        Some(Loan::File(file)) => send_file_under(CSP, &mut stream, &req, &file),
         None => send_bytes_under(CSP, &mut stream, 404, "text/plain", b"", "no-store"),
     }
 }

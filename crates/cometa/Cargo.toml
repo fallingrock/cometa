@@ -18,7 +18,6 @@ path = "src/main.rs"
 [dependencies]
 cometa-core.workspace = true
 rand.workspace = true
-egui.workspace = true
 rfd.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # PNG de fotos y capturas de pantalla (ya en el workspace para el núcleo).

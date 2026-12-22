@@ -122,28 +122,6 @@ impl Drill {
             "done": done,
         })
     }
-    fn status(&self) -> String {
-        if self.finished() {
-            let score = self.score();
-            return format!(
-                "{} · {score}/100 · {}/3 · {} {} · {:.1} s",
-                t("Práctica"),
-                self.stage,
-                t("Errores"),
-                self.misses,
-                self.elapsed
-            );
-        }
-        let [x, y, z] = self.offset;
-        let label = ["Mantén posición", "Avanza 4 m al norte", "Vuelve al inicio"][self.stage];
-        format!(
-            "{}/3 {} · E {x:+.1} N {y:+.1} ↑ {z:+.1} m · {:.1}/3 s · {:.0} s",
-            self.stage + 1,
-            t(label),
-            self.held,
-            60. - self.elapsed
-        )
-    }
 }
 
 #[test]
@@ -158,7 +136,7 @@ fn manual_drill_scores_hold_travel_and_return_without_commands() {
             d.observe([0., north, 0.], false, 0.1);
         }
     }
-    assert!(d.finished() && d.status().contains("95/100"));
+    assert!(d.finished());
     assert_eq!(d.view(0.)["label"], "95 de 100 puntos");
     let mut d = Drill::new([0.; 3]);
     for _ in 0..601 {
@@ -378,13 +356,13 @@ impl CometaApp {
         }
     }
 
-    pub(super) fn prepare_lesson(&mut self, ctx: &egui::Context, task: Task) {
-        if self.confirm.is_some() || self.bench.is_some() || !self.window_focused {
+    pub(super) fn prepare_lesson(&mut self, task: Task) {
+        if self.confirm.is_some() || self.bench.is_some() || !self.keys.focused {
             return;
         }
         let area = self.autopilot.area;
         if matches!(self.lesson_source(), Source::Offline) {
-            self.toggle_demo(ctx);
+            self.toggle_demo();
         }
         let Some(d) = &mut self.demo else { return };
         if let Some(reason) = d.reason() {
@@ -400,7 +378,6 @@ impl CometaApp {
         self.demo_paused = false;
         self.sticks_hold = true;
         self.key_axes = [0.; 5];
-        ctx.memory_mut(|m| m.stop_text_input());
     }
 
     pub(super) fn prepared_lesson(&self) -> bool {
@@ -414,7 +391,7 @@ impl CometaApp {
     pub(super) fn start_lesson(&mut self) {
         if !self.lesson_frame_ready()
             || self.menu_open
-            || !self.window_focused
+            || !self.keys.focused
             || self.demo_paused
             || self.confirm.is_some()
             || self.map_studio.open
@@ -454,15 +431,6 @@ impl CometaApp {
     pub(super) fn guiding(&self) -> bool {
         self.demo.as_ref().is_some_and(|d| d.lesson.active())
     }
-    pub(super) fn guide_label(&self) -> Option<&'static str> {
-        self.demo
-            .as_ref()?
-            .lesson
-            .run
-            .as_ref()
-            .filter(|g| g.end().is_none())
-            .map(|g| name(g.task()))
-    }
     pub(crate) fn has_lesson(&self) -> bool {
         self.demo.as_ref().is_some_and(|d| d.lesson.recorded())
     }
@@ -484,7 +452,7 @@ impl CometaApp {
         demo.lesson.run.as_ref().filter(|_| self.reviewing_lesson())
     }
     pub(super) fn replay_clock(&mut self, now: Instant) -> (f64, bool) {
-        let focused = self.window_focused;
+        let focused = self.keys.focused;
         match &mut self.demo {
             Some(d) => d.lesson.clock(now, focused),
             None => (0., false),
@@ -494,7 +462,7 @@ impl CometaApp {
         if !self.reviewing_lesson() {
             return;
         }
-        let focused = self.window_focused;
+        let focused = self.keys.focused;
         let Some(d) = &mut self.demo else { return };
         let (at, _) = d.lesson.clock(now, focused);
         if on && at >= d.lesson.run.as_ref().map_or(0., Guide::elapsed) {

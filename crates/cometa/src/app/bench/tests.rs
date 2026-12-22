@@ -4,15 +4,15 @@ use cometa_core::bench::{
     blackbox::parse_bbl_headers, mock::Scenario, mock_state, BlackboxDownload,
 };
 
-fn plugged(scenario: Scenario) -> (CometaApp, egui::Context) {
-    let (mut app, ctx) = isolated_app();
+fn plugged(scenario: Scenario) -> CometaApp {
+    let mut app = isolated_app();
     app.connect_brand = "betaflight".into();
     app.banco.pretend = Some(mock_state(scenario));
-    (app, ctx)
+    app
 }
 
-fn ask(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) {
-    command(app, ctx, name, &Args::of(args)).unwrap().unwrap();
+fn ask(app: &mut CometaApp, name: &str, args: Value) {
+    command(app, name, &Args::of(args)).unwrap().unwrap();
 }
 
 fn board(app: &mut CometaApp) -> &mut BenchState {
@@ -42,10 +42,10 @@ fn pad(rx: f64) -> cometa_core::sticks::GamepadReading {
 }
 
 pub(super) fn scenes() -> Vec<CometaApp> {
-    let (mut idle, _) = isolated_app();
+    let mut idle = isolated_app();
     idle.connect_brand = "betaflight".into();
 
-    let (mut busy, ctx) = plugged(Scenario::cli_open());
+    let mut busy = plugged(Scenario::cli_open());
     let state = board(&mut busy);
     let level = state.reading.attitude.unwrap_or_default();
     state.reading.axis_test.start(level);
@@ -55,21 +55,21 @@ pub(super) fn scenes() -> Vec<CometaApp> {
         total: 400_000,
     };
     state.checks = bench::checks::run(&state.reading, &METEOR75_PRO);
-    ask(&mut busy, &ctx, "bench.failsafe", json!({"do": "start"}));
+    ask(&mut busy, "bench.failsafe", json!({"do": "start"}));
     busy.pad_reading = Some(pad(0.));
 
-    let (mut armed, _) = plugged(Scenario::armed());
+    let mut armed = plugged(Scenario::armed());
     board(&mut armed).blackbox = BlackboxState::Failed("La flash está vacía (0 B).".into());
     armed.banco.failsafe.step = FailsafeStep::Failed;
     armed.banco.failsafe.detail = "Sin lectura del gas para confirmar el failsafe.".into();
 
-    let (mut waiting, _) = plugged(Scenario::usb_only());
+    let mut waiting = plugged(Scenario::usb_only());
     let state = board(&mut waiting);
     state.phase = Phase::Waiting;
     state.reading = Reading::default();
     state.checks.clear();
 
-    let (mut done, _) = plugged(Scenario::with_battery());
+    let mut done = plugged(Scenario::with_battery());
     let state = board(&mut done);
     state.reading.axis_test.phase = AxisTestPhase::Finished;
     state.reading.axis_test.outcomes = [
@@ -95,10 +95,9 @@ pub(super) fn scenes() -> Vec<CometaApp> {
 
 #[test]
 fn opening_the_bench_starts_no_flight_engine_and_a_flight_closes_it() {
-    let (mut app, ctx) = plugged(Scenario::usb_only());
-    ask(&mut app, &ctx, "bench.axes", json!({"do": "start"}));
-    (crate::app::connect::ZONE.command)(&mut app, &ctx, "connect.go", &Args::of(json!({})))
-        .unwrap();
+    let mut app = plugged(Scenario::usb_only());
+    ask(&mut app, "bench.axes", json!({"do": "start"}));
+    (crate::app::connect::ZONE.command)(&mut app, "connect.go", &Args::of(json!({}))).unwrap();
     assert!(app.controller.last_connect_kind.is_none() && app.demo.is_none());
     app.snapshot.stage = Stage::Live;
     app.snapshot.method = "crsf".into();
@@ -108,9 +107,9 @@ fn opening_the_bench_starts_no_flight_engine_and_a_flight_closes_it() {
 
 #[test]
 fn a_pulled_cable_never_passes_the_failsafe_check() {
-    let (mut app, ctx) = plugged(Scenario::with_battery());
+    let mut app = plugged(Scenario::with_battery());
     radio(&mut app, true, 900);
-    ask(&mut app, &ctx, "bench.failsafe", json!({"do": "start"}));
+    ask(&mut app, "bench.failsafe", json!({"do": "start"}));
     tick(&mut app);
     assert_eq!(app.banco.failsafe.step, FailsafeStep::TurnOffTx);
     // The cable comes out: the reading empties, as a lost transmitter would.
@@ -125,10 +124,10 @@ fn a_pulled_cable_never_passes_the_failsafe_check() {
 
 #[test]
 fn the_failsafe_check_advances_off_screen_and_dies_with_the_board() {
-    let (mut app, ctx) = plugged(Scenario::with_battery());
+    let mut app = plugged(Scenario::with_battery());
     radio(&mut app, true, 1500);
     tick(&mut app);
-    ask(&mut app, &ctx, "bench.failsafe", json!({"do": "start"}));
+    ask(&mut app, "bench.failsafe", json!({"do": "start"}));
     tick(&mut app);
     for (on, throttle) in [(false, 885), (false, 885), (true, 900)] {
         radio(&mut app, on, throttle);
@@ -139,9 +138,8 @@ fn the_failsafe_check_advances_off_screen_and_dies_with_the_board() {
     tick(&mut app);
     assert_eq!(app.banco.failsafe.step, FailsafeStep::Idle);
 
-    ask(&mut app, &ctx, "bench.failsafe", json!({"do": "start"}));
-    (crate::app::connect::ZONE.command)(&mut app, &ctx, "connect.stop", &Args::of(json!({})))
-        .unwrap();
+    ask(&mut app, "bench.failsafe", json!({"do": "start"}));
+    (crate::app::connect::ZONE.command)(&mut app, "connect.stop", &Args::of(json!({}))).unwrap();
     tick(&mut app);
     assert!(!app.banco.active());
     assert_eq!(app.banco.failsafe.step, FailsafeStep::Idle);
@@ -149,25 +147,25 @@ fn the_failsafe_check_advances_off_screen_and_dies_with_the_board() {
 
 #[test]
 fn recorded_flights_are_only_read_from_a_disarmed_board() {
-    let (mut app, ctx) = plugged(Scenario::armed());
+    let mut app = plugged(Scenario::armed());
     let page = bench(&mut app);
     assert_eq!(page["blackbox"]["start"]["can"], false);
     assert!(page["blackbox"]["start"]["why"]
         .as_str()
         .unwrap()
         .contains("armado"));
-    ask(&mut app, &ctx, "bench.blackbox", json!({"do": "download"}));
+    ask(&mut app, "bench.blackbox", json!({"do": "download"}));
     assert!(app.toasts.iter().any(|t| t.text.contains("armado")));
 
     board(&mut app).reading.v2 = Some(false);
     assert_eq!(bench(&mut app)["blackbox"]["start"]["can"], false);
-    let (mut app, _) = plugged(Scenario::usb_only());
+    let mut app = plugged(Scenario::usb_only());
     assert_eq!(bench(&mut app)["blackbox"]["start"]["can"], true);
 }
 
 #[test]
 fn the_page_says_what_to_look_at_first() {
-    let (mut app, _) = plugged(Scenario::cli_open());
+    let mut app = plugged(Scenario::cli_open());
     let page = bench(&mut app);
     assert_eq!(page["review"][0]["tone"], "warn");
     let all = ["review", "good", "skipped"]
@@ -189,7 +187,7 @@ fn the_page_says_what_to_look_at_first() {
 
 #[test]
 fn the_dry_run_shows_the_radio_response_and_nothing_while_flying() {
-    let (mut app, _) = isolated_app();
+    let mut app = isolated_app();
     assert!(sticks(&mut app)["pad"].is_null());
     app.pad_reading = Some(pad(0.5));
     let axes = sticks(&mut app)["pad"]["axes"].clone();

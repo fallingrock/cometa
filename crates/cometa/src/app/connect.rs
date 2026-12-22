@@ -615,7 +615,7 @@ fn connect(app: &mut CometaApp) -> Value {
 }
 
 /// Opens the link the page shows. The only place that does.
-fn open(app: &mut CometaApp, ctx: &egui::Context) {
+fn open(app: &mut CometaApp) {
     let family = shown(app);
     match stage(app, family) {
         // The cockpit, or the page of the bench, is already there.
@@ -672,15 +672,15 @@ fn open(app: &mut CometaApp, ctx: &egui::Context) {
         Family::Mav => app.connect(ConnectKind::Mavlink {
             endpoint: app.mavlink_endpoint.trim().into(),
         }),
-        Family::Sim => app.toggle_demo(ctx),
+        Family::Sim => app.toggle_demo(),
     }
 }
 
-fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
-        "connect.go" => open(app, ctx),
+        "connect.go" => open(app),
         "connect.stop" => match current_link(app) {
-            Some(Family::Sim) => app.toggle_demo(ctx),
+            Some(Family::Sim) => app.toggle_demo(),
             Some(Family::Bench) => app.banco.disconnect(),
             Some(_) => app.disconnect(),
             None => {}
@@ -797,9 +797,9 @@ pub(super) fn tick(app: &mut CometaApp) {
 fn scenes() -> Vec<CometaApp> {
     use super::interaction::isolated_app;
     let of = |family: &str, set: fn(&mut CometaApp)| {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let args = Args::of(json!({ "to": family }));
-        command(&mut app, &ctx, "connect.family", &args).unwrap();
+        command(&mut app, "connect.family", &args).unwrap();
         set(&mut app);
         app
     };
@@ -859,8 +859,8 @@ mod tests {
 
     const TX: &str = "Silicon Labs CP210x (10c4:ea60)";
 
-    fn ask(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) {
-        command(app, ctx, name, &Args::of(args)).unwrap().unwrap();
+    fn ask(app: &mut CometaApp, name: &str, args: Value) {
+        command(app, name, &Args::of(args)).unwrap().unwrap();
     }
 
     fn with_ports(app: &mut CometaApp, ports: &[(&str, &str)], at: Instant) {
@@ -873,20 +873,20 @@ mod tests {
 
     #[test]
     fn changing_family_never_touches_an_open_link_or_starts_another() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         app.snapshot.stage = Stage::Live;
         app.snapshot.method = "crsf".into();
         app.snapshot.dry = true;
-        ask(&mut app, &ctx, "connect.family", json!({"to": "neo"}));
+        ask(&mut app, "connect.family", json!({"to": "neo"}));
         assert_eq!(shown(&app), Family::Fpv);
-        ask(&mut app, &ctx, "connect.go", json!({}));
+        ask(&mut app, "connect.go", json!({}));
         assert!(app.controller.last_connect_kind.is_none() && app.capture.is_none());
         assert_eq!(app.snapshot.stage, Stage::Live);
         assert!(app.snapshot.dry);
 
         app.snapshot = Snapshot::default();
         for to in ["fpv", "mav", "usb", "sim", "neo"] {
-            ask(&mut app, &ctx, "connect.family", json!({ "to": to }));
+            ask(&mut app, "connect.family", json!({ "to": to }));
             assert_eq!(shown(&app).id(), to);
         }
         assert!(app.controller.last_connect_kind.is_none() && app.demo.is_none());
@@ -894,42 +894,42 @@ mod tests {
 
     #[test]
     fn a_recent_scan_is_trusted_and_an_old_one_is_not_without_enumerating() {
-        let (mut app, ctx) = isolated_app();
-        ask(&mut app, &ctx, "connect.family", json!({"to": "fpv"}));
+        let mut app = isolated_app();
+        ask(&mut app, "connect.family", json!({"to": "fpv"}));
         with_ports(&mut app, &[("COM4", TX)], Instant::now());
-        ask(&mut app, &ctx, "connect.go", json!({}));
+        ask(&mut app, "connect.go", json!({}));
         assert!(matches!(
             &app.controller.last_connect_kind,
             Some(ConnectKind::Crsf { port, .. }) if port == "COM4"
         ));
 
-        let (mut app, ctx) = isolated_app();
-        ask(&mut app, &ctx, "connect.family", json!({"to": "fpv"}));
+        let mut app = isolated_app();
+        ask(&mut app, "connect.family", json!({"to": "fpv"}));
         let old = Instant::now() - PORT_SCAN_MAX_AGE * 2;
         with_ports(&mut app, &[("COM4", TX)], old);
-        ask(&mut app, &ctx, "connect.go", json!({}));
+        ask(&mut app, "connect.go", json!({}));
         assert!(app.controller.last_connect_kind.is_none());
     }
 
     #[test]
     fn several_ports_wait_for_a_choice_and_never_fall_back_to_bluetooth() {
-        let (mut app, ctx) = isolated_app();
-        ask(&mut app, &ctx, "connect.family", json!({"to": "fpv"}));
+        let mut app = isolated_app();
+        ask(&mut app, "connect.family", json!({"to": "fpv"}));
         let ports = [("COM4", TX), ("COM5", "ELRS"), ("COM6", "Betaflight STM32")];
         with_ports(&mut app, &ports, Instant::now());
         assert_eq!(connect(&mut app)["go"]["can"], false);
-        ask(&mut app, &ctx, "connect.go", json!({}));
+        ask(&mut app, "connect.go", json!({}));
         assert!(app.controller.last_connect_kind.is_none() && app.capture.is_none());
         // A flight controller is never a radio, not even when asked for.
-        ask(&mut app, &ctx, "connect.fpv", json!({"port": "COM6"}));
+        ask(&mut app, "connect.fpv", json!({"port": "COM6"}));
         assert!(app.crsf_ports.selection().is_none());
-        ask(&mut app, &ctx, "connect.fpv", json!({"port": "COM5"}));
+        ask(&mut app, "connect.fpv", json!({"port": "COM5"}));
         assert_eq!(connect(&mut app)["go"]["can"], true);
     }
 
     #[test]
     fn a_failed_link_says_where_it_stopped_and_what_to_do() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         app.connect_brand = "dji".into();
         app.controller.last_connect_kind = Some(ConnectKind::Ble);
         app.link_steps = 1;
@@ -950,13 +950,13 @@ mod tests {
 
     #[test]
     fn the_craft_chosen_on_the_ground_is_the_one_that_flies() {
-        let (mut app, ctx) = isolated_app();
-        ask(&mut app, &ctx, "sim.set", json!({"craft": "acro"}));
-        ask(&mut app, &ctx, "connect.family", json!({"to": "sim"}));
-        ask(&mut app, &ctx, "connect.go", json!({}));
+        let mut app = isolated_app();
+        ask(&mut app, "sim.set", json!({"craft": "acro"}));
+        ask(&mut app, "connect.family", json!({"to": "sim"}));
+        ask(&mut app, "connect.go", json!({}));
         let demo = app.demo.as_ref().expect("the simulator is open");
         assert_eq!(demo.sim.profile(), SimProfile::WhoopAcro);
-        ask(&mut app, &ctx, "connect.stop", json!({}));
+        ask(&mut app, "connect.stop", json!({}));
         assert!(app.demo.is_none());
         assert_eq!(connect(&mut app)["sim"]["craft"], "acro");
     }

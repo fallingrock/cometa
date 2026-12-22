@@ -267,7 +267,7 @@ impl WebPanel {
     }
 
     /// True at most once per second while the panel runs, so the app does not
-    /// rebuild the live snapshot on every egui frame.
+    /// rebuild the live snapshot on every turn.
     pub fn live_due(&mut self) -> bool {
         if self.running.is_none() {
             return false;

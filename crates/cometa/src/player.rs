@@ -7,7 +7,7 @@ use cometa_core::video::RgbFrame;
 use std::{
     path::PathBuf,
     sync::{mpsc, Arc},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 pub(crate) mod clock;
@@ -25,10 +25,9 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(track: &Track, ctx: &egui::Context) -> Result<Self, String> {
+    fn new(track: &Track) -> Result<Self, String> {
         let path = track.path.clone();
         let track = track.clone();
-        let ctx = ctx.clone();
         let (tx, requests) = mpsc::sync_channel::<f64>(1);
         let (done, rx) = mpsc::sync_channel(1);
         std::thread::Builder::new()
@@ -56,7 +55,6 @@ impl Worker {
                     if done.send(frame).is_err() {
                         break;
                     }
-                    ctx.request_repaint();
                 }
             })
             .map_err(|_| "No se pudo arrancar el decodificador de vídeo")?;
@@ -156,7 +154,7 @@ impl MissionPlayer {
             self.hud = false;
         }
     }
-    pub(crate) fn advance(&mut self, time: &mut f64, duration: f64, ctx: &egui::Context) {
+    pub(crate) fn advance(&mut self, time: &mut f64, duration: f64) {
         *time = time.clamp(0., duration);
         if self.playing {
             let now = Instant::now();
@@ -166,7 +164,6 @@ impl MissionPlayer {
             }
             self.playing = *time < duration;
             self.last_tick = Some(now);
-            ctx.request_repaint_after(Duration::from_millis(32));
         } else {
             self.last_tick = None;
         }
@@ -184,10 +181,10 @@ impl MissionPlayer {
         *time = target;
         self.clear();
     }
-    fn load(&mut self, track: &Track, at: f64, ctx: &egui::Context) -> Result<(), String> {
+    fn load(&mut self, track: &Track, at: f64) -> Result<(), String> {
         if self.worker.as_ref().is_none_or(|w| w.path != track.path) {
             self.clear();
-            self.worker = Some(Worker::new(track, ctx)?);
+            self.worker = Some(Worker::new(track)?);
         }
         let worker = self.worker.as_mut().unwrap();
         let tolerance = if self.playing { 0.20 } else { 0.000_001 };
@@ -233,12 +230,9 @@ impl MissionPlayer {
                 .map_err(|_| "No se puede leer esta grabación")?;
             worker.pending = Some(at);
         }
-        if worker.pending.is_some() {
-            ctx.request_repaint_after(Duration::from_millis(45));
-        }
         Ok(())
     }
-    pub(crate) fn poll(&mut self, m: &Mission, at: f64, ctx: &egui::Context) {
+    pub(crate) fn poll(&mut self, m: &Mission, at: f64) {
         let Some((clip, track)) = m.playback_clip_at(at, self.hud) else {
             self.worker = None;
             self.clear();
@@ -247,7 +241,7 @@ impl MissionPlayer {
         // The transport can stop exactly at the end. FFmpeg needs the
         // presentation time inside the selected track's half-open interval.
         let local = clock_sum(at, -clip.offset).min(track.duration.next_down());
-        if let Err(message) = self.load(track, local, ctx) {
+        if let Err(message) = self.load(track, local) {
             self.clear();
             self.completed = Some(local);
             self.error = Some(message);

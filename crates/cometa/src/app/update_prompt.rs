@@ -53,7 +53,7 @@ mod tests {
 
     #[test]
     fn settings_can_update_only_after_local_recording_and_video_stop() {
-        let (mut app, _ctx) = isolated_app();
+        let mut app = isolated_app();
         let folder = tempfile::tempdir().unwrap();
         assert_eq!(app.update_action_blocker(), None);
 
@@ -79,7 +79,7 @@ mod tests {
 
     #[test]
     fn manual_update_protects_pending_connections_but_recovers_after_failure() {
-        let (mut app, _ctx) = isolated_app();
+        let mut app = isolated_app();
         app.auto_connect = Some(AutoConnect::Wifi);
         assert!(app.update_action_blocker().is_some());
         app.auto_connect = None;

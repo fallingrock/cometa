@@ -71,13 +71,11 @@ pub(super) fn renders_in_page() -> bool {
 
 /// 75 % on Windows (Legion Go: a small screen and a shared graphics card).
 pub(super) fn default_quality_scale() -> f32 {
-    std::env::var("COMETA_GPU_SCALE")
-        .ok()
-        .and_then(|raw| raw.trim().parse::<f32>().ok())
-        .filter(|v| v.is_finite())
-        .map_or(if cfg!(windows) { 0.75 } else { 1.0 }, |v| {
-            v.clamp(0.4, 1.0)
-        })
+    if cfg!(windows) {
+        0.75
+    } else {
+        1.0
+    }
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -230,8 +228,8 @@ impl CometaApp {
                 bench.report(card, "webgl2".into(), self.renderer.size)
             })
         });
-        if let (Some(report), Some(ctx)) = (report, self.pending_ctx.clone()) {
-            self.finish_bench(&ctx, report);
+        if let Some(report) = report {
+            self.finish_bench(report);
         }
     }
 
@@ -295,7 +293,7 @@ fn pose(app: &mut CometaApp) -> Value {
     })
 }
 
-fn command(_app: &mut CometaApp, _ctx: &egui::Context, _name: &str, _args: &Args) -> Answer {
+fn command(_app: &mut CometaApp, _name: &str, _args: &Args) -> Answer {
     Ok(None)
 }
 
@@ -303,14 +301,14 @@ fn command(_app: &mut CometaApp, _ctx: &egui::Context, _name: &str, _args: &Args
 fn scenes() -> Vec<CometaApp> {
     use super::interaction::{demo_app, isolated_app};
     let flying = demo_app("world-scene").0;
-    let (mut followed, ctx, _) = demo_app("world-walker");
-    followed.prepare_lesson(&ctx, cometa_core::demo_guide::Task::Follow);
+    let (mut followed, _) = demo_app("world-walker");
+    followed.prepare_lesson(cometa_core::demo_guide::Task::Follow);
     followed.demo.as_mut().unwrap().sim_at = Instant::now();
     followed.note_frame(FPV_SIZE.0, FPV_SIZE.1, Instant::now());
     followed.sticks_hold = false;
     followed.start_lesson();
     assert!(followed.guiding(), "the hiker is walking");
-    vec![isolated_app().0, flying, followed]
+    vec![isolated_app(), flying, followed]
 }
 
 #[cfg(test)]

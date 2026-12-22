@@ -27,7 +27,7 @@ pub struct Enaire {
     /// The zones as the maps of the page draw them.
     pub overlay: Option<String>,
     building: Option<JoinHandle<Overlay>>,
-    cabin_cache: Option<(Instant, ZoneState, Option<i64>)>,
+    cabin_cache: Option<(Instant, ZoneState)>,
 }
 
 impl Default for Enaire {
@@ -245,29 +245,16 @@ pub fn vehicle_upload_gate(app: &CometaApp) -> bool {
     ))
 }
 
-pub struct CabinStatus {
-    pub state: ZoneState,
-    pub age_days: Option<i64>,
-}
-
 /// Estado de la cabina. Sin polígonos, contactos ni coordenadas.
-pub fn cabin_status(app: &mut CometaApp) -> CabinStatus {
-    if let Some((at, state, age_days)) = app.missions.map.enaire.cabin_cache {
+pub fn cabin_status(app: &mut CometaApp) -> ZoneState {
+    if let Some((at, state)) = app.missions.map.enaire.cabin_cache {
         if at.elapsed() < Duration::from_secs(1) {
-            return CabinStatus { state, age_days };
+            return state;
         }
     }
-    let previous = app
-        .missions
-        .map
-        .enaire
-        .cabin_cache
-        .map(|(_, state, _)| state);
+    let previous = app.missions.map.enaire.cabin_cache.map(|(_, state)| state);
     let samples = drone_samples(app);
     let data = app.missions.map.enaire.data.clone();
-    let age_days = data
-        .as_ref()
-        .and_then(|d| d.layer_age_days(chrono::Utc::now().date_naive()));
     let state = match &data {
         Some(data) if !samples.is_empty() => {
             let maps = app.missions.map.root.clone();
@@ -281,8 +268,8 @@ pub fn cabin_status(app: &mut CometaApp) -> CabinStatus {
             &format!("cabin_state state={}", state.log_token()),
         );
     }
-    app.missions.map.enaire.cabin_cache = Some((Instant::now(), state, age_days));
-    CabinStatus { state, age_days }
+    app.missions.map.enaire.cabin_cache = Some((Instant::now(), state));
+    state
 }
 
 pub(crate) fn reason_label(reason: &str) -> &'static str {

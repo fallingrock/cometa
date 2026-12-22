@@ -4,7 +4,6 @@ use super::*;
 use crate::i18n::text;
 use cometa_core::session::{ControlTx, Shared, StickSend, KEYBOARD_STALE};
 use cometa_core::settings::InputSource;
-use egui::Key;
 use std::sync::Weak;
 
 const CAPACITY: usize = 128;
@@ -221,31 +220,26 @@ impl Entry {
 }
 
 impl CometaApp {
-    fn input_gate(&self, ctx: &egui::Context) -> Gate {
-        if !self.window_focused || ctx.input(|i| !i.focused) {
+    fn input_gate(&self) -> Gate {
+        if !self.keys.focused {
             Gate::Window
         } else if self.confirm.is_some() || self.send_diag.is_some() || self.demo_paused {
             Gate::Dialog
-        } else if self.typing(ctx) {
+        } else if self.page.typing {
             Gate::Text
         } else if self.map_studio.open {
             Gate::Map
         } else if self.menu_open {
             Gate::Menu
-        } else if ctx.input(|i| !i.modifiers.is_none()) {
+        } else if !self.keys.modifiers.is_none() {
             Gate::Modifier
         } else {
             Gate::Open
         }
     }
 
-    /// The user is writing in a field: no key means a flight order.
-    pub(crate) fn typing(&self, ctx: &egui::Context) -> bool {
-        self.page.typing || ctx.text_edit_focused()
-    }
-
-    pub(super) fn sync_modal(&self, ctx: &egui::Context) {
-        let gate = self.input_gate(ctx);
+    pub(super) fn sync_modal(&self) {
+        let gate = self.input_gate();
         self.controller.set_ui_modal(
             matches!(
                 gate,
@@ -256,10 +250,10 @@ impl CometaApp {
 
     // Sample before processing shortcuts as well as when committing the result.
     // Escape and pointer events must not revive a key held across a modal.
-    pub(super) fn sample_keys(&mut self, ctx: &egui::Context) {
+    pub(super) fn sample_keys(&mut self) {
         let now = Instant::now();
-        let held = ctx.input(|i| DIRECTIONS.iter().any(|k| i.key_down(*k)));
-        let mut gate = self.input_gate(ctx);
+        let held = DIRECTIONS.iter().any(|k| self.keys.down.contains(k));
+        let mut gate = self.input_gate();
         let shared = self.controller.shared();
         let session = shared.as_ref().map(Arc::downgrade).unwrap_or_default();
         let switched = !session.ptr_eq(&self.controls.session);
@@ -306,12 +300,12 @@ impl CometaApp {
         };
     }
 
-    pub(super) fn write_keyboard(&mut self, ctx: &egui::Context) {
-        self.sample_keys(ctx);
+    pub(super) fn write_keyboard(&mut self) {
+        self.sample_keys();
         let gate = self.controls.gate;
-        self.sync_modal(ctx);
+        self.sync_modal();
         let axes = if gate == Gate::Open {
-            ctx.input(|i| format::keyboard_axes(&i.keys_down))
+            format::keyboard_axes(&self.keys.down)
         } else {
             [0.; 5]
         };
@@ -347,7 +341,7 @@ impl CometaApp {
             gate,
             pad,
             input_source: source,
-            focused: self.window_focused && gate != Gate::Window,
+            focused: gate != Gate::Window,
             held: self.controls.held
                 && !matches!(gate, Gate::Menu | Gate::Text | Gate::Dialog | Gate::Map),
             axes: axes != [0.; 5],

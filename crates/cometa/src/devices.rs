@@ -99,18 +99,6 @@ impl DevicePicker {
         format!("{} · {name}", index + 1)
     }
 
-    /// The lab and the closed picker share the same public device label.
-    pub(crate) fn selected_video_text(&self) -> Option<String> {
-        let id = self.selection()?;
-        let items = self.devices();
-        if items.is_empty() {
-            // A manually entered DirectShow name can include private details.
-            return Some(crate::i18n::t("Manual").to_owned());
-        }
-        let (index, (_, label)) = items.iter().enumerate().find(|(_, (key, _))| key == id)?;
-        Some(Self::video_text(index, id, label))
-    }
-
     fn accept(&mut self, kind: DeviceKind, items: &DeviceList) {
         if kind == DeviceKind::Video && !items.is_empty() {
             // A hidden DirectShow fallback must never become active again
@@ -320,10 +308,6 @@ mod tests {
         picker.start(Vec::new);
         finish_video_scan(&mut picker);
         assert_eq!(picker.selection(), Some("USB Video"));
-        assert_eq!(
-            picker.selected_video_text().as_deref(),
-            Some(crate::i18n::t("Manual"))
-        );
         picker.start(|| vec![("adapter".into(), "Cam Link 4K".into())]);
         finish_video_scan(&mut picker);
         assert_eq!(picker.selection(), None);
@@ -334,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn lab_and_picker_report_the_chosen_video_even_when_another_is_suggested() {
+    fn the_chosen_video_stays_chosen_even_when_another_is_suggested() {
         let mut picker = DevicePicker {
             selected: "private-selected".into(),
             video_label: "HD Pro".into(),
@@ -347,10 +331,10 @@ mod tests {
             ]
         });
         finish_video_scan(&mut picker);
-        assert_eq!(picker.selected_video_text().as_deref(), Some("2 · HD Pro"));
+        assert_eq!(picker.selection(), Some("private-selected"));
         picker.start(|| vec![("private-suggested".into(), "USB Video".into())]);
         finish_video_scan(&mut picker);
-        assert_eq!(picker.selected_video_text(), None);
+        assert_eq!(picker.selection(), None);
     }
 
     #[test]

@@ -148,13 +148,13 @@ impl Center {
             })
         }));
     }
-    pub(crate) fn poll_selection(&mut self, ctx: &egui::Context) {
+    pub(crate) fn poll_selection(&mut self) {
         if self.selecting.is_some() {
-            self.poll(ctx);
+            self.poll();
         }
     }
 
-    pub(crate) fn poll(&mut self, ctx: &egui::Context) {
+    pub(crate) fn poll(&mut self) {
         if self.refresh && self.loading.is_none() {
             self.stale_recording = None;
             self.loading = Some(std::thread::spawn(|| {
@@ -251,9 +251,7 @@ impl Center {
                 }
             }
         }
-        if self.is_loading() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(32));
-        }
+        if self.is_loading() {}
     }
 }
 
@@ -277,11 +275,10 @@ mod tests {
     use super::*;
 
     fn finish(c: &mut Center) {
-        let ctx = egui::Context::default();
         let start = std::time::Instant::now();
         while c.is_loading() {
             assert!(start.elapsed().as_secs() < 5);
-            c.poll(&ctx);
+            c.poll();
             std::thread::yield_now();
         }
     }

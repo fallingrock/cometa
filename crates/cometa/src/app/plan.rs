@@ -34,7 +34,7 @@ const BASES: [&str; 4] = ["streets", "aerial", "topo", "forest"];
 
 /// Collects what the threads finished and keeps the survey of the plan current.
 pub(super) fn tick(app: &mut CometaApp) {
-    let revision = crate::minimap::revisions().maps();
+    let revision = crate::minimap::maps_revision();
     let home = home(app);
     let data = app.missions.map.enaire.data.clone();
     let dir = app.missions.map.root.clone();
@@ -292,8 +292,7 @@ fn index(args: &Args) -> Result<usize, String> {
     }
 }
 
-fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) -> Answer {
-    let _ = ctx;
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     if name.starts_with("plan.") {
         return plan_command(app, name, args);
     }
@@ -642,7 +641,7 @@ fn export(app: &mut CometaApp, gpx: bool) {
         move |_, path| {
             std::thread::spawn(move || {
                 let written = write(&plan, gpx, &path, origin);
-                host.on_app(move |app, _| match written {
+                host.on_app(move |app| match written {
                     Ok(()) => app.toast(text("Plan exportado"), Tone::Ok),
                     Err(e) => app.toast(text(e), Tone::Warn),
                 });
@@ -668,7 +667,7 @@ fn import(host: &Host) {
             std::thread::spawn(move || {
                 let name = path.file_stem().map(|n| n.to_string_lossy().into_owned());
                 let points = read_gpx(&path);
-                back.on_app(move |app, _| imported(app, name.as_deref(), points));
+                back.on_app(move |app| imported(app, name.as_deref(), points));
             });
         },
     );

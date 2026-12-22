@@ -6,7 +6,6 @@ pub enum Tone {
     #[default]
     Neutral,
     Quiet,
-    Off,
     Info,
     Ok,
     Warn,

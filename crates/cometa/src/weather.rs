@@ -468,7 +468,7 @@ mod tests {
 
     #[test]
     fn ui_tick_off_spawns_no_network_job_and_diagnostics_have_no_coordinates() {
-        let (mut app, _ctx) = crate::app::interaction::isolated_app();
+        let mut app = crate::app::interaction::isolated_app();
         app.settings.weather_enabled = false;
         tick(&mut app);
         let now = now_secs();
@@ -484,8 +484,8 @@ mod tests {
 
     #[test]
     fn ui_demo_tick_uses_simulator_wind_and_spawns_no_job() {
-        let (mut app, ctx) = crate::app::interaction::isolated_app();
-        app.toggle_demo(&ctx);
+        let mut app = crate::app::interaction::isolated_app();
+        app.toggle_demo();
         assert!(app.demo.is_some());
         tick(&mut app);
         let now = now_secs();
@@ -549,7 +549,7 @@ mod tests {
 
     #[test]
     fn neo_thresholds_and_block_are_only_for_neo_links() {
-        let (mut app, _) = crate::app::interaction::isolated_app();
+        let mut app = crate::app::interaction::isolated_app();
         for method in ["ble", "wifi", "udp"] {
             app.snapshot.method = method.into();
             assert!(neo_profile(&app), "{method}");
@@ -564,7 +564,7 @@ mod tests {
     /// A late result from that job must not come back.
     #[test]
     fn demo_replaces_real_data_and_drops_the_in_flight_job() {
-        let (mut app, ctx) = crate::app::interaction::isolated_app();
+        let mut app = crate::app::interaction::isolated_app();
         let now = now_secs();
         app.settings.weather_enabled = true;
         app.weather.data = Some(sample(now, 12.0, 14.0, 0));
@@ -576,7 +576,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(30));
             (4, Ok(Some(sample(1_800_000_000, 12.0, 14.0, 0))))
         }));
-        app.toggle_demo(&ctx);
+        app.toggle_demo();
         assert!(app.demo.is_some());
         tick(&mut app);
         assert!(flag.load(Ordering::Relaxed), "la demo cancela el job real");

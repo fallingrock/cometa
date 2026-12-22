@@ -11,7 +11,7 @@ pub(crate) const ZONE: Zone = Zone {
     slices: &[slice("system", 250, system)],
     command,
     #[cfg(test)]
-    scenes: || vec![super::interaction::isolated_app().0],
+    scenes: || vec![super::interaction::isolated_app()],
 };
 
 const REPOSITORY: &str = "https://github.com/josete734/cometa";
@@ -95,7 +95,7 @@ fn about() -> Value {
     json!({ "lines": lines })
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "system.language" => {
             let to = args.str("to")?;
@@ -151,8 +151,8 @@ mod tests {
 
     #[test]
     fn papers_come_with_the_app_and_nothing_installs_without_a_new_version() {
-        let (mut app, ctx) = isolated_app();
-        let mut ask = |name: &str| command(&mut app, &ctx, name, &Args::of(json!({}))).unwrap();
+        let mut app = isolated_app();
+        let mut ask = |name: &str| command(&mut app, name, &Args::of(json!({}))).unwrap();
         assert!(
             ask("system.notes").unwrap()["versions"]
                 .as_array()
@@ -170,7 +170,7 @@ mod tests {
         assert!(!ask("system.about").unwrap().to_string().contains("/Users/"));
         ask("system.install");
         ask("system.restart");
-        assert!(!app.exit_ok);
+        assert!(!app.leaving);
         assert_eq!(system(&mut app)["update"]["stage"], "idle");
     }
 }

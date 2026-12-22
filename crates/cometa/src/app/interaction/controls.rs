@@ -1,13 +1,13 @@
-//! Exercise the real egui focus manager and the local keyboard mailbox.
+//! Exercise the keyboard gate and the local keyboard mailbox.
 //! The session has no worker, radio, controller or transport.
 use super::*;
 
-fn manual() -> (CometaApp, egui::Context) {
+fn manual() -> CometaApp {
     use cometa_core::{
         session::{Session, SessionConfig},
         sticks::NullSticks,
     };
-    let (mut app, ctx) = isolated_app();
+    let mut app = isolated_app();
     let session = Session::new(SessionConfig::new(
         app.controller.log.clone(),
         Arc::new(NullSticks),
@@ -21,143 +21,109 @@ fn manual() -> (CometaApp, egui::Context) {
     app.snapshot.pad_connected = false;
     app.set_dry(false);
     *lock(&shared.snapshot) = app.snapshot.clone();
-    (app, ctx)
+    app
 }
 
-fn frame(
-    app: &mut CometaApp,
-    ctx: &egui::Context,
-    events: &[(Key, bool)],
-    focus: Option<bool>,
-) -> f64 {
-    let events = events
-        .iter()
-        .map(|&(key, pressed)| Event::Key {
-            key,
-            physical_key: Some(key),
-            pressed,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        })
-        .collect();
-    let mut output = ctx.run_ui(
-        RawInput {
-            events,
-            ..Default::default()
-        },
-        |ui| {
-            app.handle_keys(ui.ctx());
-            let button = ui.button("Registro");
-            let text = ui.text_edit_singleline(&mut String::new());
-            match focus {
-                Some(true) => text.request_focus(),
-                Some(false) => button.request_focus(),
-                None => {}
-            }
-            app.write_keyboard(ui.ctx());
-        },
-    );
-    output.textures_delta.clear();
+/// One turn with these changes, in order. `typing`: a field took the keyboard
+/// or gave it back during the turn.
+fn frame(app: &mut CometaApp, events: &[(Key, bool)], typing: Option<bool>) -> f64 {
+    for &(key, down) in events {
+        if down {
+            app.keys.press(key);
+        } else {
+            app.keys.release(key);
+        }
+    }
+    app.handle_keys();
+    if let Some(typing) = typing {
+        app.page.typing = typing;
+    }
+    app.write_keyboard();
     app.controller.shared().unwrap().keyboard.read()[2]
-}
-
-#[test]
-fn same_direction_after_a_button_takes_focus() {
-    let (mut app, ctx) = manual();
-    frame(&mut app, &ctx, &[], None);
-    assert_eq!(frame(&mut app, &ctx, &[(Key::ArrowRight, true)], None), 1.);
-    assert_eq!(
-        frame(&mut app, &ctx, &[(Key::ArrowRight, false)], Some(false)),
-        0.
-    );
-    assert!(ctx.egui_wants_keyboard_input());
-    assert_eq!(frame(&mut app, &ctx, &[(Key::ArrowRight, true)], None), 1.);
-    assert_eq!(frame(&mut app, &ctx, &[], None), 1.);
 }
 
 #[test]
 fn held_direction_never_restarts_on_return() {
     for case in [0, 1, 2, 4, 5] {
-        let (mut app, ctx) = manual();
-        frame(&mut app, &ctx, &[], None);
-        assert_eq!(frame(&mut app, &ctx, &[(Key::ArrowRight, true)], None), 1.);
+        let mut app = manual();
+        frame(&mut app, &[], None);
+        assert_eq!(frame(&mut app, &[(Key::ArrowRight, true)], None), 1.);
         match case {
             0 => app.menu_open = true,
-            1 => app.window_focused = false,
+            1 => app.keys.focused = false,
             2 => app.map_studio.open = true,
             4 => app.snapshot.authority = None,
             _ => {
-                frame(&mut app, &ctx, &[], Some(true));
+                frame(&mut app, &[], Some(true));
             }
         }
-        assert_eq!(frame(&mut app, &ctx, &[], None), 0., "during {case}");
+        assert_eq!(frame(&mut app, &[], None), 0., "during {case}");
         app.menu_open = false;
         app.map_studio.open = false;
-        app.window_focused = true;
+        app.keys.focused = true;
         app.snapshot.pad_connected = false;
         app.snapshot.authority = cometa_core::demo::demo_snapshot().authority;
-        ctx.memory_mut(|m| m.stop_text_input());
-        assert_eq!(frame(&mut app, &ctx, &[], None), 0., "after {case}");
-        assert_eq!(frame(&mut app, &ctx, &[(Key::ArrowRight, false)], None), 0.);
-        assert_eq!(frame(&mut app, &ctx, &[(Key::ArrowRight, true)], None), 1.);
+        app.page.typing = false;
+        assert_eq!(frame(&mut app, &[], None), 0., "after {case}");
+        assert_eq!(frame(&mut app, &[(Key::ArrowRight, false)], None), 0.);
+        assert_eq!(frame(&mut app, &[(Key::ArrowRight, true)], None), 1.);
     }
 }
 
 #[test]
 fn tab_is_one_action_and_does_not_steal_the_next_flight_key() {
-    let (mut app, ctx) = manual();
-    frame(&mut app, &ctx, &[], None);
+    let mut app = manual();
+    frame(&mut app, &[], None);
     let shared = app.controller.shared().unwrap();
     let sport = || lock(&shared.controls).sport_mode;
     let before = sport();
-    frame(&mut app, &ctx, &[(Key::Tab, true)], None);
+    frame(&mut app, &[(Key::Tab, true)], None);
     assert_ne!(before, sport());
-    frame(&mut app, &ctx, &[(Key::Tab, true)], None);
+    frame(&mut app, &[(Key::Tab, true)], None);
     assert_ne!(before, sport(), "auto-repeat toggled SPORT");
     assert_eq!(
         frame(
             &mut app,
-            &ctx,
             &[(Key::Tab, false), (Key::ArrowRight, true)],
             None
         ),
         1.
     );
     app.map_studio.open = true;
-    frame(&mut app, &ctx, &[(Key::Tab, true)], None);
+    frame(&mut app, &[(Key::Tab, true)], None);
     assert_ne!(before, sport(), "Tab changed SPORT on the map");
     assert!(lock(&shared.controls).ui_modal);
     app.open_confirm("Exit", "", "", true, ConfirmAction::ExitInFlight);
     assert!(!app.map_studio.open);
-    assert_eq!(frame(&mut app, &ctx, &[(Key::Escape, true)], None), 0.);
+    assert_eq!(frame(&mut app, &[(Key::Escape, true)], None), 0.);
     assert!(app.confirm.is_none());
 }
 
 #[test]
 fn held_force_key_cannot_outlive_focus_release_or_a_dialog() {
     for case in 0..4 {
-        let (mut app, ctx) = manual();
-        frame(&mut app, &ctx, &[], None);
-        frame(&mut app, &ctx, &[(Key::F, true)], None);
+        let mut app = manual();
+        frame(&mut app, &[], None);
+        frame(&mut app, &[(Key::F, true)], None);
         assert!(app.f_hold.is_some());
         app.f_hold = Some(Instant::now() - Duration::from_secs(2));
         match case {
-            0 => app.window_focused = false,
+            0 => app.keys.focused = false,
             1 => app.open_confirm("Exit", "", "", true, ConfirmAction::ExitInFlight),
             2 => {
-                frame(&mut app, &ctx, &[(Key::F, false)], None);
+                frame(&mut app, &[(Key::F, false)], None);
             }
             _ => {
                 app.snapshot.back_hold = 1.;
-                frame(&mut app, &ctx, &[(Key::F, false)], None);
+                frame(&mut app, &[(Key::F, false)], None);
             }
         }
-        frame(&mut app, &ctx, &[], None);
+        frame(&mut app, &[], None);
         app.tick_force_hold();
         assert!(app.f_hold.is_none() && !app.f_fired);
-        app.window_focused = true;
+        app.keys.focused = true;
         app.confirm = None;
-        frame(&mut app, &ctx, &[], None);
+        frame(&mut app, &[], None);
         assert!(app.f_hold.is_none());
         assert!(lock(&app.controller.shared().unwrap().controls)
             .pending
@@ -167,15 +133,14 @@ fn held_force_key_cannot_outlive_focus_release_or_a_dialog() {
 
 #[test]
 fn opposing_keys_are_not_equivalent_to_releasing_the_controls() {
-    let (mut app, ctx) = manual();
+    let mut app = manual();
     let osd = app.snapshot.osd.as_mut().unwrap();
     osd.motor_on = false;
     osd.in_air = false;
     app.snapshot.batt.as_mut().unwrap().soc = 75;
-    frame(&mut app, &ctx, &[], None);
+    frame(&mut app, &[], None);
     frame(
         &mut app,
-        &ctx,
         &[(Key::W, true), (Key::S, true), (Key::T, true)],
         None,
     );
@@ -196,7 +161,7 @@ fn opposing_keys_are_not_equivalent_to_releasing_the_controls() {
 #[test]
 fn trace_is_bounded_redacted_and_distinguishes_video_from_a_send() {
     use cometa_core::session::{ControlTx, StickSend};
-    let (mut app, ctx) = manual();
+    let mut app = manual();
     app.snapshot.serial_hex = "PRIVATE_SERIAL".into();
     app.psk = "PRIVATE_KEY".into();
     app.snapshot.status_text = "sensitive text".into();
@@ -208,8 +173,8 @@ fn trace_is_bounded_redacted_and_distinguishes_video_from_a_send() {
         last: StickSend::WindowFull,
         ..Default::default()
     });
-    frame(&mut app, &ctx, &[], None);
-    frame(&mut app, &ctx, &[], None);
+    frame(&mut app, &[], None);
+    frame(&mut app, &[], None);
     assert_eq!(app.control_warning().unwrap().0, "Cola de envío llena");
     app.alerts.test(Instant::now(), false, 0.);
     let text = app.diagnostics_text();
@@ -235,8 +200,8 @@ fn trace_is_bounded_redacted_and_distinguishes_video_from_a_send() {
     app.snapshot.authority = None;
     assert_eq!(app.control_warning().unwrap().0, "Control sin confirmar");
     for i in 0..150 {
-        app.window_focused = i % 2 == 0;
-        app.write_keyboard(&ctx);
+        app.keys.focused = i % 2 == 0;
+        app.write_keyboard();
     }
     assert_eq!(app.controls.diagnostics(app.started).len(), 128);
     app.clear_log();
@@ -248,8 +213,8 @@ fn trace_is_bounded_redacted_and_distinguishes_video_from_a_send() {
 #[test]
 fn footer_and_visor_never_display_old_axes_as_a_fresh_send() {
     use cometa_core::session::{ControlTx, StickSend, KEYBOARD_STALE};
-    let (mut app, ctx) = manual();
-    frame(&mut app, &ctx, &[], None);
+    let mut app = manual();
+    frame(&mut app, &[], None);
     app.snapshot.last_sticks[0] += 330;
     let now = Instant::now();
     for (last, sent_at, expected) in [
@@ -294,8 +259,8 @@ fn closing_one_layer_cannot_unlock_another_shortcut_in_the_same_frame() {
         ("map", Key::Escape, Key::Tab),
     ] {
         for reversed in [false, true] {
-            let (mut app, ctx) = manual();
-            frame(&mut app, &ctx, &[], None);
+            let mut app = manual();
+            frame(&mut app, &[], None);
             match layer {
                 "menu" => app.menu_open = true,
                 "dialog" => app.open_confirm("Close", "", "", true, ConfirmAction::ExitInFlight),
@@ -307,7 +272,7 @@ fn closing_one_layer_cannot_unlock_another_shortcut_in_the_same_frame() {
             if reversed {
                 keys.reverse();
             }
-            frame(&mut app, &ctx, &keys, None);
+            frame(&mut app, &keys, None);
             assert!(
                 app.confirm.is_none() && !app.menu_open && !app.map_studio.open,
                 "reopened via {keys:?}"

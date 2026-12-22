@@ -1,10 +1,10 @@
-//! Keyboard and focus as the page reports them, turned into the input of one
-//! turn of the app. The page says what is held; it never decides what it means.
+//! Keyboard and focus as the page reports them, turned into what the app reads
+//! in one turn. The page says what is held; it never decides what it means.
 //!
 //! A page that stops talking holds nothing: the app keeps writing fresh axes
 //! while it runs, so a frozen page would otherwise fly with its last key.
 
-use std::collections::BTreeSet;
+use crate::keys::{Key, Keys, Modifiers};
 use std::time::{Duration, Instant};
 
 /// Same bound the flight thread uses for a keyboard that stops writing.
@@ -12,74 +12,50 @@ const SILENCE: Duration = cometa_core::session::KEYBOARD_STALE;
 /// An idle page beats once a second.
 const GONE: Duration = Duration::from_secs(3);
 
+#[derive(Default)]
 pub(super) struct Input {
-    started: Instant,
-    events: Vec<egui::Event>,
-    down: BTreeSet<egui::Key>,
-    modifiers: egui::Modifiers,
-    focus: bool,
-    /// Focus the app was last told about.
-    told: bool,
+    keys: Keys,
+    /// The focus was lost since the last turn, even if it is back.
+    lapse: bool,
     typing: bool,
+    /// The «land now» button.
     force: bool,
-    close: bool,
     heard: Option<Instant>,
 }
 
 impl Input {
-    pub(super) fn new() -> Self {
-        Self {
-            started: Instant::now(),
-            events: Vec::new(),
-            down: BTreeSet::new(),
-            modifiers: egui::Modifiers::NONE,
-            focus: false,
-            told: true,
-            typing: false,
-            force: false,
-            close: false,
-            heard: None,
-        }
-    }
-
     /// The user is writing in a field of the page.
     pub(super) fn typing(&self) -> bool {
         self.typing
     }
 
-    pub(super) fn close(&mut self) {
-        self.close = true;
+    pub(super) fn holding(&self) -> bool {
+        self.force
     }
 
     /// `true` when the app should react now instead of at its next turn.
     pub(super) fn key(&mut self, now: Instant, key: super::KeyPress) -> bool {
         self.heard = Some(now);
         self.typing = key.typing;
-        self.set_modifiers(egui::Modifiers {
+        self.keys.modifiers = Modifiers {
             alt: key.alt,
             ctrl: key.ctrl,
             shift: key.shift,
-            mac_cmd: cfg!(target_os = "macos") && key.meta,
-            command: if cfg!(target_os = "macos") {
-                key.meta
-            } else {
-                key.ctrl
-            },
-        });
-        let Some(name) = egui::Key::from_name(&key.k) else {
-            return false;
+            meta: key.meta,
         };
+        if key.k == Key::Other {
+            return false;
+        }
         if key.d {
             // Auto-repeat of a key this side already released (focus came back,
             // the page woke up): it takes a new press, not an old finger.
-            if key.r && !self.down.contains(&name) {
+            if key.r && !self.keys.down.contains(&key.k) {
                 return false;
             }
-            self.focus = true;
-            self.press(name, true);
-            self.down.insert(name);
-        } else if self.down.remove(&name) {
-            self.press(name, false);
+            self.keys.focused = true;
+            self.keys.press(key.k);
+        } else {
+            self.keys.release(key.k);
         }
         !key.r
     }
@@ -89,109 +65,44 @@ impl Input {
         self.typing = beat.typing;
         if !beat.focus {
             self.release();
-            self.focus = false;
             return;
         }
-        self.focus = true;
+        self.keys.focused = true;
         // A key up that never arrived (macOS eats some next to ⌘). A key the
         // page holds and this side does not still needs a new press.
-        let held: BTreeSet<_> = beat
-            .down
-            .iter()
-            .filter_map(|k| egui::Key::from_name(k))
-            .collect();
-        for gone in self.down.difference(&held).copied().collect::<Vec<_>>() {
-            self.down.remove(&gone);
-            self.press(gone, false);
-        }
-        self.hold(beat.force);
+        self.keys.down.retain(|key| beat.down.contains(key));
+        self.force = beat.force;
     }
 
     /// The page closed, reloaded or was replaced.
     pub(super) fn lost(&mut self) {
         self.release();
-        self.focus = false;
         self.typing = false;
     }
 
-    fn press(&mut self, key: egui::Key, pressed: bool) {
-        self.events.push(egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed,
-            repeat: false,
-            modifiers: self.modifiers,
-        });
-    }
-
-    /// The «land now» button works like a held pointer button for the app.
-    fn hold(&mut self, held: bool) {
-        if std::mem::replace(&mut self.force, held) != held {
-            let pos = egui::Pos2::ZERO;
-            self.events.push(egui::Event::PointerMoved(pos));
-            self.events.push(egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed: held,
-                modifiers: egui::Modifiers::NONE,
-            });
-        }
-    }
-
     fn release(&mut self) {
-        for key in std::mem::take(&mut self.down) {
-            self.press(key, false);
-        }
-        self.hold(false);
-        self.set_modifiers(egui::Modifiers::NONE);
+        self.lapse |= self.keys.focused;
+        self.keys = Keys::default();
+        self.force = false;
     }
 
-    fn set_modifiers(&mut self, modifiers: egui::Modifiers) {
-        if self.modifiers != modifiers {
-            self.modifiers = modifiers;
-            self.events.push(egui::Event::ModifiersChanged(modifiers));
-        }
-    }
-
-    pub(super) fn holding(&self) -> bool {
-        self.force
-    }
-
-    /// Input for the next turn.
-    pub(super) fn turn(&mut self, now: Instant) -> egui::RawInput {
-        let silent = self
-            .heard
-            .is_none_or(|at| now.saturating_duration_since(at) > SILENCE);
-        if silent && (self.force || !self.down.is_empty()) {
-            self.release();
-            self.focus = false;
-        }
+    /// What the app reads in its next turn.
+    pub(super) fn turn(&mut self, now: Instant) -> Keys {
+        let held = self.force || !self.keys.down.is_empty();
+        let limit = if held { SILENCE } else { GONE };
         if self
             .heard
-            .is_none_or(|at| now.saturating_duration_since(at) > GONE)
+            .is_none_or(|at| now.saturating_duration_since(at) > limit)
         {
-            self.focus = false;
+            self.release();
         }
-        if self.told != self.focus {
-            self.told = self.focus;
-            self.events.push(egui::Event::WindowFocused(self.focus));
-        }
-        let mut raw = egui::RawInput {
-            time: Some(now.saturating_duration_since(self.started).as_secs_f64()),
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1280., 800.),
-            )),
-            events: std::mem::take(&mut self.events),
-            focused: self.focus,
-            ..Default::default()
+        let lapse = std::mem::take(&mut self.lapse);
+        let keys = Keys {
+            focused: self.keys.focused && !lapse,
+            ..self.keys.clone()
         };
-        let window = raw.viewports.entry(egui::ViewportId::ROOT).or_default();
-        window.focused = Some(self.focus);
-        if std::mem::take(&mut self.close) {
-            window.events.push(egui::ViewportEvent::Close);
-        }
-        raw
+        self.keys.pressed.clear();
+        keys
     }
 }
 
@@ -200,94 +111,115 @@ mod tests {
     use super::super::{Beat, KeyPress};
     use super::*;
 
-    fn press(k: &str, d: bool, r: bool) -> KeyPress {
+    fn press(k: Key, d: bool, r: bool) -> KeyPress {
         KeyPress {
-            k: k.into(),
+            k,
             d,
             r,
             ..Default::default()
         }
     }
-    fn beat(down: &[&str], focus: bool) -> Beat {
+    fn beat(down: &[Key], focus: bool) -> Beat {
         Beat {
-            down: down.iter().map(|k| k.to_string()).collect(),
+            down: down.to_vec(),
             focus,
             ..Default::default()
         }
     }
-    /// The keys the app sees held after a turn.
-    fn held(ctx: &egui::Context, input: &mut Input, now: Instant) -> Vec<egui::Key> {
-        ctx.begin_pass(input.turn(now));
-        let mut keys: Vec<_> = ctx.input(|i| i.keys_down.iter().copied().collect());
-        let focused = ctx.input(|i| i.focused);
-        ctx.end_pass().drop_without_applying_deltas();
-        keys.sort();
-        assert!(focused || keys.is_empty(), "keys held without focus");
-        keys
+    /// The keys the app sees held in a turn.
+    fn held(input: &mut Input, now: Instant) -> Vec<Key> {
+        let keys = input.turn(now);
+        assert!(keys.focused || keys.down.is_empty(), "held without focus");
+        keys.down.into_iter().collect()
+    }
+
+    #[test]
+    fn keys_have_the_names_the_page_gives_them() {
+        let press: KeyPress = serde_json::from_str(r#"{"k":"1","d":true}"#).unwrap();
+        assert_eq!(press.k, Key::Num1);
+        let beat: Beat =
+            serde_json::from_str(r#"{"down":["ArrowUp","W","Shift"],"focus":true}"#).unwrap();
+        assert_eq!(beat.down, [Key::ArrowUp, Key::W, Key::Other]);
     }
 
     #[test]
     fn a_page_that_stops_talking_lets_go_of_every_key() {
-        let ctx = egui::Context::default();
-        let mut input = Input::new();
+        let mut input = Input::default();
         let t0 = Instant::now();
         input.beat(t0, beat(&[], true));
-        input.key(t0, press("W", true, false));
-        assert_eq!(held(&ctx, &mut input, t0), [egui::Key::W]);
+        input.key(t0, press(Key::W, true, false));
+        assert_eq!(held(&mut input, t0), [Key::W]);
         // Heartbeats keep it: the key is really held.
         let alive = t0 + SILENCE;
-        input.beat(alive, beat(&["W"], true));
-        assert_eq!(held(&ctx, &mut input, alive), [egui::Key::W]);
+        input.beat(alive, beat(&[Key::W], true));
+        assert_eq!(held(&mut input, alive), [Key::W]);
         let frozen = alive + SILENCE + Duration::from_millis(1);
-        assert!(held(&ctx, &mut input, frozen).is_empty());
+        assert!(held(&mut input, frozen).is_empty());
         // The page wakes up with the finger still on the key: neutral until a new press.
-        input.beat(frozen, beat(&["W"], true));
-        assert!(!input.key(frozen, press("W", true, true)));
-        assert!(held(&ctx, &mut input, frozen).is_empty());
-        input.key(frozen, press("W", false, false));
-        input.key(frozen, press("W", true, false));
-        assert_eq!(held(&ctx, &mut input, frozen), [egui::Key::W]);
+        input.beat(frozen, beat(&[Key::W], true));
+        assert!(!input.key(frozen, press(Key::W, true, true)));
+        assert!(held(&mut input, frozen).is_empty());
+        input.key(frozen, press(Key::W, false, false));
+        input.key(frozen, press(Key::W, true, false));
+        assert_eq!(held(&mut input, frozen), [Key::W]);
     }
 
     #[test]
     fn losing_the_window_or_a_key_up_releases_what_was_held() {
-        let ctx = egui::Context::default();
-        let mut input = Input::new();
+        let mut input = Input::default();
         let now = Instant::now();
-        input.beat(now, beat(&[], true));
-        input.key(now, press("ArrowUp", true, false));
-        input.key(now, press("D", true, false));
-        // ⌘ swallowed the key up of D.
-        input.beat(now, beat(&["ArrowUp"], true));
-        assert_eq!(held(&ctx, &mut input, now), [egui::Key::ArrowUp]);
-        input.beat(now, beat(&["ArrowUp"], false));
-        assert!(held(&ctx, &mut input, now).is_empty());
-        input.beat(now, beat(&[], true));
-        input.key(now, press("S", true, false));
-        input.lost();
-        assert!(held(&ctx, &mut input, now).is_empty());
         // Nothing heard at all: there is no focus to fly with.
-        let mut fresh = Input::new();
-        assert!(!fresh.turn(now).focused);
+        assert!(!input.turn(now).focused);
+        input.beat(now, beat(&[], true));
+        input.key(now, press(Key::ArrowUp, true, false));
+        input.key(now, press(Key::D, true, false));
+        // ⌘ swallowed the key up of D.
+        input.beat(now, beat(&[Key::ArrowUp], true));
+        assert_eq!(held(&mut input, now), [Key::ArrowUp]);
+        input.beat(now, beat(&[Key::ArrowUp], false));
+        assert!(held(&mut input, now).is_empty());
+        input.beat(now, beat(&[], true));
+        input.key(now, press(Key::S, true, false));
+        input.lost();
+        assert!(held(&mut input, now).is_empty());
     }
 
     #[test]
-    fn repeats_do_not_ask_for_an_extra_turn_and_the_held_button_expires_too() {
-        let ctx = egui::Context::default();
-        let mut input = Input::new();
+    fn the_app_hears_of_a_focus_that_left_and_came_back_between_two_turns() {
+        let mut input = Input::default();
         let now = Instant::now();
-        assert!(input.key(now, press("L", true, false)));
-        assert!(!input.key(now, press("L", true, true)));
-        assert!(!input.key(now, press("Unidentified", true, false)));
-        let mut hold = beat(&["L"], true);
+        input.beat(now, beat(&[], true));
+        assert!(input.turn(now).focused);
+        input.beat(now, beat(&[], false));
+        input.beat(now, beat(&[], true));
+        assert!(!input.turn(now).focused);
+        assert!(input.turn(now).focused);
+    }
+
+    #[test]
+    fn a_tap_shorter_than_a_turn_counts_once_and_repeats_do_not() {
+        let mut input = Input::default();
+        let now = Instant::now();
+        assert!(input.key(now, press(Key::L, true, false)));
+        assert!(!input.key(now, press(Key::L, true, true)));
+        assert!(input.key(now, press(Key::L, false, false)));
+        assert!(!input.key(now, press(Key::Other, true, false)));
+        let keys = input.turn(now);
+        assert!(keys.down.is_empty());
+        assert_eq!(keys.pressed, [(Key::L, Modifiers::NONE)]);
+        assert!(input.turn(now).pressed.is_empty());
+    }
+
+    #[test]
+    fn the_held_button_expires_too() {
+        let mut input = Input::default();
+        let now = Instant::now();
+        let mut hold = beat(&[], true);
         hold.force = true;
         input.beat(now, hold);
-        ctx.begin_pass(input.turn(now));
-        assert!(ctx.input(|i| i.pointer.primary_down()));
-        ctx.end_pass().drop_without_applying_deltas();
-        ctx.begin_pass(input.turn(now + SILENCE + Duration::from_millis(1)));
-        assert!(!ctx.input(|i| i.pointer.any_down()));
+        input.turn(now);
+        assert!(input.holding());
+        input.turn(now + SILENCE + Duration::from_millis(1));
         assert!(!input.holding());
-        ctx.end_pass().drop_without_applying_deltas();
     }
 }

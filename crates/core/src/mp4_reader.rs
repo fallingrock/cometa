@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 /// Bound the timestamps and metadata kept for one selected recording.
 pub const MAX_TIMELINE_ROWS: usize = 500_000;
 
-/// Fotograma RGB decodificado listo para subir a textura egui.
+/// Fotograma RGB decodificado.
 #[derive(Debug, Clone)]
 pub struct VideoFrame {
     pub width: u32,

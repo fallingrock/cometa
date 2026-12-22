@@ -173,7 +173,7 @@ fn aircraft(app: &mut CometaApp) -> Value {
     json!({"seen": seen, "total": snapshot.contacts.len()})
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "airspace.update" => app.missions.map.enaire.start_update(),
         "airspace.site" => {
@@ -241,9 +241,9 @@ fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -
 #[cfg(test)]
 fn scenes() -> Vec<CometaApp> {
     use cometa_core::enaire::Dataset;
-    let (quiet, _) = super::interaction::isolated_app();
-    let (mut full, ctx) = super::interaction::isolated_app();
-    full.toggle_demo(&ctx);
+    let quiet = super::interaction::isolated_app();
+    let mut full = super::interaction::isolated_app();
+    full.toggle_demo();
     crate::traffic::tick(&mut full);
     crate::weather::tick(&mut full);
     let mut data = Dataset::default();
@@ -260,33 +260,32 @@ mod tests {
     use super::super::interaction::isolated_app;
     use super::*;
 
-    fn run(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) -> Value {
-        command(app, ctx, name, &Args::of(args))
+    fn run(app: &mut CometaApp, name: &str, args: Value) -> Value {
+        command(app, name, &Args::of(args))
             .expect(name)
             .expect(name)
     }
 
     #[test]
     fn a_forbidden_receiver_or_key_is_refused_and_never_stored() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         for url in [
             "https://opensky-network.org/api/states/all",
             "http://user:secret@192.168.1.4/data.json",
         ] {
-            let answer = run(&mut app, &ctx, "traffic.url", json!({"url": url}));
+            let answer = run(&mut app, "traffic.url", json!({"url": url}));
             assert_eq!(answer["refused"], true, "{url}");
             assert!(app.settings.traffic_url.is_empty());
         }
         run(
             &mut app,
-            &ctx,
             "traffic.url",
             json!({"url": "http://127.0.0.1:8080/a.json"}),
         );
         assert_eq!(app.settings.traffic_url, "http://127.0.0.1:8080/a.json");
 
         let secret = "k".repeat(32);
-        run(&mut app, &ctx, "traffic.key", json!({"key": secret}));
+        run(&mut app, "traffic.key", json!({"key": secret}));
         let slices = airspace(&mut app).to_string();
         assert!(!slices.contains(&secret));
         assert!(airspace(&mut app)["traffic"]["hasKey"].as_bool().unwrap());
@@ -302,16 +301,16 @@ mod tests {
                 0o600
             );
         }
-        run(&mut app, &ctx, "traffic.key", json!({"key": ""}));
+        run(&mut app, "traffic.key", json!({"key": ""}));
         assert!(!airspace(&mut app)["traffic"]["hasKey"].as_bool().unwrap());
     }
 
     // What the old map overlay test guarded: the words about each aircraft.
     #[test]
     fn traffic_shows_only_when_asked_for_and_never_makes_up_a_height() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         assert_eq!(aircraft(&mut app), Value::Null);
-        app.toggle_demo(&ctx);
+        app.toggle_demo();
         crate::traffic::tick(&mut app);
         let shown = aircraft(&mut app);
         let seen = shown["seen"].as_array().unwrap();
@@ -326,7 +325,7 @@ mod tests {
 
     #[test]
     fn zones_without_data_say_so_and_old_data_is_said_to_be_old() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         app.missions.map.enaire.data = None;
         assert_eq!(zones(&app)["data"], Value::Null);
         assert_eq!(zones(&app)["overlay"], Value::Null);

@@ -42,7 +42,7 @@ pub(crate) enum ShellEvent {
 }
 
 /// Opens the window and runs until the app has closed. Returns the exit code.
-pub(crate) fn run(opts: AppOptions, size: LogicalSize<f64>, icon: Icon) -> i32 {
+pub(crate) fn run(opts: AppOptions, icon: Icon) -> i32 {
     let log = opts.controller.log.clone();
     // Automated checks of a debug build talk to the page from another browser.
     let hidden = cfg!(debug_assertions) && std::env::var_os("COMETA_NO_WINDOW").is_some();
@@ -65,7 +65,7 @@ pub(crate) fn run(opts: AppOptions, size: LogicalSize<f64>, icon: Icon) -> i32 {
     let home = Rc::new(OnceCell::new());
     // Declared before the view: WebView2 keeps using it until it closes.
     let mut context = WebContext::new(Some(cometa_core::cred::config_dir().join("webview")));
-    let built = window(&events, size, icon).and_then(|window| {
+    let built = window(&events, icon).and_then(|window| {
         let view = (!hidden)
             .then(|| view(&window, &mut context, &proxy, &home))
             .transpose()?;
@@ -156,14 +156,10 @@ fn fit(window: LogicalSize<f64>) -> f64 {
 
 type Failure = Box<dyn std::error::Error>;
 
-fn window(
-    events: &EventLoop<ShellEvent>,
-    size: LogicalSize<f64>,
-    icon: Icon,
-) -> Result<Window, Failure> {
+fn window(events: &EventLoop<ShellEvent>, icon: Icon) -> Result<Window, Failure> {
     let builder = WindowBuilder::new()
         .with_title("Cometa")
-        .with_inner_size(size)
+        .with_inner_size(DESIGN)
         .with_min_inner_size(SMALLEST)
         .with_theme(Some(Theme::Dark))
         .with_background_color(NIGHT)

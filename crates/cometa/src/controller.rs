@@ -1,6 +1,6 @@
 //! Orquestación de la conexión y la sesión de vuelo: BLE/Wi-Fi/UDP en un hilo de trabajo,
 //! `Session` del núcleo en el hilo de la UI, REC/FOTO/CSV/captura, reintentos de AP frío y
-//! remux del .hevc. Port de la parte de `__main__.py` (AppController) adaptado a la UI egui.
+//! remux del .hevc. Port de la parte de `__main__.py` (AppController).
 
 use std::fs::File;
 use std::io::{self, ErrorKind};
@@ -201,7 +201,6 @@ impl Controller {
     }
 
     /// True while the previous Wi-Fi is still being restored after a disconnect.
-    #[allow(dead_code)] // read by the new interface; the banner stage "disconnecting" mirrors it
     pub fn closing(&self) -> bool {
         self.closer.as_ref().is_some_and(|h| !h.is_finished())
     }

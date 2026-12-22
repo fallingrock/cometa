@@ -125,6 +125,10 @@ export const PROBE = `(() => {
       if (/auto|scroll/.test(overflowX + overflowY)) return up
     }
   }
+  // What scrolls goes under the foot of its own column.
+  const sticky = (el) => {
+    for (let up = el; up; up = up.parentElement) if (getComputedStyle(up).position === 'sticky') return true
+  }
   const covered = (el) => {
     const box = el.getBoundingClientRect()
     const port = scroller(el)?.getBoundingClientRect()
@@ -132,7 +136,7 @@ export const PROBE = `(() => {
       const [x, y] = [box.left + box.width * part, box.top + box.height / 2]
       if (port && (x < port.left || x >= port.right || y < port.top || y >= port.bottom)) return false
       const hit = document.elementFromPoint(x, y)
-      return hit && !el.contains(hit) && !hit.contains(el)
+      return hit && !el.contains(hit) && !hit.contains(el) && !(port && sticky(hit))
     })
   }
   for (const el of top.querySelectorAll('button, input, select, textarea, a[href], summary, [role=slider], h1, h2, p, dt, dd, span')) {

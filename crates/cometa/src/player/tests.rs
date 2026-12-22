@@ -2,6 +2,7 @@ use super::*;
 use crate::mission::history;
 use crate::mission::{dt_text, dt_text_ms};
 use cometa_core::mp4::Writer;
+use std::time::Duration;
 use std::{fs, io::Write};
 
 const EPOCH: i64 = 1_791_794_520;
@@ -69,10 +70,10 @@ fn remove_playback_fixture(dir: PathBuf) {
     }
 }
 
-fn wait_for(p: &mut MissionPlayer, m: &Mission, at: f64, ctx: &egui::Context) {
+fn wait_for(p: &mut MissionPlayer, m: &Mission, at: f64) {
     let since = Instant::now();
     loop {
-        p.poll(m, at, ctx);
+        p.poll(m, at);
         if p.picture.is_some() || p.error.is_some() {
             break;
         }
@@ -200,7 +201,6 @@ fn final_stop_holds_the_last_image_and_offers_subtitles_on_the_actual_track() {
     assert_eq!(m.segments().len(), 1);
     assert_eq!(m.reading_at(2.).unwrap().gps, Some([11., 21.]));
     assert!(m.clip_at(end, false).is_none());
-    let ctx = egui::Context::default();
     let mut p = MissionPlayer {
         playing: true,
         last_tick: Some(Instant::now() - Duration::from_secs(1)),
@@ -208,10 +208,10 @@ fn final_stop_holds_the_last_image_and_offers_subtitles_on_the_actual_track() {
         ..Default::default()
     };
     let mut at = end - 0.1;
-    p.advance(&mut at, end, &ctx);
+    p.advance(&mut at, end);
     assert_eq!(at, end);
     assert!(!p.playing);
-    wait_for(&mut p, &m, at, &ctx);
+    wait_for(&mut p, &m, at);
     assert!(p.picture.is_some(), "{:?}", p.error);
     assert!((p.shown_pts.unwrap() - 3.917).abs() < 0.000_001);
     assert_eq!(p.reading(&m, at).0.unwrap().battery, Some(81.));
@@ -285,19 +285,18 @@ fn final_stop_holds_the_last_image_and_offers_subtitles_on_the_actual_track() {
 #[test]
 fn seeking_to_end_preserves_interior_gaps_and_trailing_telemetry() {
     let (dir, mut m) = fixture("endpoints");
-    let ctx = egui::Context::default();
     let mut p = MissionPlayer::default();
     let mut at = 0.;
     for hud in [false, true] {
         p.hud = hud;
         p.seek(&mut at, m.playback_duration());
-        wait_for(&mut p, &m, at, &ctx);
+        wait_for(&mut p, &m, at);
         assert!(p.picture.is_some(), "{:?}", p.error);
         assert_eq!(subtitle_track(&m, at, hud), Some((1, hud)));
         assert!(subtitles::srt(&m, 1, hud).is_ok());
         for gap in [10., 12., 14.999] {
             p.seek(&mut at, gap);
-            p.poll(&m, at, &ctx);
+            p.poll(&m, at);
             assert!(p.picture.is_none() && p.worker.is_none());
             assert!(subtitle_track(&m, at, hud).is_none());
         }
@@ -399,39 +398,38 @@ fn explicit_owner_wins_and_orphan_is_not_claimed_by_a_csv() {
 fn paired_clips_use_presentation_time_and_clear_late_frames() {
     let (dir, m) = fixture("paired");
     check_recordings(&m);
-    let ctx = egui::Context::default();
     let mut p = MissionPlayer::default();
     p.select(&m, 1);
-    wait_for(&mut p, &m, 5., &ctx);
+    wait_for(&mut p, &m, 5.);
     assert_eq!(p.shown_pts, Some(5.), "{:?}", p.error);
     assert_eq!(p.reading(&m, 5.).0.unwrap().battery, Some(87.));
-    p.poll(&m, 12., &ctx);
+    p.poll(&m, 12.);
     assert!(p.picture.is_none() && p.worker.is_none());
     assert_eq!(p.reading(&m, 12.).0.unwrap().battery, Some(87.));
     assert!(!p.reading(&m, 12.).1);
-    wait_for(&mut p, &m, 18., &ctx);
+    wait_for(&mut p, &m, 18.);
     assert_eq!(p.shown_pts, Some(3.));
     p.hud = true;
-    p.poll(&m, 18., &ctx);
+    p.poll(&m, 18.);
     assert!(p.picture.is_none());
-    wait_for(&mut p, &m, 18., &ctx);
+    wait_for(&mut p, &m, 18.);
     assert!(p.worker.as_ref().unwrap().path.ends_with("hud.mp4"));
     let mut cursor = 18.;
     p.playing = true;
     p.seek(&mut cursor, 2.1);
     assert!(p.picture.is_none() && !p.playing);
-    p.poll(&m, cursor, &ctx);
+    p.poll(&m, cursor);
     assert!(p.worker.as_ref().unwrap().pending.is_some());
     let other = Mission::default();
     p.select(&other, 2);
-    p.poll(&other, 0., &ctx);
+    p.poll(&other, 0.);
     assert!(p.picture.is_none() && p.worker.is_none());
     p.select(&m, 3);
-    wait_for(&mut p, &m, 5., &ctx);
+    wait_for(&mut p, &m, 5.);
     assert_eq!(p.shown_pts, Some(5.));
     let mut missing = m.videos[0].clean.clone().unwrap();
     missing.path = dir.join("missing.mp4");
-    assert!(p.load(&missing, 1., &ctx).is_ok());
+    assert!(p.load(&missing, 1.).is_ok());
     assert!(p.picture.is_none());
     p.suspend();
     remove_playback_fixture(dir);
@@ -451,8 +449,7 @@ fn same_duration_replacement_cannot_reuse_old_frame_data_or_subtitles() {
     let changed = "El vídeo ha cambiado. Vuelve a abrir la sesión.";
     assert_eq!(subtitles::srt(&m, 0, false).unwrap_err(), changed);
     let mut p = MissionPlayer::default();
-    let ctx = egui::Context::default();
-    wait_for(&mut p, &m, 5., &ctx);
+    wait_for(&mut p, &m, 5.);
     assert_eq!(p.error.as_deref(), Some(changed));
     assert!(p.picture.is_none() && p.shown_pts.is_none());
     p.suspend();
@@ -740,7 +737,7 @@ fn review_soak() {
         .clamp(10, 7200);
     let mut system = sysinfo::System::new();
     let pid = sysinfo::get_current_pid().unwrap();
-    let (mut app, ctx) = crate::app::interaction::isolated_app();
+    let mut app = crate::app::interaction::isolated_app();
     app.menu_open = true;
     app.menu_tab = Tab::Replay;
     app.missions.refresh = false;
@@ -750,7 +747,7 @@ fn review_soak() {
         } else {
             crate::app::flights::ZONE
         };
-        (zone.command)(app, &ctx, name, &Args::of(args)).unwrap();
+        (zone.command)(app, name, &Args::of(args)).unwrap();
     };
     let seek = |app: &mut CometaApp, to: f64| order(app, "film.seek", json!({"to": to}));
     let original = fs::read(&path).unwrap();
@@ -767,7 +764,7 @@ fn review_soak() {
         app.menu_tab = Tab::Replay;
         order(&mut app, "flights.open", json!({"id": id}));
         while app.missions.review.is_none() {
-            app.web_tick(&ctx);
+            app.web_tick();
             assert!(
                 start.elapsed() < Duration::from_secs(8),
                 "flight never opened"
@@ -782,7 +779,7 @@ fn review_soak() {
             let since = Instant::now();
             seek(&mut app, pos);
             while app.player.picture.is_none() {
-                app.web_tick(&ctx);
+                app.web_tick();
                 assert!(app.player.error.is_none(), "{:?}", app.player.error);
                 assert!(since.elapsed() < Duration::from_secs(8), "timeout at {pos}");
                 std::thread::sleep(Duration::from_millis(1));
@@ -791,7 +788,7 @@ fn review_soak() {
             seek_ms.push(since.elapsed().as_millis());
         }
         seek(&mut app, 12.);
-        app.web_tick(&ctx);
+        app.web_tick();
         assert!(app.player.picture.is_none());
         // A short CI cycle cannot play the entire flight. Approach each
         // boundary on both tracks and let playback cross it without seeking.
@@ -812,7 +809,7 @@ fn review_soak() {
         let mut frame_times = vec![];
         while start.elapsed() < Duration::from_secs_f64(seconds as f64 / 10.) {
             let tick = Instant::now();
-            app.web_tick(&ctx);
+            app.web_tick();
             assert!(app.player.error.is_none(), "{:?}", app.player.error);
             let at = app.missions.cursor_s;
             if (10.0..15.0).contains(&at) {
@@ -848,7 +845,7 @@ fn review_soak() {
         frames += valid_frames;
         // Leaving the page lets go of the decoder.
         app.menu_tab = Tab::Settings;
-        app.web_tick(&ctx);
+        app.web_tick();
         assert!(app.player.worker.is_none() && app.player.picture.is_none() && !app.player.playing);
         order(&mut app, "flights.close", json!({}));
         frame_times.sort_unstable();

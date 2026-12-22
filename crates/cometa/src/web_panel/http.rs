@@ -830,17 +830,8 @@ fn send_json_extra(
     stream.flush()
 }
 
-fn send_file(stream: &mut TcpStream, req: &Request, link: &data::FileLink) -> std::io::Result<()> {
-    send_file_under(CSP, stream, req, link)
-}
-
 /// A file from disk, with byte ranges when the link allows them.
-pub(crate) fn send_file_under(
-    csp: &str,
-    stream: &mut TcpStream,
-    req: &Request,
-    link: &data::FileLink,
-) -> std::io::Result<()> {
+fn send_file(stream: &mut TcpStream, req: &Request, link: &data::FileLink) -> std::io::Result<()> {
     let mut file = File::open(&link.path)?;
     let len = file.metadata()?.len();
     let mut status = 200u16;
@@ -868,7 +859,7 @@ pub(crate) fn send_file_under(
                             let head = format!(
                                 "HTTP/1.1 416 {}\r\nContent-Range: bytes */{len}\r\nContent-Length: 0\r\n{}\r\n",
                                 reason(416),
-                                common_headers(csp, "text/plain", "no-store")
+                                common_headers(CSP, "text/plain", "no-store")
                             );
                             return stream.write_all(head.as_bytes());
                         }
@@ -897,7 +888,7 @@ pub(crate) fn send_file_under(
         "HTTP/1.1 {status} {}\r\nContent-Length: {count}\r\nContent-Disposition: {disposition}; filename=\"{filename}\"\r\nAccept-Ranges: {}\r\n{}{range_header}\r\n",
         reason(status),
         if link.range { "bytes" } else { "none" },
-        common_headers(csp, link.mime, "no-store")
+        common_headers(CSP, link.mime, "no-store")
     );
     stream.write_all(head.as_bytes())?;
     file.seek(SeekFrom::Start(start))?;

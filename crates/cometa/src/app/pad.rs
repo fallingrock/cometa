@@ -200,7 +200,7 @@ fn wizard(app: &mut CometaApp, step: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "pad.source" => {
             let source = match args.str("to")? {
@@ -242,7 +242,7 @@ fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -
 
 #[cfg(test)]
 fn scenes() -> Vec<CometaApp> {
-    let mut checking = super::interaction::isolated_app().0;
+    let mut checking = super::interaction::isolated_app();
     checking.pad_check = Some(Default::default());
     vec![checking]
 }
@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn stick_axes_follow_the_mode_and_the_link() {
-        let mut app = crate::app::interaction::isolated_app().0;
+        let mut app = crate::app::interaction::isolated_app();
         assert_eq!(stick_axes(&app), ["throttle", "yaw", "pitch", "roll"]);
         app.settings.mode = 1;
         // Mode 1 swaps both sticks over Wi-Fi and only the vertical ones over ELRS.
@@ -262,7 +262,7 @@ mod tests {
 
     #[test]
     fn leaving_the_page_ends_the_assistant_and_frees_the_controller() {
-        let mut app = crate::app::interaction::isolated_app().0;
+        let mut app = crate::app::interaction::isolated_app();
         app.pad_wizard = Some(Wizard::new("pad".into(), "Pad".into()));
         app.menu_open = false;
         app.tick_pad_wizard();

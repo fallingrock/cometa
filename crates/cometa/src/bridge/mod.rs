@@ -19,6 +19,7 @@ pub(crate) use server::{Loan, Outbox, INSET, MAIN};
 pub(crate) use server::REPLAY;
 
 use crate::app::{AppOptions, CometaApp};
+use crate::keys::Key;
 use crate::shell::ShellEvent;
 use crate::theme::Tone;
 use cometa_core::awake::Awake;
@@ -39,7 +40,7 @@ const LOST: Duration = Duration::from_millis(1500);
 /// What a page needs to load on a slow computer, before trying once more.
 const RELOAD: Duration = Duration::from_secs(10);
 
-type Job = Box<dyn FnOnce(&mut CometaApp, &egui::Context) + Send>;
+type Job = Box<dyn FnOnce(&mut CometaApp) + Send>;
 
 pub(crate) enum Msg {
     Open(u64, Arc<Outbox>),
@@ -84,7 +85,7 @@ pub(crate) enum FromPage {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub(crate) struct KeyPress {
-    k: String,
+    k: Key,
     d: bool,
     r: bool,
     shift: bool,
@@ -97,7 +98,7 @@ pub(crate) struct KeyPress {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub(crate) struct Beat {
-    down: Vec<String>,
+    down: Vec<Key>,
     focus: bool,
     typing: bool,
     /// The «land now» button.
@@ -150,7 +151,7 @@ pub(crate) struct Zone {
     /// Before the first page: what this part lends by address (`Host::lend`).
     pub(crate) open: fn(&CometaApp),
     pub(crate) slices: &'static [Slice],
-    pub(crate) command: fn(&mut CometaApp, &egui::Context, &str, &Args) -> Answer,
+    pub(crate) command: fn(&mut CometaApp, &str, &Args) -> Answer,
     /// Situations that, together, show every shape its slices can take.
     #[cfg(test)]
     pub(crate) scenes: fn() -> Vec<CometaApp>,
@@ -186,7 +187,7 @@ pub(crate) fn tone(tone: Tone) -> &'static str {
         Tone::Info => "info",
         Tone::Warn => "warn",
         Tone::Danger => "danger",
-        Tone::Neutral | Tone::Quiet | Tone::Off => "idle",
+        Tone::Neutral | Tone::Quiet => "idle",
     }
 }
 
@@ -227,7 +228,6 @@ impl Args {
         self.0.get(name).and_then(Value::as_bool).ok_or(name.into())
     }
     /// Lists and structures.
-    #[allow(dead_code)]
     pub(crate) fn get<T: DeserializeOwned>(&self, name: &str) -> Result<T, String> {
         let value = self.0.get(name).cloned().ok_or(name)?;
         serde_json::from_value(value).map_err(|_| name.into())
@@ -280,7 +280,7 @@ impl Host {
     }
 
     /// Runs on the app's thread, between two turns.
-    pub(crate) fn on_app(&self, job: impl FnOnce(&mut CometaApp, &egui::Context) + Send + 'static) {
+    pub(crate) fn on_app(&self, job: impl FnOnce(&mut CometaApp) + Send + 'static) {
         let _ = self.app.send(Msg::Run(Box::new(job)));
     }
 
@@ -311,7 +311,7 @@ impl Host {
         let host = self.clone();
         self.window(ShellEvent::Main(Box::new(move |window| {
             if let Some(path) = build(rfd::FileDialog::new().set_parent(window)) {
-                host.on_app(move |app, _| done(app, path));
+                host.on_app(move |app| done(app, path));
             }
         })));
     }
@@ -345,15 +345,14 @@ pub(crate) fn start(
 }
 
 fn run(opts: AppOptions, host: Host, inbox: &Receiver<Msg>) {
-    let ctx = egui::Context::default();
     let mut app = CometaApp::new(opts);
     app.host = host;
     for zone in ZONES {
         (zone.open)(&app);
     }
-    let mut desk = Desk::new(ctx);
+    let mut desk = Desk::new();
     let mut due = Instant::now();
-    while !desk.finished {
+    while !app.leaving {
         match inbox.recv_timeout(due.saturating_duration_since(Instant::now())) {
             Ok(message) => desk.receive(&mut app, message),
             Err(RecvTimeoutError::Timeout) => {
@@ -372,7 +371,6 @@ fn run(opts: AppOptions, host: Host, inbox: &Receiver<Msg>) {
 
 /// The app's side of the open page.
 struct Desk {
-    ctx: egui::Context,
     input: input::Input,
     page: Option<u64>,
     asked: HashSet<String>,
@@ -383,22 +381,19 @@ struct Desk {
     /// Since the app is up. None once the first page has said hello.
     born: Option<Instant>,
     zoom: f32,
-    finished: bool,
     awake: Awake,
 }
 
 impl Desk {
-    fn new(ctx: egui::Context) -> Self {
+    fn new() -> Self {
         Self {
-            ctx,
-            input: input::Input::new(),
+            input: input::Input::default(),
             page: None,
             asked: HashSet::new(),
             sent: HashMap::new(),
             reload: None,
             born: Some(Instant::now()),
             zoom: 1.,
-            finished: false,
             awake: Awake::default(),
         }
     }
@@ -430,12 +425,12 @@ impl Desk {
             // A page that already lost the link has nothing left to say.
             Msg::Closed(_) | Msg::Page(..) => {}
             Msg::Quit => {
-                self.input.close();
+                app.request_exit();
                 self.turn(app);
             }
             Msg::Fullscreen(on) => app.window_is_fullscreen(on),
             Msg::Run(job) => {
-                job(app, &self.ctx);
+                job(app);
                 self.push(app, true);
             }
         }
@@ -451,7 +446,7 @@ impl Desk {
                 self.push(app, true);
             }
             FromPage::C { id, n, a } => {
-                let answer = obey(app, &self.ctx, &n, a);
+                let answer = obey(app, &n, a);
                 self.push(app, true);
                 let reply = match answer {
                     Ok(value) => json!({"t": "r", "id": id, "ok": true, "v": value}),
@@ -478,34 +473,10 @@ impl Desk {
             app.host.window(ShellEvent::Reload);
             self.reload = Some(now + RELOAD);
         }
-        let raw = self.input.turn(now);
+        app.keys = self.input.turn(now);
         app.page.typing = self.input.typing();
         app.page.force = self.input.holding();
-        let mut leaving = raw
-            .viewports
-            .values()
-            .any(|window| window.close_requested());
-        self.ctx.begin_pass(raw);
-        app.web_tick(&self.ctx);
-        let out = self.ctx.end_pass();
-        let commands: Vec<_> = out
-            .viewport_output
-            .values()
-            .flat_map(|window| window.commands.iter().cloned())
-            .collect();
-        out.drop_without_applying_deltas();
-        for command in commands {
-            match command {
-                egui::ViewportCommand::Fullscreen(on) => {
-                    app.host.window(ShellEvent::Fullscreen(on));
-                }
-                egui::ViewportCommand::CancelClose => leaving = false,
-                // Asks the app again on its next turn, as closing the window does.
-                egui::ViewportCommand::Close => self.input.close(),
-                _ => {}
-            }
-        }
-        self.finished |= leaving;
+        app.web_tick();
         let zoom = app.settings.ui_zoom;
         if zoom != self.zoom {
             self.zoom = zoom;
@@ -549,12 +520,7 @@ impl Desk {
 }
 
 /// Runs one command of the page.
-fn obey(
-    app: &mut CometaApp,
-    ctx: &egui::Context,
-    name: &str,
-    args: Map<String, Value>,
-) -> Result<Value, String> {
+fn obey(app: &mut CometaApp, name: &str, args: Map<String, Value>) -> Result<Value, String> {
     // A question on screen owns every order, as it owns every key: the button
     // was pressed on a page that had not shown it yet.
     if app.asking() && name != "confirm" {
@@ -562,7 +528,7 @@ fn obey(
     }
     let args = Args(args);
     for zone in ZONES {
-        if let Some(value) = (zone.command)(app, ctx, name, &args)? {
+        if let Some(value) = (zone.command)(app, name, &args)? {
             return Ok(value);
         }
     }

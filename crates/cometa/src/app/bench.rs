@@ -526,7 +526,7 @@ fn save_report(app: &mut CometaApp) {
                 let json = serde_json::to_string_pretty(&json).unwrap_or_default();
                 let written = std::fs::write(&path, md)
                     .and_then(|()| std::fs::write(path.with_extension("json"), json));
-                host.on_app(move |app, _| match written {
+                host.on_app(move |app| match written {
                     Ok(()) => app.toast(text("Informe guardado"), Tone::Ok),
                     Err(e) => {
                         app.toast(fill("No se pudo guardar el informe: ~", &[&e]), Tone::Warn)
@@ -558,7 +558,7 @@ fn download(app: &mut CometaApp) {
     );
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     let live = || app.banco.state().phase == Phase::Live;
     match name {
         "bench.axes" => match args.str("do")? {

@@ -442,21 +442,6 @@ mod tests {
     }
 
     #[test]
-    fn neo_pairing_prompt_translates_both_lines() {
-        let (title, _, body) =
-            crate::format::connection_summary(None, "ble_button", "", false, 0.0);
-        assert_eq!(body.lines().count(), 2);
-        for (lang, (tag, _)) in LANGS.iter().enumerate().skip(1) {
-            assert_ne!(translate(&title, lang), title, "{tag}");
-            let translated = translate(&body, lang);
-            assert_eq!(translated.lines().count(), 2, "{tag}");
-            for (original, line) in body.lines().zip(translated.lines()) {
-                assert_ne!(original, line, "{tag}");
-            }
-        }
-    }
-
-    #[test]
     fn preflight_and_vision_feedback_translate_each_component() {
         for (lang, (tag, _)) in LANGS.iter().enumerate().skip(1) {
             for source in [

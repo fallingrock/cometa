@@ -8,7 +8,7 @@
 use crate::app::CometaApp;
 use crate::bridge::{slice, Loan, Zone};
 use crate::map_studio::bundled;
-use crate::minimap::revisions;
+use crate::minimap::maps_revision;
 use cometa_core::atlas::dem::{self, DemStore};
 use cometa_core::atlas::packs::{self, Area, Pack, WORLD};
 use cometa_core::atlas::{self, cartography, Layer, Point, Sheet};
@@ -50,7 +50,7 @@ pub(crate) const ZONE: Zone = Zone {
         slice("basemap", 250, basemap),
         slice("spots", 200, crate::minimap::spots),
     ],
-    command: |_, _, _, _| Ok(None),
+    command: |_, _, _| Ok(None),
     #[cfg(test)]
     scenes: tests::scenes,
 };
@@ -326,7 +326,7 @@ impl Shelf {
     /// The last known state of the folder. A change is read on another thread.
     fn files(self: &Arc<Self>) -> Arc<Files> {
         let files = Arc::clone(&lock(&self.files));
-        let now = revisions().maps();
+        let now = maps_revision();
         if files.revision != Some(now) && !self.reading.swap(true, Ordering::AcqRel) {
             let shelf = Arc::clone(self);
             std::thread::spawn(move || {
@@ -586,7 +586,7 @@ mod tests {
 
     /// A computer with every kind of map, and one with none.
     pub(super) fn scenes() -> Vec<CometaApp> {
-        let now = revisions().maps();
+        let now = maps_revision();
         let bare = || Files::read(Path::new("/nowhere"), now);
         let around = |layer| Sheet::new(layer, HOME);
         let photo = |sheet: Sheet| Photo {
@@ -607,7 +607,7 @@ mod tests {
         full.photos[2].push(photo(around(Layer::Forest)));
         [bare(), full, Files::default()]
             .map(|files| {
-                let mut app = crate::app::interaction::isolated_app().0;
+                let mut app = crate::app::interaction::isolated_app();
                 app.basemap = shelf(files);
                 app
             })

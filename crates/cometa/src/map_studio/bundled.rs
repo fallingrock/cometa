@@ -17,10 +17,6 @@ const WIDE_NW: Point = [
     WORLD / 2. - 49_320. * WIDE_TILE,
 ];
 
-pub(crate) fn covers([x, y]: Point) -> bool {
-    (NW[0]..=NW[0] + SPAN).contains(&x) && (NW[1] - SPAN..=NW[1]).contains(&y)
-}
-
 /// The aerial photo that covers a box of the simulator's surroundings: its
 /// name, its north-west corner and its side, in projected metres.
 pub(crate) fn photo([x, y]: Point, wide: f64, high: f64) -> Option<(&'static str, Point, f64)> {
@@ -57,7 +53,6 @@ pub(crate) fn lend(name: &str) -> Option<crate::bridge::Loan> {
 // origin. It is suitable for the example only. Never feed these interpolated
 // values back into navigation, clearance checks, or plan exports.
 const M_PER_DEG: f64 = 111_320.;
-pub(crate) const CREDIT: &str = "PNOA · MDT05 · IGN/CNIG · CC BY 4.0 scne.es";
 use cometa_core::{demo::HOME, demo_world::World};
 
 pub(crate) fn elevation([lat, lon]: Point) -> Option<f64> {
@@ -103,15 +98,15 @@ mod tests {
             Some(World::bundled().home_h + World::bundled().ground_h(0., 0.))
         );
         assert_eq!(elevation([HOME[0] + 0.01, HOME[1]]), None);
-        assert!(covers(atlas::project(cometa_core::demo::HOME)));
-        assert!(!covers(atlas::project([41., -4.])));
+        let fine = |at| photo(atlas::project(at), 0., 0.).is_some_and(|(_, nw, _)| nw == NW);
+        assert!(fine(HOME) && !fine([41., -4.]));
         for row in include_str!("../../../../docs/examples/oaks.csv")
             .lines()
             .skip(1)
         {
             let mut cols = row.split(',').skip(1);
             let xy = std::array::from_fn(|_| cols.next().unwrap().parse().unwrap());
-            assert!(covers(atlas::project(xy)));
+            assert!(fine(xy));
         }
     }
 }

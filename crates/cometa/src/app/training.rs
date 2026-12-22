@@ -556,12 +556,12 @@ fn playhead(app: &mut CometaApp) -> Value {
 
 /// The manual exercise: the same two confirmations are not needed, the pilot
 /// flies it and nothing moves by itself.
-fn practise(app: &mut CometaApp, ctx: &egui::Context) {
-    if app.confirm.is_some() || app.bench.is_some() || !app.window_focused {
+fn practise(app: &mut CometaApp) {
+    if app.confirm.is_some() || app.bench.is_some() || !app.keys.focused {
         return;
     }
     if matches!(app.lesson_source(), Source::Offline) {
-        app.toggle_demo(ctx);
+        app.toggle_demo();
     }
     let Some(demo) = &app.demo else { return };
     let why = if demo.video.is_some() || demo.fpv.is_none() {
@@ -581,7 +581,7 @@ fn practise(app: &mut CometaApp, ctx: &egui::Context) {
     app.start_manual_practice();
 }
 
-fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     let at = || Ok::<_, String>([args.num("lon")?, args.num("lat")?]);
     let here = |app: &CometaApp, place| Frame::new(&start(app).pose()).local(place);
     match name {
@@ -666,9 +666,9 @@ fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) ->
                 return DONE;
             }
             if app.autopilot.drill {
-                practise(app, ctx);
+                practise(app);
             } else {
-                app.prepare_lesson(ctx, app.autopilot.task);
+                app.prepare_lesson(app.autopilot.task);
             }
         }
         "pilot.fix" => match app.demo.as_ref().and_then(fix) {
@@ -697,7 +697,7 @@ fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) ->
             }
             app.set_lesson_review(false);
             if name == "pilot.repeat" {
-                app.prepare_lesson(ctx, task);
+                app.prepare_lesson(task);
             }
         }
         "pilot.delete" => app.delete_lesson(),

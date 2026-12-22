@@ -8,9 +8,7 @@ use cometa_core::detect::{
     manifest::Availability,
     Catalog, DetectMode, Detector, Discovered, SafeDetector,
 };
-use cometa_core::{
-    runtime::io, sync::lock, sync::RevisionBus, transfer::Transfer, video::RgbFrame,
-};
+use cometa_core::{runtime::io, sync::lock, transfer::Transfer, video::RgbFrame};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::{collections::HashMap, thread::JoinHandle};
@@ -319,7 +317,7 @@ impl Library {
         lock(&self.pictures).remove(id);
     }
 
-    pub fn poll(&mut self, revisions: &RevisionBus) -> Option<Result<Done, String>> {
+    pub fn poll(&mut self) -> Option<Result<Done, String>> {
         if self.sizing.as_ref().is_some_and(|j| j.is_finished()) {
             self.capacity = self.sizing.take().and_then(|j| j.join().ok());
         }
@@ -354,8 +352,6 @@ impl Library {
         Some(result.map(|(catalog, installed, done)| {
             self.catalog = Arc::new(catalog);
             self.installed = installed;
-            // Download, import, activation or removal all change the library.
-            revisions.bump_models();
             // An import or a weight switch changes what this id runs: old trials go.
             if let Some(id) = &done.0 {
                 self.forget(id);

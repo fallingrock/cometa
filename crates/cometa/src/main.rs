@@ -7,8 +7,6 @@
 //! `--selftest` y `--headless` escriben en stdout solo si se redirige, y PowerShell no los
 //! espera con `&` (usar `Start-Process -Wait` o un .bat).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// Logic whose web screen is still being written. Goes away with the last one.
-#![allow(dead_code)]
 
 mod app;
 mod autopilot;
@@ -27,6 +25,7 @@ mod forest_cli;
 mod format;
 mod guide_replay;
 mod i18n;
+mod keys;
 mod lab;
 mod layout;
 mod menu;
@@ -334,7 +333,6 @@ fn selftest() -> i32 {
         "[selftest] HID Legion: {}",
         cometa_core::legion_hid::status_line()
     );
-    println!("[selftest] FUENTES: Inter y Geist Mono integradas, Menlo donde esté disponible");
     println!(
         "[selftest] SIN PROBAR: Bluetooth, enlace Wi-Fi con el dron, telemetría y vídeo en directo"
     );
@@ -356,31 +354,9 @@ fn run_gui(
     // Resolve the process-wide language once, before building any windows.
     // Constructing a view must not reset other views to the host's locale.
     i18n::init();
-    let start_menu = std::env::var("COMETA_MENU")
-        .ok()
-        .and_then(|v| match v.as_str() {
-            "conexion" => Some(menu::Tab::Connection),
-            "ajustes" => Some(menu::Tab::Settings),
-            "registro" => Some(menu::Tab::Log),
-            "replay" => Some(menu::Tab::Replay),
-            "mando" => Some(menu::Tab::Pad),
-            "fauna" => Some(menu::Tab::Fauna),
-            "asistente" => Some(menu::Tab::Assistant),
-            "autopilot" => Some(menu::Tab::Autopilot),
-            _ => None,
-        });
-    let start_replay = std::env::var_os("COMETA_REPLAY").map(PathBuf::from);
     let demo_close_s = std::env::var("COMETA_DEMO_CLOSE")
         .ok()
         .and_then(|v| v.trim().parse::<f64>().ok());
-    // COMETA_SIZE=960x600 opens the smallest window, to check the layout.
-    let inner_size = std::env::var("COMETA_SIZE")
-        .ok()
-        .and_then(|v| {
-            let (w, h) = v.split_once('x')?;
-            Some((w.trim().parse::<f64>().ok()?, h.trim().parse::<f64>().ok()?))
-        })
-        .unwrap_or((1280.0, 800.0));
     shell::run(
         AppOptions {
             args,
@@ -388,10 +364,7 @@ fn run_gui(
             controller,
             demo_close_s,
             settings_path,
-            start_menu,
-            start_replay,
         },
-        inner_size.into(),
         window_icon(),
     )
 }

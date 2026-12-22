@@ -128,7 +128,7 @@ fn pairing(app: &CometaApp) -> Value {
     })
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "links.panel" => {
             let on = args.bool("on")?;
@@ -232,15 +232,15 @@ fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -
 
 #[cfg(test)]
 fn scenes() -> Vec<CometaApp> {
-    let plain = super::interaction::isolated_app().0;
-    let mut full = super::interaction::isolated_app().0;
+    let plain = super::interaction::isolated_app();
+    let mut full = super::interaction::isolated_app();
     full.settings.web_panel_enabled = true;
     full.settings.web_panel_port = 0;
     full.web_panel.sync(&full.settings);
     full.web_panel.pretend_device("a", "Phone", 0);
     full.cloud_panel
         .pretend_linked(95 * 1024 * 1024, 100 * 1024 * 1024);
-    let mut broken = super::interaction::isolated_app().0;
+    let mut broken = super::interaction::isolated_app();
     broken.settings.web_panel_enabled = true;
     broken.settings.web_panel_port = 1;
     broken.web_panel.sync(&broken.settings);
@@ -252,21 +252,21 @@ mod tests {
     use super::*;
     use crate::app::interaction::demo_app;
 
-    fn ask(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) -> Value {
-        command(app, ctx, name, &Args::of(args))
+    fn ask(app: &mut CometaApp, name: &str, args: Value) -> Value {
+        command(app, name, &Args::of(args))
             .unwrap()
             .unwrap_or_else(|| panic!("{name} is not of this zone"))
     }
 
     #[test]
     fn an_out_of_range_port_is_refused_instead_of_replaced() {
-        let (mut app, ctx, dir) = demo_app("links-port");
+        let (mut app, dir) = demo_app("links-port");
         for port in [80, 70000] {
-            let answer = ask(&mut app, &ctx, "links.port", json!({"port": port}));
+            let answer = ask(&mut app, "links.port", json!({"port": port}));
             assert!(answer["error"].is_string());
             assert_eq!(app.settings.web_panel_port, 8090);
         }
-        let answer = ask(&mut app, &ctx, "links.port", json!({"port": 9000}));
+        let answer = ask(&mut app, "links.port", json!({"port": 9000}));
         assert!(answer["error"].is_null());
         assert_eq!(app.settings.web_panel_port, 9000);
         let _ = std::fs::remove_dir_all(dir);
@@ -274,34 +274,29 @@ mod tests {
 
     #[test]
     fn codes_and_tokens_are_never_in_the_slice() {
-        let (mut app, ctx, dir) = demo_app("links-secrets");
+        let (mut app, dir) = demo_app("links-secrets");
         app.settings.web_panel_port = 0;
         app.settings.web_panel_scope = WebPanelScope::Local;
-        ask(&mut app, &ctx, "links.panel", json!({"on": true}));
+        ask(&mut app, "links.panel", json!({"on": true}));
         app.cloud_panel.pretend_linked(1, 2);
         let seen = links(&mut app).to_string();
         assert!(!seen.contains("secret-token"), "{seen}");
         assert!(!seen.contains("code\":"), "{seen}");
         // Only for this computer: there is nothing to pair.
-        assert!(ask(&mut app, &ctx, "links.pairing", json!({})).is_null());
+        assert!(ask(&mut app, "links.pairing", json!({})).is_null());
         assert_eq!(links(&mut app)["panel"]["state"], "active");
-        ask(&mut app, &ctx, "links.panel", json!({"on": false}));
+        ask(&mut app, "links.panel", json!({"on": false}));
         assert_eq!(links(&mut app)["panel"]["state"], "off");
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn the_live_card_needs_its_own_consent() {
-        let (mut app, ctx, dir) = demo_app("links-live");
+        let (mut app, dir) = demo_app("links-live");
         app.cloud_panel.pretend_linked(1, 2);
-        ask(&mut app, &ctx, "cloud.on", json!({"on": true}));
+        ask(&mut app, "cloud.on", json!({"on": true}));
         assert!(!app.cloud_panel.live_due(&app.settings));
-        ask(
-            &mut app,
-            &ctx,
-            "cloud.option",
-            json!({"key": "live", "on": true}),
-        );
+        ask(&mut app, "cloud.option", json!({"key": "live", "on": true}));
         assert!(app.cloud_panel.live_due(&app.settings));
         let _ = std::fs::remove_dir_all(dir);
     }

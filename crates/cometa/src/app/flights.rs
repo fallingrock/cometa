@@ -116,7 +116,7 @@ fn picture(path: &Path, thumb: bool) -> Option<Vec<u8>> {
 }
 
 /// Every turn: what the page needs read, the film and what finished in the background.
-pub(super) fn tick(app: &mut CometaApp, ctx: &egui::Context) {
+pub(super) fn tick(app: &mut CometaApp) {
     let here = app.menu_open
         && app.menu_tab == Tab::Replay
         && !app.map_studio.open
@@ -127,9 +127,9 @@ pub(super) fn tick(app: &mut CometaApp, ctx: &egui::Context) {
     }
     app.flights.here = here;
     if here {
-        app.missions.poll(ctx);
+        app.missions.poll();
     } else {
-        app.missions.poll_selection(ctx);
+        app.missions.poll_selection();
     }
     if let Some(done) = app.player.poll_export(app.missions.selection) {
         match done {
@@ -141,7 +141,7 @@ pub(super) fn tick(app: &mut CometaApp, ctx: &egui::Context) {
             Err(why) => app.toast(t(why).to_owned(), Tone::Warn),
         }
     }
-    super::film::tick(app, ctx, here && app.flights.open);
+    super::film::tick(app, here && app.flights.open);
 }
 
 /// Sends the newest picture of the film once to each page.
@@ -227,7 +227,7 @@ fn review(app: &mut CometaApp) -> Value {
     })
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "flights.open" => {
             let id = args.str("id")?;
@@ -409,16 +409,16 @@ fn write(
 
 #[cfg(test)]
 fn scenes() -> Vec<CometaApp> {
-    let mut apps = vec![super::interaction::isolated_app().0];
-    let (mut list_app, _) = super::interaction::isolated_app();
+    let mut apps = vec![super::interaction::isolated_app()];
+    let mut list_app = super::interaction::isolated_app();
     list_app.missions.refresh = false;
     list_app.journal.live = Some(tests::flight(3));
     apps.push(list_app);
-    let (mut ready, _) = super::interaction::isolated_app();
+    let mut ready = super::interaction::isolated_app();
     tests::open(&mut ready, tests::flight(8));
     ready.flights.saved = Some(PathBuf::from("vuelo/cometa-review.json"));
     apps.push(ready);
-    let (mut failed, _) = super::interaction::isolated_app();
+    let mut failed = super::interaction::isolated_app();
     failed.missions.refresh = false;
     failed.missions.import_error = true;
     apps.push(failed);
@@ -479,17 +479,17 @@ pub(crate) mod tests {
         app.flights.open = true;
     }
 
-    fn run(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) -> Answer {
-        command(app, ctx, name, &Args::of(args))
+    fn run(app: &mut CometaApp, name: &str, args: Value) -> Answer {
+        command(app, name, &Args::of(args))
     }
 
     #[test]
     fn a_flight_opens_by_its_opaque_id_and_nothing_else() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         app.missions.history = vec![Arc::new(flight(4))];
         app.missions.refresh = false;
         for bad in [json!({}), json!({"id": "../secret"}), json!({"id": 3})] {
-            assert!(run(&mut app, &ctx, "flights.open", bad).is_err());
+            assert!(run(&mut app, "flights.open", bad).is_err());
         }
         assert!(!app.flights.open);
         let shown = list(&mut app);
@@ -498,9 +498,9 @@ pub(crate) mod tests {
             panic!("the rows are lent");
         };
         let rows: Value = serde_json::from_slice(&rows).unwrap();
-        run(&mut app, &ctx, "flights.open", json!({"id": rows[0]["id"]})).unwrap();
+        run(&mut app, "flights.open", json!({"id": rows[0]["id"]})).unwrap();
         assert!(app.flights.open && app.missions.is_loading());
-        run(&mut app, &ctx, "flights.close", json!({})).unwrap();
+        run(&mut app, "flights.close", json!({})).unwrap();
         assert!(!app.flights.open && app.missions.chosen.is_none());
         // An old revision of the list is not served as the new one.
         assert!(lend(&app.flights.lent, "rows-99.json").is_none());
@@ -508,7 +508,7 @@ pub(crate) mod tests {
 
     #[test]
     fn photos_are_only_lent_for_the_flight_on_screen() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("foto.png");
         image::RgbImage::from_pixel(8, 8, image::Rgb([200, 10, 10]))
@@ -536,7 +536,7 @@ pub(crate) mod tests {
     #[cfg(unix)]
     #[test]
     fn a_photo_that_is_a_link_is_neither_shown_nor_opened() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         let dir = tempfile::tempdir().unwrap();
         let [real, link] = ["real.png", "link.png"].map(|name| dir.path().join(name));
         image::RgbImage::new(8, 8).save(&real).unwrap();
@@ -551,7 +551,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_report_is_offered_and_opened_only_for_its_own_flight() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         // Its own id: other tests write the report of the same flight at the same time.
         let mut own = flight(4);
         own.id = "flight-report".into();
@@ -564,13 +564,7 @@ pub(crate) mod tests {
         let pdf = target(&app, "pdf", 0).unwrap().unwrap();
         assert!(pdf.ends_with("report.pdf"));
         assert!(target(&app, "anything", 0).is_err());
-        assert!(run(
-            &mut app,
-            &ctx,
-            "review.open",
-            json!({"what": "/etc/passwd"})
-        )
-        .is_err());
+        assert!(run(&mut app, "review.open", json!({"what": "/etc/passwd"})).is_err());
         // The report of another flight is never this one's.
         let mut other = flight(4);
         other.id = "flight-other".into();
@@ -582,10 +576,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_report_is_asked_for_once_however_often_it_is_pressed() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         open(&mut app, flight(4));
         for _ in 0..3 {
-            run(&mut app, &ctx, "review.export", json!({})).unwrap();
+            run(&mut app, "review.export", json!({})).unwrap();
         }
         app.journal.close();
         assert_eq!(app.flights.exporting, Some(app.missions.selection));
@@ -594,7 +588,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_save_dialog_answered_after_changing_flight_writes_nothing() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         open(&mut app, flight(4));
         let dir = tempfile::tempdir().unwrap();
         let (m, review) = (
@@ -626,11 +620,11 @@ pub(crate) mod tests {
 
     #[test]
     fn the_journal_switch_says_what_it_will_do() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         for on in [false, true] {
-            run(&mut app, &ctx, "flights.journal", json!({"on": on})).unwrap();
+            run(&mut app, "flights.journal", json!({"on": on})).unwrap();
             assert_eq!(list(&mut app)["journal"]["on"], on);
         }
-        assert!(run(&mut app, &ctx, "flights.journal", json!({})).is_err());
+        assert!(run(&mut app, "flights.journal", json!({})).is_err());
     }
 }

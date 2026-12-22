@@ -16,7 +16,7 @@ pub(crate) const ZONE: Zone = Zone {
 const STEPS: [f64; 4] = [-10., -1., 1., 10.];
 
 /// Every turn. `watching`: the page shows the chosen flight.
-pub(super) fn tick(app: &mut CometaApp, ctx: &egui::Context, watching: bool) {
+pub(super) fn tick(app: &mut CometaApp, watching: bool) {
     let chosen = app
         .missions
         .chosen
@@ -29,12 +29,12 @@ pub(super) fn tick(app: &mut CometaApp, ctx: &egui::Context, watching: bool) {
     };
     let length = review.duration_s;
     app.player.select(&m, app.missions.selection);
-    app.player.advance(&mut app.missions.cursor_s, length, ctx);
+    app.player.advance(&mut app.missions.cursor_s, length);
     // In the air every core of the computer belongs to the flight.
     if app.maybe_flying() {
         app.player.release_film();
     } else {
-        app.player.poll(&m, app.missions.cursor_s, ctx);
+        app.player.poll(&m, app.missions.cursor_s);
     }
     super::flights::send_picture(app);
 }
@@ -93,7 +93,7 @@ fn film(app: &mut CometaApp) -> Value {
     })
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     if !name.starts_with("film.") {
         return Ok(None);
     }
@@ -154,7 +154,7 @@ fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -
 #[cfg(test)]
 fn scenes() -> Vec<CometaApp> {
     let of = |m: crate::mission::Mission, at: f64| {
-        let (mut app, _) = super::interaction::isolated_app();
+        let mut app = super::interaction::isolated_app();
         super::flights::tests::open(&mut app, m);
         app.missions.cursor_s = at;
         app
@@ -168,7 +168,7 @@ fn scenes() -> Vec<CometaApp> {
         };
     }
     vec![
-        super::interaction::isolated_app().0,
+        super::interaction::isolated_app(),
         of(super::flights::tests::flight(8), 2.),
         of(blind, 12.),
     ]
@@ -181,13 +181,13 @@ mod tests {
     use crate::app::interaction::isolated_app;
     use crate::mission::Sample;
 
-    fn run(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) -> Answer {
-        command(app, ctx, name, &Args::of(args))
+    fn run(app: &mut CometaApp, name: &str, args: Value) -> Answer {
+        command(app, name, &Args::of(args))
     }
 
     #[test]
     fn steps_and_the_exact_clock_never_pass_either_end() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         open(&mut app, flight(26));
         for (name, args, at) in [
             ("film.seek", json!({"to": 0.3}), 0.3),
@@ -201,12 +201,12 @@ mod tests {
             ("film.goto", json!({"text": " 0:11,9 "}), 11.9),
             ("film.goto", json!({"text": "25.000"}), 25.),
         ] {
-            run(&mut app, &ctx, name, args.clone()).unwrap();
+            run(&mut app, name, args.clone()).unwrap();
             assert_eq!(app.missions.cursor_s, at, "{name} {args}");
         }
         // A time that cannot be read is said, never clamped into another one.
         for bad in ["25.001", "1e1", "0:60", "", "-0"] {
-            let said = run(&mut app, &ctx, "film.goto", json!({"text": bad}));
+            let said = run(&mut app, "film.goto", json!({"text": bad}));
             assert_eq!(said, Ok(Some(json!(false))), "{bad}");
             assert_eq!(app.missions.cursor_s, 25.);
         }
@@ -216,31 +216,31 @@ mod tests {
             ("film.seek", json!({"to": null})),
             ("film.event", json!({"n": 0})),
         ] {
-            assert!(run(&mut app, &ctx, bad.0, bad.1).is_err(), "{}", bad.0);
+            assert!(run(&mut app, bad.0, bad.1).is_err(), "{}", bad.0);
         }
     }
 
     #[test]
     fn playing_stops_at_the_end_starts_over_and_pauses_on_leaving_the_page() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         open(&mut app, flight(4));
-        tick(&mut app, &ctx, true);
-        run(&mut app, &ctx, "film.seek", json!({"to": 3})).unwrap();
-        run(&mut app, &ctx, "film.play", json!({"on": true})).unwrap();
+        tick(&mut app, true);
+        run(&mut app, "film.seek", json!({"to": 3})).unwrap();
+        run(&mut app, "film.play", json!({"on": true})).unwrap();
         assert_eq!(app.missions.cursor_s, 0., "3 s is the end of this flight");
-        tick(&mut app, &ctx, true);
+        tick(&mut app, true);
         assert!(app.player.playing);
-        tick(&mut app, &ctx, false);
+        tick(&mut app, false);
         assert!(!app.player.playing);
-        run(&mut app, &ctx, "film.speed", json!({"x": 4})).unwrap();
-        run(&mut app, &ctx, "film.play", json!({"on": true})).unwrap();
+        run(&mut app, "film.speed", json!({"x": 4})).unwrap();
+        run(&mut app, "film.play", json!({"on": true})).unwrap();
         assert_eq!(film(&mut app)["speed"], 4.);
         assert_eq!(film(&mut app)["playing"], true);
     }
 
     #[test]
     fn a_stale_or_missing_fix_is_never_shown_as_where_the_aircraft_is() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let mut m = flight(12);
         m.samples[3].link_age_ms = Some(5000.);
         m.samples[4].gps = None;
@@ -248,7 +248,7 @@ mod tests {
         m.samples[6].gps = Some([91., 5.]);
         open(&mut app, m);
         let at = |app: &mut CometaApp, s: f64| {
-            run(app, &ctx, "film.seek", json!({"to": s})).unwrap();
+            run(app, "film.seek", json!({"to": s})).unwrap();
             film(app)
         };
         let good = at(&mut app, 1.);
@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn a_moment_pauses_and_a_gap_is_inspected_in_its_interior() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let mut m = flight(4);
         for s in [10., 11.] {
             m.samples.push(Sample {
@@ -278,8 +278,8 @@ mod tests {
             });
         }
         open(&mut app, m);
-        run(&mut app, &ctx, "film.play", json!({"on": true})).unwrap();
-        run(&mut app, &ctx, "film.event", json!({"n": 0})).unwrap();
+        run(&mut app, "film.play", json!({"on": true})).unwrap();
+        run(&mut app, "film.event", json!({"n": 0})).unwrap();
         assert!(!app.player.playing);
         assert_eq!(app.missions.cursor_s, 6.5);
         let shown = film(&mut app);
@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn flying_for_real_releases_the_film() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         open(&mut app, flight(4));
         app.player.picture = Some(Arc::new(cometa_core::video::RgbFrame {
             rgb: vec![0; 3],
@@ -299,7 +299,7 @@ mod tests {
         }));
         app.snapshot.landing_active = true;
         assert!(app.maybe_flying());
-        tick(&mut app, &ctx, true);
+        tick(&mut app, true);
         assert!(app.player.picture.is_none());
     }
 }

@@ -80,7 +80,7 @@ fn choice(args: &Args, of: usize) -> Result<usize, String> {
         .ok_or("to".into())
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     let demo = app.demo.is_some();
     // Quality cannot change under a publisher that is already running.
     let idle = !app.stream.live() && !app.stream.interrupted();
@@ -120,7 +120,7 @@ fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -
 #[cfg(test)]
 fn scenes() -> Vec<CometaApp> {
     let at = |step| {
-        let mut app = super::interaction::isolated_app().0;
+        let mut app = super::interaction::isolated_app();
         app.stream = crate::stream::Stream::at(step);
         app
     };
@@ -135,54 +135,53 @@ mod tests {
     use super::*;
     use crate::app::interaction::demo_app;
 
-    fn ask(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) {
-        assert!(command(app, ctx, name, &Args::of(args)).unwrap().is_some());
+    fn ask(app: &mut CometaApp, name: &str, args: Value) {
+        assert!(command(app, name, &Args::of(args)).unwrap().is_some());
     }
 
     #[cfg(debug_assertions)]
     #[test]
     fn the_commands_drive_the_local_rehearsal() {
-        let (mut app, ctx, dir) = demo_app("broadcast");
+        let (mut app, dir) = demo_app("broadcast");
         app.show_settings(menu::SettingsPage::Stream);
         let step = |app: &mut CometaApp| stream(app)["step"].as_str().unwrap().to_owned();
-        ask(&mut app, &ctx, "stream.start", json!({}));
+        ask(&mut app, "stream.start", json!({}));
         assert_eq!(step(&mut app), "edit", "nothing starts without a review");
-        ask(&mut app, &ctx, "stream.size", json!({"to": 1}));
+        ask(&mut app, "stream.size", json!({"to": 1}));
         ask(
             &mut app,
-            &ctx,
             "stream.review",
             json!({"server": RECEIVER, "key": "typed-secret"}),
         );
         assert_eq!(step(&mut app), "ready");
         let seen = stream(&mut app);
         assert!(seen["keySet"] == true && !seen.to_string().contains("typed-secret"));
-        ask(&mut app, &ctx, "stream.start", json!({}));
+        ask(&mut app, "stream.start", json!({}));
         assert_eq!(step(&mut app), "live");
         assert!(
             app.stream.emit_phase().is_none(),
             "a rehearsal opens nothing"
         );
         assert!(!app.snapshot.recording);
-        ask(&mut app, &ctx, "stream.size", json!({"to": 2}));
+        ask(&mut app, "stream.size", json!({"to": 2}));
         assert_eq!(app.stream.size, 1);
-        ask(&mut app, &ctx, "stream.cut", json!({}));
+        ask(&mut app, "stream.cut", json!({}));
         assert_eq!(step(&mut app), "interrupted");
-        ask(&mut app, &ctx, "stream.start", json!({}));
+        ask(&mut app, "stream.start", json!({}));
         assert_eq!(step(&mut app), "live");
-        ask(&mut app, &ctx, "stream.confirm", json!({"end": true}));
+        ask(&mut app, "stream.confirm", json!({"end": true}));
         assert_eq!(step(&mut app), "live", "there is no question to answer yet");
-        ask(&mut app, &ctx, "stream.stop", json!({}));
-        ask(&mut app, &ctx, "stream.stop", json!({}));
+        ask(&mut app, "stream.stop", json!({}));
+        ask(&mut app, "stream.stop", json!({}));
         assert_eq!(step(&mut app), "confirm", "asking twice does not stop");
-        ask(&mut app, &ctx, "stream.confirm", json!({"end": false}));
+        ask(&mut app, "stream.confirm", json!({"end": false}));
         assert_eq!(step(&mut app), "live");
-        ask(&mut app, &ctx, "stream.stop", json!({}));
-        ask(&mut app, &ctx, "stream.confirm", json!({"end": true}));
+        ask(&mut app, "stream.stop", json!({}));
+        ask(&mut app, "stream.confirm", json!({"end": true}));
         assert_eq!(step(&mut app), "finished");
-        ask(&mut app, &ctx, "stream.edit", json!({}));
+        ask(&mut app, "stream.edit", json!({}));
         assert_eq!(step(&mut app), "edit");
-        assert!(command(&mut app, &ctx, "stream.rate", &Args::of(json!({"to": 9}))).is_err());
+        assert!(command(&mut app, "stream.rate", &Args::of(json!({"to": 9}))).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

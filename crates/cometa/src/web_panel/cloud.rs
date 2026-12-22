@@ -666,7 +666,7 @@ impl CloudPanel {
 
     /// Sondea trabajos en curso y lanza la sincronización automática si toca.
     /// Devuelve un aviso para la UI cuando termina una tarea.
-    pub fn tick(&mut self, settings: &Settings, ctx: &egui::Context) -> Option<(String, bool)> {
+    pub fn tick(&mut self, settings: &Settings) -> Option<(String, bool)> {
         if self.sync.as_ref().is_some_and(|job| {
             !settings.cloud_sync_enabled
                 || (job.automatic && !settings.cloud_auto_sync)
@@ -773,11 +773,7 @@ impl CloudPanel {
                         .spawn(move || flights_stamp(&cometa_core::cred::flights_dir(), opts))
                         .ok();
                 }
-                ctx.request_repaint_after(Duration::from_secs(1));
             }
-        }
-        if self.login.is_some() || self.sync.is_some() {
-            ctx.request_repaint_after(Duration::from_millis(200));
         }
         notice
     }
@@ -878,10 +874,9 @@ mod tests {
             options: SyncOptions::from(&settings),
         };
         panel.sync = Some(job());
-        let ctx = egui::Context::default();
         let deadline = Instant::now() + Duration::from_secs(3);
         while panel.sync.is_some() {
-            panel.tick(&settings, &ctx);
+            panel.tick(&settings);
             assert!(Instant::now() < deadline);
             std::thread::yield_now();
         }

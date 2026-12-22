@@ -836,7 +836,7 @@ fn around(app: &mut CometaApp) -> Value {
     let zone = if app.clip_hides_instruments() {
         Value::Null
     } else {
-        let state = crate::enaire::cabin_status(app).state;
+        let state = crate::enaire::cabin_status(app);
         let words = match state {
             ZoneState::Unchecked => t("Zona sin comprobar"),
             ZoneState::Review => t("Revisa la zona"),
@@ -952,7 +952,7 @@ fn diagnosis(app: &mut CometaApp) -> Value {
     json!({"rows": rows, "notes": notes})
 }
 
-fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "page" => open_page(app, args)?,
         "menu" => {
@@ -960,17 +960,17 @@ fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) ->
             app.map_studio.open = false;
             app.menu_open = !open;
         }
-        "viewer" => app.set_immersive(ctx, !app.immersive || app.menu_open),
+        "viewer" => app.set_immersive(!app.immersive || app.menu_open),
         "fullscreen" => {
             if args.bool("on")? != app.fullscreen {
-                app.toggle_window_fullscreen(ctx);
+                app.toggle_window_fullscreen();
             }
         }
         "quit" => app.request_exit(),
         "safe" => app.request_dry(args.bool("on")?),
         "main" => match args.str("does")? {
             "land" => app.land(),
-            "takeoff" if app.is_elrs() => app.enable_manual_gas(ctx),
+            "takeoff" if app.is_elrs() => app.enable_manual_gas(),
             "takeoff" if !app.flying() => app.takeoff(),
             // It already took off: nothing left to do.
             "takeoff" => {}
@@ -998,9 +998,9 @@ fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) ->
         "stream" => app.show_settings(menu::SettingsPage::Stream),
         "gimbal" => app.gimbal_set(args.num("target")?),
         "swap" => app.swap_views(),
-        "confirm" => app.answer_confirm(ctx, args.num("id")? as u64, args.bool("yes")?),
+        "confirm" => app.answer_confirm(args.num("id")? as u64, args.bool("yes")?),
         _ if name.starts_with("sim.") || name.starts_with("clip.") => {
-            return simulator(app, ctx, name, args)
+            return simulator(app, name, args)
         }
         "lesson.start" => app.start_lesson(),
         "lesson.cancel" => app.stop_lesson(LessonEnd::Stopped),
@@ -1014,7 +1014,7 @@ fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) ->
     DONE
 }
 
-fn simulator(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn simulator(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     let Some(demo) = &app.demo else {
         return Ok(None);
     };
@@ -1031,7 +1031,7 @@ fn simulator(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) 
             app.demo_paused = false;
             app.set_demo_video(String::new());
         }
-        "sim.exit" => app.toggle_demo(ctx),
+        "sim.exit" => app.toggle_demo(),
         "clip.pause" => {
             if let Some(video) = &demo.video {
                 video.pause(args.bool("on")?);
@@ -1096,15 +1096,15 @@ fn scenes() -> Vec<CometaApp> {
     use cometa_core::demo::demo_snapshot;
     use cometa_core::demo_guide::Task;
     let real = |set: fn(&mut CometaApp)| {
-        let mut app = isolated_app().0;
+        let mut app = isolated_app();
         app.snapshot = demo_snapshot();
         app.dry = false;
         set(&mut app);
         app
     };
-    let simulated = |tag: &str, set: fn(&mut CometaApp, &egui::Context)| {
-        let (mut app, ctx, _) = demo_app(&format!("scene-{tag}"));
-        set(&mut app, &ctx);
+    let simulated = |tag: &str, set: fn(&mut CometaApp)| {
+        let (mut app, _) = demo_app(&format!("scene-{tag}"));
+        set(&mut app);
         app
     };
     fn step(app: &mut CometaApp) {
@@ -1113,15 +1113,15 @@ fn scenes() -> Vec<CometaApp> {
         let now = app.demo.as_ref().unwrap().sim_at + Duration::from_millis(50);
         app.tick_demo_at(now);
     }
-    fn lesson(app: &mut CometaApp, ctx: &egui::Context, task: Task) {
-        app.prepare_lesson(ctx, task);
+    fn lesson(app: &mut CometaApp, task: Task) {
+        app.prepare_lesson(task);
         step(app);
         app.start_lesson();
         step(app);
         assert!(app.guiding());
     }
     vec![
-        isolated_app().0,
+        isolated_app(),
         real(|app| app.show_settings(menu::SettingsPage::Stream)),
         // The Neo over the field, recording, with something to say about it all.
         real(|app| {
@@ -1180,21 +1180,21 @@ fn scenes() -> Vec<CometaApp> {
             app.snapshot.method = "wifi".into();
             app.snapshot.link_age_s = Some(30.);
         }),
-        simulated("drill", |app, _| {
+        simulated("drill", |app| {
             app.start_manual_practice();
             step(app);
         }),
-        simulated("ready", |app, ctx| {
-            app.prepare_lesson(ctx, Task::Search);
+        simulated("ready", |app| {
+            app.prepare_lesson(Task::Search);
             step(app);
         }),
-        simulated("watch", |app, ctx| lesson(app, ctx, Task::Watch)),
-        simulated("follow", |app, ctx| lesson(app, ctx, Task::Follow)),
-        simulated("clip", |app, _| {
+        simulated("watch", |app| lesson(app, Task::Watch)),
+        simulated("follow", |app| lesson(app, Task::Follow)),
+        simulated("clip", |app| {
             app.set_demo_video(String::new());
             app.shown = Some((960, 600));
         }),
-        simulated("leave", |app, _| {
+        simulated("leave", |app| {
             app.open_confirm(
                 "Salir",
                 "Una línea",
@@ -1212,29 +1212,29 @@ mod tests {
     use super::*;
     use cometa_core::demo::demo_snapshot;
 
-    fn ask(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) {
-        command(app, ctx, name, &Args::of(args)).unwrap().unwrap();
+    fn ask(app: &mut CometaApp, name: &str, args: Value) {
+        command(app, name, &Args::of(args)).unwrap().unwrap();
     }
 
     #[test]
     fn a_full_screen_can_be_left_without_a_keyboard() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         app.fullscreen = true;
-        ask(&mut app, &ctx, "fullscreen", json!({"on": true}));
+        ask(&mut app, "fullscreen", json!({"on": true}));
         assert!(app.fullscreen, "a late press must not undo itself");
-        ask(&mut app, &ctx, "fullscreen", json!({"on": false}));
+        ask(&mut app, "fullscreen", json!({"on": false}));
         assert!(!app.fullscreen);
 
         app.snapshot = demo_snapshot();
         assert!(app.maybe_flying());
-        ask(&mut app, &ctx, "quit", json!({}));
+        ask(&mut app, "quit", json!({}));
         let asked = app.confirm.as_ref().map(|ask| &ask.action);
         assert!(matches!(asked, Some(ConfirmAction::ExitInFlight)));
     }
 
     #[test]
     fn the_map_takes_the_place_of_a_camera_that_is_not_there() {
-        let mut app = isolated_app().0;
+        let mut app = isolated_app();
         app.snapshot = demo_snapshot();
         for (method, instead) in [("mavlink", true), ("crsf", true), ("wifi", false)] {
             app.snapshot.method = method.into();

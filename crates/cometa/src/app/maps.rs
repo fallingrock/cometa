@@ -3,7 +3,7 @@
 use super::*;
 use crate::bridge::{slice, tone, Answer, Args, Zone, DONE};
 use crate::i18n::{compass, fill, text};
-use crate::minimap::revisions;
+use crate::minimap::{maps_changed, maps_revision};
 use crate::offline::{self, Choice, Estimate, Monitor, Part, Reach, Target};
 use cometa_core::atlas::dem::{self, DemStore};
 use cometa_core::atlas::packs::{self, Area, Pack};
@@ -415,7 +415,7 @@ fn scan(app: &mut CometaApp) {
         state.saved = Arc::new(job.join().unwrap_or_default());
         state.scanned = Some(revision);
     }
-    let revision = revisions().maps();
+    let revision = maps_revision();
     if state.scanning.is_none() && state.scanned != Some(revision) {
         state.scanning = Some((revision, std::thread::spawn(move || read(&dir))));
     }
@@ -493,7 +493,7 @@ fn asked(app: &CometaApp) -> Asked {
     Asked {
         choice: app.maps_page.choice.clone(),
         target: target(app),
-        revision: revisions().maps(),
+        revision: maps_revision(),
     }
 }
 
@@ -770,8 +770,7 @@ pub(crate) fn tick(app: &mut CometaApp) {
                 .collect()
         });
         // What arrived is on disk even if the rest failed.
-        app.revisions.bump_maps();
-        revisions().bump_maps();
+        maps_changed();
         if job.monitor.cancelled() {
             app.toast(text("Descarga cancelada"), Tone::Info);
         } else if done.iter().all(|(_, result)| result.is_ok()) {
@@ -829,7 +828,7 @@ fn start(app: &mut CometaApp) {
     });
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "maps.find" => {
             let query = args.str("q")?;
@@ -893,8 +892,7 @@ fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -
             if result.is_err() {
                 app.toast(text("No se ha podido borrar el mapa"), Tone::Danger);
             }
-            app.revisions.bump_maps();
-            revisions().bump_maps();
+            maps_changed();
         }
         "maps.export" => {
             let id = args.str("id")?.to_owned();
@@ -920,15 +918,13 @@ fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -
 
 #[cfg(test)]
 fn scenes() -> Vec<CometaApp> {
-    let (mut quiet, _) = super::interaction::isolated_app();
+    let mut quiet = super::interaction::isolated_app();
     quiet.missions.map.root = tempfile::tempdir().unwrap().keep();
     let mut full = tests::stocked();
-    let ctx = egui::Context::default();
-    full.toggle_demo(&ctx);
+    full.toggle_demo();
     full.missions.map.enaire.data = Some(Arc::new(tests::zone()));
     command(
         &mut full,
-        &ctx,
         "maps.here",
         &Args::of(json!({"at": [-3.64, 40.62]})),
     )
@@ -952,8 +948,8 @@ mod tests {
     use super::*;
     use cometa_core::atlas::SheetFormat;
 
-    fn run(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) -> Value {
-        command(app, ctx, name, &Args::of(args))
+    fn run(app: &mut CometaApp, name: &str, args: Value) -> Value {
+        command(app, name, &Args::of(args))
             .expect(name)
             .expect(name)
     }
@@ -985,7 +981,7 @@ mod tests {
 
     /// An app with two neighbouring sheets and a far one on its own disk.
     pub(super) fn stocked() -> CometaApp {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         let dir = tempfile::tempdir().unwrap().keep();
         for east in [0., 1000., 50_000.] {
             put(&dir, &sheet(east));
@@ -1044,7 +1040,6 @@ mod tests {
     #[test]
     fn neighbouring_sheets_are_one_map_that_is_deleted_whole_and_by_id_only() {
         let mut app = stocked();
-        let ctx = egui::Context::default();
         settle(&mut app);
         let saved = library(&mut app)["saved"].as_array().unwrap().clone();
         assert_eq!(saved.len(), 2);
@@ -1053,10 +1048,10 @@ mod tests {
         assert!(pair["bytes"].as_u64().unwrap() > 0);
         for id in ["../etc", "nothing"] {
             let args = Args::of(json!({ "id": id }));
-            assert!(command(&mut app, &ctx, "maps.delete", &args).is_err());
+            assert!(command(&mut app, "maps.delete", &args).is_err());
         }
         assert_eq!(atlas::list(&app.missions.map.root).len(), 3);
-        run(&mut app, &ctx, "maps.delete", json!({"id": pair["id"]}));
+        run(&mut app, "maps.delete", json!({"id": pair["id"]}));
         assert_eq!(atlas::list(&app.missions.map.root).len(), 1);
         settle(&mut app);
         assert_eq!(library(&mut app)["saved"].as_array().unwrap().len(), 1);
@@ -1116,7 +1111,7 @@ mod tests {
     // M21: «go to the drone» with no position used to take the pilot elsewhere.
     #[test]
     fn a_place_that_does_not_exist_says_why_instead_of_taking_you_elsewhere() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         app.tracker.previous = None;
         let shown = places(&app);
         for place in &shown[..3] {
@@ -1124,17 +1119,17 @@ mod tests {
             assert!(!place["detail"].as_str().unwrap().is_empty());
         }
         assert_eq!(shown[3]["at"], json!(turned(HOME)));
-        app.toggle_demo(&ctx);
+        app.toggle_demo();
         app.snapshot.home = None;
         assert!(places(&app)[2]["at"].is_null());
     }
 
     #[test]
     fn a_mark_tells_what_covers_it_and_never_says_it_is_free() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         app.missions.map.root = tempfile::tempdir().unwrap().keep();
         app.missions.map.enaire.data = None;
-        run(&mut app, &ctx, "maps.here", json!({"at": [-3.64, 40.62]}));
+        run(&mut app, "maps.here", json!({"at": [-3.64, 40.62]}));
         settle(&mut app);
         let shown = here(&mut app);
         assert_eq!(shown["coords"], "40.62000, -3.64000");
@@ -1147,27 +1142,26 @@ mod tests {
         let zones = here(&mut app)["zones"].clone();
         assert_eq!(zones["hits"][0]["title"], "CTR de prueba");
 
-        run(&mut app, &ctx, "maps.here", json!({"at": [2., 48.]}));
+        run(&mut app, "maps.here", json!({"at": [2., 48.]}));
         settle(&mut app);
         let zones = here(&mut app)["zones"].clone();
         assert_eq!(zones["title"], "Sin zonas en estos datos");
         assert_eq!(zones["tone"], "idle");
         assert_eq!(zones["date"], "2026-12-01");
-        run(&mut app, &ctx, "maps.here", json!({"at": null}));
+        run(&mut app, "maps.here", json!({"at": null}));
         assert_eq!(here(&mut app), Value::Null);
         let outside = Args::of(json!({"at": [0, 89]}));
-        assert!(command(&mut app, &ctx, "maps.here", &outside).is_err());
+        assert!(command(&mut app, "maps.here", &outside).is_err());
     }
 
     #[test]
     fn the_button_takes_what_is_ticked_and_missing_and_cancel_stops_it() {
         let mut app = stocked();
-        let ctx = egui::Context::default();
         let [x, y] = atlas::project(HOME);
         let frame = corners(Area::from_view([x, y], 2_000., 2_000.));
-        run(&mut app, &ctx, "maps.frame", json!({ "bounds": frame }));
+        run(&mut app, "maps.frame", json!({ "bounds": frame }));
         // Nothing to press before the sizes are in.
-        run(&mut app, &ctx, "maps.download", json!({}));
+        run(&mut app, "maps.download", json!({}));
         assert!(app.maps_page.job.is_none());
         settle(&mut app);
         let shown = download(&mut app);
@@ -1180,10 +1174,10 @@ mod tests {
         );
         let mut none = app.maps_page.choice.clone();
         (none.streets, none.aerial, none.relief) = (false, false, false);
-        run(&mut app, &ctx, "maps.choose", json!({ "choice": none }));
+        run(&mut app, "maps.choose", json!({ "choice": none }));
         settle(&mut app);
         assert_eq!(download(&mut app)["total"], 0);
-        run(&mut app, &ctx, "maps.download", json!({}));
+        run(&mut app, "maps.download", json!({}));
         assert!(app.maps_page.job.is_none());
 
         // A job that is cancelled reports each part and leaves the disk alone.
@@ -1203,7 +1197,7 @@ mod tests {
             }),
         });
         let id = library(&mut app)["saved"][0]["id"].clone();
-        run(&mut app, &ctx, "maps.delete", json!({ "id": id }));
+        run(&mut app, "maps.delete", json!({ "id": id }));
         assert_eq!(
             atlas::list(&app.missions.map.root).len(),
             3,

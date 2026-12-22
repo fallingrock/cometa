@@ -280,7 +280,7 @@ fn keep_model(app: &mut CometaApp, id: &str, on: bool) -> bool {
     true
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "vision.tab" => {
             app.library.browsing = match args.str("tab")? {
@@ -330,8 +330,8 @@ fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -
 #[cfg(test)]
 fn scenes() -> Vec<CometaApp> {
     use super::interaction::isolated_app;
-    let (empty, _) = isolated_app();
-    let (mut ready, _) = isolated_app();
+    let empty = isolated_app();
+    let mut ready = isolated_app();
     tests::install(&mut ready, "yolo26n-coco");
     ready.settings.detect = true;
     tests::see(&mut ready);
@@ -418,12 +418,12 @@ pub(crate) mod tests {
     }
 
     fn run(app: &mut CometaApp, name: &str, args: Value) -> Answer {
-        command(app, &egui::Context::default(), name, &Args::of(args))
+        command(app, name, &Args::of(args))
     }
 
     #[test]
     fn without_a_model_turning_it_on_opens_the_recommended_one() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         app.library.catalog = Arc::new(Catalog {
             models: Vec::new(),
             warning: String::new(),
@@ -439,7 +439,7 @@ pub(crate) mod tests {
 
     #[test]
     fn one_model_stays_and_the_confidence_moves_in_steps() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         install(&mut app, "yolo26n-coco");
         install(&mut app, "megadetector-mit");
         app.settings.vision_models = vec!["yolo26n-coco".into()];
@@ -465,7 +465,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_new_mode_brings_a_model_that_can_do_it_and_use_picks_the_mode() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         install(&mut app, "yolo26n-coco");
         install(&mut app, "forest-fire");
         app.settings.vision_models = vec!["yolo26n-coco".into()];
@@ -492,7 +492,7 @@ pub(crate) mod tests {
 
     #[test]
     fn what_is_seen_is_counted_and_only_real_video_can_be_marked() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         install(&mut app, "yolo26n-coco");
         app.settings.detect = true;
         see(&mut app);

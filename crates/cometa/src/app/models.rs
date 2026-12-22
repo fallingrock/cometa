@@ -346,7 +346,7 @@ fn weight(args: &Args) -> Result<Weight, String> {
     found.ok_or_else(|| "key".into())
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     // What only looks or stops is always allowed.
     match name {
         "models.show" => {
@@ -429,13 +429,13 @@ fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -
 #[cfg(test)]
 fn scenes() -> Vec<CometaApp> {
     use super::interaction::isolated_app;
-    let (empty, _) = isolated_app();
-    let (mut full, _) = isolated_app();
+    let empty = isolated_app();
+    let mut full = isolated_app();
     tests::full(&mut full);
-    let (mut photo, _) = isolated_app();
+    let mut photo = isolated_app();
     tests::full(&mut photo);
     photo.library.shown = "bird-photo".into();
-    let (mut broken, _) = isolated_app();
+    let mut broken = isolated_app();
     broken
         .library
         .results
@@ -471,12 +471,12 @@ mod tests {
     }
 
     fn run(app: &mut CometaApp, name: &str, args: Value) -> Answer {
-        command(app, &egui::Context::default(), name, &Args::of(args))
+        command(app, name, &Args::of(args))
     }
 
     #[test]
     fn every_weight_of_the_card_can_be_picked_and_nothing_else() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         full(&mut app);
         let card = catalogue(&mut app)["card"].clone();
         let rows = card["weights"].as_array().unwrap();
@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn showing_a_model_opens_only_its_card() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         full(&mut app);
         run(&mut app, "models.show", json!({"id": "bird-photo"})).unwrap();
         let view = catalogue(&mut app);
@@ -508,7 +508,7 @@ mod tests {
 
     #[test]
     fn files_stay_as_they_are_while_an_aircraft_is_connected() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         app.snapshot.stage = Stage::Live;
         assert!(catalogue(&mut app)["blocked"].is_string());
         for name in ["models.download", "models.verify", "models.measure"] {
@@ -520,13 +520,13 @@ mod tests {
 
     #[test]
     fn a_check_can_be_stopped_and_leaves_the_library_as_it_was() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         run(&mut app, "models.verify", json!({"id": "bird-photo"})).unwrap();
         assert_eq!(catalogue(&mut app)["work"]["kind"], "verify");
         run(&mut app, "models.cancel", json!({})).unwrap();
         let until = Instant::now() + Duration::from_secs(20);
         while app.library.job().is_some() && Instant::now() < until {
-            let _ = app.library.poll(&app.revisions);
+            let _ = app.library.poll();
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(app.library.job().is_none());

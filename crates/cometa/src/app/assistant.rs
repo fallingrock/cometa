@@ -287,7 +287,7 @@ fn download_model(dest: PathBuf) -> Download {
     Download { progress, done }
 }
 
-fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "assistant.send" => {
             let question = args.str("text")?;
@@ -407,8 +407,8 @@ fn command(app: &mut CometaApp, _ctx: &egui::Context, name: &str, args: &Args) -
 
 #[cfg(test)]
 fn scenes() -> Vec<CometaApp> {
-    let empty = super::interaction::isolated_app().0;
-    let mut full = super::interaction::isolated_app().0;
+    let empty = super::interaction::isolated_app();
+    let mut full = super::interaction::isolated_app();
     full.settings.llm_provider = LlmProvider::Ollama;
     full.chat
         .push_exchange("¿Qué tiempo hace?".into(), "Calma.".into());
@@ -419,7 +419,7 @@ fn scenes() -> Vec<CometaApp> {
         done: Default::default(),
     });
     full.voice.test_hold();
-    let mut failed = super::interaction::isolated_app().0;
+    let mut failed = super::interaction::isolated_app();
     failed.assistant.models = Models(Some(Arc::new(Mutex::new(Some(Err("HTTP 401".into()))))));
     failed.assistant.download_error = Some("x".into());
     vec![empty, full, failed]
@@ -430,8 +430,8 @@ mod tests {
     use super::*;
     use crate::app::interaction::isolated_app;
 
-    fn ask(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) -> Value {
-        command(app, ctx, name, &Args::of(args)).unwrap().unwrap()
+    fn ask(app: &mut CometaApp, name: &str, args: Value) -> Value {
+        command(app, name, &Args::of(args)).unwrap().unwrap()
     }
 
     #[test]
@@ -457,38 +457,26 @@ mod tests {
 
     #[test]
     fn a_question_without_a_local_reading_says_a_provider_is_needed() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         ask(
             &mut app,
-            &ctx,
             "assistant.send",
             json!({"text": "Cuéntame un cuento"}),
         );
         assert!(app.assistant.needs && app.chat.history.len() == 2 && !app.chat.streaming());
-        ask(
-            &mut app,
-            &ctx,
-            "assistant.send",
-            json!({"text": PROMPTS[0]}),
-        );
+        ask(&mut app, "assistant.send", json!({"text": PROMPTS[0]}));
         assert!(!app.assistant.needs);
-        ask(&mut app, &ctx, "assistant.clear", json!({}));
+        ask(&mut app, "assistant.clear", json!({}));
         assert!(app.chat.history.is_empty());
     }
 
     #[test]
     fn the_key_is_written_once_and_never_shown_again() {
-        let (mut app, ctx) = isolated_app();
-        ask(
-            &mut app,
-            &ctx,
-            "assistant.provider",
-            json!({"to": "openai"}),
-        );
+        let mut app = isolated_app();
+        ask(&mut app, "assistant.provider", json!({"to": "openai"}));
         app.chat.share_telemetry = true;
         ask(
             &mut app,
-            &ctx,
             "assistant.key",
             json!({"key": "sk-very-secret-value"}),
         );
@@ -502,27 +490,16 @@ mod tests {
             !app.chat.share_telemetry,
             "a new key starts from nothing shared"
         );
-        ask(&mut app, &ctx, "assistant.key.remove", json!({}));
+        ask(&mut app, "assistant.key.remove", json!({}));
         assert_eq!(assistant(&mut app)["hasKey"], false);
-        ask(&mut app, &ctx, "assistant.provider", json!({"to": "none"}));
-        assert!(command(
-            &mut app,
-            &ctx,
-            "assistant.key",
-            &Args::of(json!({"key": "x"}))
-        )
-        .is_err());
+        ask(&mut app, "assistant.provider", json!({"to": "none"}));
+        assert!(command(&mut app, "assistant.key", &Args::of(json!({"key": "x"}))).is_err());
     }
 
     #[test]
     fn preview_shows_only_what_was_allowed() {
-        let (mut app, ctx) = isolated_app();
-        ask(
-            &mut app,
-            &ctx,
-            "assistant.provider",
-            json!({"to": "anthropic"}),
-        );
+        let mut app = isolated_app();
+        ask(&mut app, "assistant.provider", json!({"to": "anthropic"}));
         app.chat
             .push_exchange("Antes".into(), "Respuesta anterior".into());
         app.snapshot.batt = Some(cometa_core::flight::Battery {
@@ -535,49 +512,33 @@ mod tests {
             soc: 50,
         });
         let text = |v: Value| v["text"].as_str().unwrap().to_owned();
-        let closed = text(ask(
-            &mut app,
-            &ctx,
-            "assistant.preview",
-            json!({"text": "Hola"}),
-        ));
+        let closed = text(ask(&mut app, "assistant.preview", json!({"text": "Hola"})));
         assert!(
             closed.contains("Hola") && !closed.contains("batería") && !closed.contains("Antes")
         );
         for what in ["telemetry", "history"] {
             ask(
                 &mut app,
-                &ctx,
                 "assistant.share",
                 json!({"what": what, "on": true}),
             );
         }
         assert!(app.chat.preview.is_none());
-        let open = text(ask(
-            &mut app,
-            &ctx,
-            "assistant.preview",
-            json!({"text": "Hola"}),
-        ));
+        let open = text(ask(&mut app, "assistant.preview", json!({"text": "Hola"})));
         assert!(open.contains("batería") && open.contains("Antes"));
         // Nothing to ask yet: what would go along with any question.
-        let none = text(ask(
-            &mut app,
-            &ctx,
-            "assistant.preview",
-            json!({"text": ""}),
-        ));
+        let none = text(ask(&mut app, "assistant.preview", json!({"text": ""})));
         assert!(none.contains("batería") && !none.contains("Hola"));
     }
 
     #[test]
     fn the_button_on_screen_lets_go_by_itself() {
-        let (mut app, ctx) = isolated_app();
-        ask(&mut app, &ctx, "voice.hold", json!({"on": true}));
+        let mut app = isolated_app();
+        ask(&mut app, "voice.hold", json!({"on": true}));
         assert!(app.assistant.holding());
         app.assistant.held = Instant::now().checked_sub(HOLD);
         assert!(!app.assistant.holding());
-        ask(&mut app, &ctx, "voice.enable", json!({"on": true}));
+        ask(&mut app, "voice.enable", json!({"on": true}));
         assert!(app.settings.voice_enabled);
     }
 

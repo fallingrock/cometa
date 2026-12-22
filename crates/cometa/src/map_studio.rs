@@ -34,7 +34,6 @@ pub(crate) struct Forest {
 
 pub struct MapStudio {
     pub open: bool,
-    pub show_mosaic: bool,
     pub split_x: f32,
     pub compare_a: Option<String>,
     pub compare_b: Option<String>,
@@ -63,8 +62,6 @@ pub struct MapStudio {
     pub sheets: Vec<(String, Sheet)>,
     library_seen: Option<u64>,
     library_job: Option<JoinHandle<Library>>,
-    /// Notificaciones locales del estudio
-    pub note: String,
     pub error: String,
 }
 
@@ -86,7 +83,6 @@ impl Default for MapStudio {
         }
         Self {
             open: false,
-            show_mosaic: true,
             split_x: 0.5,
             compare_a: None,
             compare_b: None,
@@ -111,7 +107,6 @@ impl Default for MapStudio {
             sheets: Vec::new(),
             library_seen: None,
             library_job: None,
-            note: String::new(),
             error: String::new(),
         }
     }

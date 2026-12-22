@@ -367,7 +367,7 @@ fn keep_layout(app: &mut CometaApp) {
     }
 }
 
-fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "settings.set" => {
             let key = args.str("key")?;
@@ -404,12 +404,12 @@ fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) ->
         "video.viewer" => {
             if app.video_live {
                 app.menu_open = false;
-                app.set_immersive(ctx, true);
+                app.set_immersive(true);
             }
         }
         "sim.start" => {
             if app.demo.is_none() && super::connect::current_link(app).is_none() {
-                app.toggle_demo(ctx);
+                app.toggle_demo();
             }
         }
         "sim.quality" => {
@@ -451,7 +451,7 @@ fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) ->
 
 #[cfg(test)]
 fn scenes() -> Vec<CometaApp> {
-    let empty = super::interaction::isolated_app().0;
+    let empty = super::interaction::isolated_app();
     let mut full = super::interaction::demo_app("settings-scene").0;
     full.batteries.add_pack("Neo 1", 2, 1435);
     // The real id is a hash of the clock: the contract needs a fixed one.
@@ -494,22 +494,22 @@ mod tests {
 
     #[test]
     fn taking_back_flight_without_gps_reaches_the_link_that_flies() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let cfg = SessionConfig::new(app.controller.log.clone(), Arc::new(NullSticks));
         let inner = Box::new(Session::new(cfg));
         let allowed = Arc::new(AtomicBool::new(true));
         app.controller.session = Some(Box::new(GpsGate(inner, allowed.clone())));
         app.settings.allow_no_gps_flight = true;
-        command(&mut app, &ctx, "safety.require_gps", &Args::of(json!({}))).unwrap();
+        command(&mut app, "safety.require_gps", &Args::of(json!({}))).unwrap();
         assert!(!app.settings.allow_no_gps_flight && !allowed.load(Ordering::SeqCst));
     }
 
     #[test]
     fn a_page_changes_plain_settings_and_nothing_else() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let mut set = |key: &str, value: Value| {
             let args = Args::of(json!({"key": key, "value": value}));
-            let answer = command(&mut app, &ctx, "settings.set", &args);
+            let answer = command(&mut app, "settings.set", &args);
             (answer.is_ok(), app.settings.clone())
         };
         let (ok, now) = set("geofence_alt_m", json!(500));
@@ -525,7 +525,7 @@ mod tests {
         ] {
             let before = app.settings.clone();
             let args = Args::of(json!({"key": key, "value": value}));
-            assert!(command(&mut app, &ctx, "settings.set", &args).is_err());
+            assert!(command(&mut app, "settings.set", &args).is_err());
             let same = serde_json::to_value(&app.settings).unwrap()
                 == serde_json::to_value(&before).unwrap();
             assert!(same, "{key}");

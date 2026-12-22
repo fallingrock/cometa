@@ -15,19 +15,25 @@ use cometa_core::{
 };
 use serde_json::{json, Value};
 use std::{
-    sync::Arc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-/// Bus compartido de la app (la UI lo recrea y el HUD lo consulta).
-pub static APP_REVISIONS: std::sync::OnceLock<cometa_core::sync::RevisionBus> =
-    std::sync::OnceLock::new();
+/// Goes up when a map is saved, imported or deleted: whoever draws from the folder
+/// compares it with the one it read.
+static MAPS: AtomicU64 = AtomicU64::new(0);
 
-pub fn revisions() -> &'static cometa_core::sync::RevisionBus {
-    APP_REVISIONS.get_or_init(cometa_core::sync::RevisionBus::new)
+pub(crate) fn maps_revision() -> u64 {
+    MAPS.load(Ordering::Acquire)
 }
 
-type Render = JoinHandle<(cartography::View, Option<cartography::Chart>)>;
+pub(crate) fn maps_changed() {
+    MAPS.fetch_add(1, Ordering::Release);
+}
+
 type Drawing = JoinHandle<(cartography::View, Option<Vec<u8>>)>;
 
 pub struct Tracker {
@@ -37,10 +43,8 @@ pub struct Tracker {
     pub seen: Option<(LastSeen, Instant)>,
     /// Left on disk by an earlier session.
     pub previous: Option<LastSeen>,
-    map: Option<(cartography::View, egui::TextureHandle)>,
     /// A view the renderer rejected: asked once, not every frame.
     failed: Option<cartography::View>,
-    job: Option<Render>,
     /// The chart under the aircraft, as the page asks for it.
     sheet: Option<(cartography::View, String)>,
     drawing: Option<Drawing>,
@@ -53,18 +57,16 @@ pub struct Tracker {
 }
 
 /// Packs snapshot shared by render jobs: re-scanned only when a download or a
-/// delete bumps `RevisionBus::maps`.
+/// delete calls `maps_changed`.
 fn refresh_packs(tracker: &mut Tracker) {
-    let revision = revisions().maps();
+    let revision = maps_revision();
     if tracker.maps_gen != Some(revision) {
         tracker.maps_gen = Some(revision);
         let dir = cometa_core::cred::config_dir().join("maps");
         tracker.packs_cache = cometa_core::atlas::packs::list(&dir);
         // The empty list is also a valid snapshot. Never paint a deleted
         // map, or re-use its in-flight texture, after the revision changes.
-        tracker.map = None;
         tracker.failed = None;
-        tracker.job = None;
         tracker.sheet = None;
         tracker.drawing = None;
     }
@@ -82,9 +84,7 @@ impl Tracker {
             beacon: Beacon::new(dir.clone()),
             seen: None,
             previous: position::last_seen(&dir),
-            map: None,
             failed: None,
-            job: None,
             sheet: None,
             drawing: None,
             drawn: 0,
@@ -592,9 +592,7 @@ mod tests {
             beacon: Beacon::new(dir),
             seen: None,
             previous: None,
-            map: None,
             failed: None,
-            job: None,
             sheet: None,
             drawing: None,
             drawn: 0,

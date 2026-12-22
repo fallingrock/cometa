@@ -9,7 +9,7 @@ pub(crate) const ZONE: Zone = Zone {
     slices: &[slice("log", 250, log)],
     command,
     #[cfg(test)]
-    scenes: || vec![super::interaction::isolated_app().0],
+    scenes: || vec![super::interaction::isolated_app()],
 };
 
 /// The counters; the lines travel only when asked for, and only the new ones.
@@ -66,11 +66,11 @@ fn history(app: &CometaApp) -> Value {
     json!({ "events": events })
 }
 
-fn command(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: &Args) -> Answer {
+fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "log.lines" => return Ok(Some(lines(app, args.num("after")? as u64))),
         "log.history" => return Ok(Some(history(app))),
-        "log.copy" => app.copy_log(ctx),
+        "log.copy" => app.copy_log(),
         "log.save" => app.save_diagnostics(),
         "log.clear" => {
             app.clear_log();
@@ -101,9 +101,9 @@ mod tests {
 
     #[test]
     fn the_page_reads_only_new_lines_redacted_and_is_told_when_they_are_cleared() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let ask = |app: &mut CometaApp, name: &str, args: Value| {
-            command(app, &ctx, name, &Args::of(args)).unwrap()
+            command(app, name, &Args::of(args)).unwrap()
         };
         app.controller.log.info("first");
         app.drain_log();
@@ -126,11 +126,11 @@ mod tests {
 
     #[test]
     fn a_diagnostic_is_shown_before_it_goes_and_leaving_the_page_drops_it() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         app.menu_open = true;
         app.menu_tab = Tab::Log;
-        command(&mut app, &ctx, "log.send", &Args::of(json!({}))).unwrap();
-        let shown = command(&mut app, &ctx, "log.preview", &Args::of(json!({})))
+        command(&mut app, "log.send", &Args::of(json!({}))).unwrap();
+        let shown = command(&mut app, "log.preview", &Args::of(json!({})))
             .unwrap()
             .unwrap();
         assert!(shown["text"].as_str().unwrap().contains("logs:"));

@@ -1,6 +1,6 @@
-//! Ventana de Cometa (egui/eframe): barra superior, raíles de vuelo y cámara, vídeo
-//! con HUD, telemetría, tarjeta de conexión, menú en capa, confirmaciones y teclado.
-//! Port de `display.py` (Tkinter) manteniendo su disposición de 1280x800.
+//! State of Cometa and what moves it on: `turn` runs once per screen refresh, takes what
+//! the drone, the camera, the keys and the page have sent, and leaves the picture ready.
+//! Each screen lives in its own module below, with what it publishes and what it accepts.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -25,7 +25,9 @@ use crate::cli::Args;
 use crate::controller::{ConnectEvent, ConnectKind, Controller};
 use crate::format;
 use crate::i18n::{fill, t};
+use crate::keys::{Key, Keys, Modifiers};
 use crate::menu::{self, Tab};
+use crate::shell::ShellEvent;
 use crate::theme::{self, Tone};
 use cometa_core::sync::lock;
 
@@ -134,7 +136,6 @@ pub struct DemoState {
     pub guide: bool,
     pub snapshot: Snapshot,
     pub worker: Arc<VideoWorker>,
-    last_push: Instant,
     /// Reproduce un vídeo de verdad (o patrón si no hay) en el frame_slot.
     pub video: Option<cometa_core::demo_video::DemoVideo>,
     /// The simulated flight: the pilot's sticks fly it and its camera is the video.
@@ -167,7 +168,7 @@ impl DemoState {
         camera(page, &self.pose, &self.worker)
     }
 
-    fn new(page: bool, benchmark: bool) -> Self {
+    fn new(page: bool) -> Self {
         let worker = VideoWorker::new(
             |stats| Box::new(cometa_core::video::NullDecoder { stats }),
             8,
@@ -175,83 +176,20 @@ impl DemoState {
         worker.start();
         let worker = Arc::new(worker);
         let mut snap = cometa_core::demo::demo_snapshot();
-        // COMETA_DEMO_NOGPS: reproduce el caso real sin satélites ni home
-        // para poder verificar por captura el modo VUELO SIN GPS.
-        let nogps = !benchmark && std::env::var_os("COMETA_DEMO_NOGPS").is_some();
-        if nogps {
-            snap.home = None;
-            snap.gps_streak_s = 0;
-            if let Some(osd) = snap.osd.as_mut() {
-                osd.sats = 0;
-            }
-            // En tierra: así el raíl muestra el despegue, no el vuelo.
-            snap.osd = snap.osd.take().map(|mut o| {
-                o.motor_on = false;
-                o
-            });
-            if let Some(b) = snap.batt.as_mut() {
-                b.soc = 62;
-            }
-        }
         snap.dry = false;
         snap.recording = false;
-        let custom = std::env::var("COMETA_DEMO_VIDEO")
-            .ok()
-            .filter(|v| !v.trim().is_empty());
-        let builtin = benchmark || custom.is_none();
-        let world = cometa_core::demo_world::World::bundled();
-        let mut sim = Sim::with_world(&snap, world);
-        // COMETA_DEMO_FLY=<s>: a scripted cruise first, for captures of the simulator flying.
-        let scripted_fly = std::env::var("COMETA_DEMO_FLY")
-            .ok()
-            .and_then(|v| v.trim().parse::<f64>().ok());
-        // A chosen clip or scene (captures, tests) plays the field video; otherwise the
-        // simulator's own camera.
-        let clip =
-            !benchmark && (custom.is_some() || std::env::var_os("COMETA_DEMO_SCENE").is_some());
-        if let Some(secs) = scripted_fly.filter(|_| !benchmark) {
-            let cfg = SimConfig {
-                gain: 0.6,
-                batt_land_soc: 20,
-                geofence_alt_m: 120.0,
-                geofence_dist_m: 1000.0,
-                geofence_land: false,
-            };
-            sim.aim_gimbal(-20.0);
-            let cruise = SimInput::from_channels([1054, 1354, 1224, 1049], 0.0);
-            for _ in 0..(secs.clamp(0.0, 120.0) * 10.0) as usize {
-                sim.step(0.1, &cruise, &cfg);
-            }
-        } else if !nogps && !clip {
-            // Arranque por defecto en vuelo estacionario a 3 m sobre el claro de HOME.
-            sim.hover_at_home();
-        }
+        let mut sim = Sim::with_world(&snap, cometa_core::demo_world::World::bundled());
+        // Arranque en vuelo estacionario a 3 m sobre el claro de HOME.
+        sim.hover_at_home();
         let pose = Arc::new(Mutex::new(sim.pose()));
-        let (video, fpv) = if clip {
-            let video = cometa_core::demo_video::DemoVideo::start(
-                custom.unwrap_or_else(|| crate::field::file().unwrap_or_default()),
-                worker.clone(),
-            );
-            if builtin {
-                if let Some(i @ 1..=2) = std::env::var("COMETA_DEMO_SCENE")
-                    .ok()
-                    .and_then(|i| i.parse::<u64>().ok())
-                {
-                    video.seek(i * 10_000);
-                }
-            }
-            (Some(video), None)
-        } else {
-            (None, Some(camera(page, &pose, &worker)))
-        };
+        let fpv = Some(camera(page, &pose, &worker));
         Self {
             snapshot: snap,
             worker,
-            video,
-            builtin,
+            video: None,
+            builtin: true,
             guide: true,
             lesson: Default::default(),
-            last_push: Instant::now(),
             sim,
             pose,
             fpv,
@@ -287,10 +225,6 @@ pub struct AppOptions {
     pub controller: Controller,
     pub demo_close_s: Option<f64>,
     pub settings_path: PathBuf,
-    /// Pestaña abierta al arrancar (COMETA_MENU, para capturas y pruebas).
-    pub start_menu: Option<Tab>,
-    /// CSV precargado en REPLAY (COMETA_REPLAY, para capturas y pruebas).
-    pub start_replay: Option<PathBuf>,
 }
 
 /// Estado del hold antiparpadeo de cajas (v. F1.2a en el plan).
@@ -325,7 +259,6 @@ pub struct CometaApp {
     last_frame_at: Option<Instant>,
     fps_counter: u32,
     fps_t0: Instant,
-    pub video_tex: Option<egui::TextureHandle>,
     /// Textura nativa registrada una sola vez para el renderizador 3D GPU de la demo.
     pub(crate) renderer: world::Renderer,
     /// Escala de calidad del renderizador 3D GPU (0.50 / 0.75 / 1.00; solo sesión demo).
@@ -353,8 +286,7 @@ pub struct CometaApp {
     pub web_panel: crate::web_panel::WebPanel,
     /// Panel persistente en Cometapp Cloud (sincronización opcional).
     pub cloud_panel: crate::web_panel::CloudPanel,
-    /// ASISTENTE (AJUSTES): modelos disponibles del proveedor, listados por
-    /// GET /models en un hilo (refresco async, sin bloquear el frame).
+    /// What the assistant page knows: key, models of the provider and voice.
     pub assistant: assistant::Desk,
     /// Actualizaciones desde las releases de GitHub (AJUSTES · Actualizaciones).
     pub updater: cometa_core::update::Updater,
@@ -364,7 +296,6 @@ pub struct CometaApp {
     /// Resolución nativa del stream (la primera que llega, nunca la ya escalada).
     pub video_src: Option<(u32, u32)>,
     pub menu_open: bool,
-    /// 0..1 del fundido de menú. No cambia el layout ni los clics.
     pub autopilot: crate::autopilot::Autopilot,
     pub stream: crate::stream::Stream,
     /// METEOROLOGÍA opt-in: consulta Open-Meteo solo si el piloto lo activa.
@@ -375,14 +306,8 @@ pub struct CometaApp {
     pub mavlink_endpoint: String,
     /// Host del preset DroneBridge. El endpoint resultante es `udpout:<host>:14550`.
     pub dronebridge_host: String,
-    /// Revisions of shared collections (maps, models, missions, plans). El
-    /// hermano de Wave 1 la consulta; mientras tanto el campo inactivo es de
-    /// la API pública asignada.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub revisions: cometa_core::sync::RevisionBus,
     pub menu_tab: Tab,
     pub settings_page: menu::SettingsPage,
-    demo_toast: Option<String>,
     pub(crate) panel: settings::State,
     pub log_lines: Vec<LogLine>,
     log_seq: u64,
@@ -420,24 +345,16 @@ pub struct CometaApp {
     pub capture_devices: crate::devices::DevicePicker,
     pub capture_worker: Option<Arc<cometa_core::video::VideoWorker>>,
     pip: pip::Pip,
-    pip_tex: Option<egui::TextureHandle>,
     pipeline: pipeline_bench::Monitor,
     pub dry: bool,
     /// ELRS: driver frames counted at the last SEGURO/ARMADO request. The UI
     /// follows the driver's own `dry` only once frames built after it went out.
     elrs_sync_tx: u64,
     pub gimbal_target: f64,
-    gimbal_dragging: bool,
     pub confirm: Option<Confirm>,
     /// Which question `confirm` is: an answer to an older one is ignored.
     confirm_id: u64,
     pub send_diag: Option<SendDialog>,
-    /// Widget focused when a confirm or diagnostics dialog opened.
-    focus_return: Option<egui::Id>,
-    /// Accessibility zoom on top of the window fit. 1 is the design size and
-    /// 2 is 200%. egui applies it as `zoom_factor` on the following pass.
-    ui_zoom: f32,
-    /// Scroll to the HUD editor on the next Video settings frame.
     pub toasts: VecDeque<Toast>,
     force_btn_hold: Option<Instant>,
     f_hold: Option<Instant>,
@@ -474,7 +391,8 @@ pub struct CometaApp {
     sticks_hold: bool,
     /// Un cambio o desconexión de mando fuerza neutro en el siguiente tick.
     pad_hold_frame: bool,
-    window_focused: bool,
+    /// Keyboard and focus of the window in this turn.
+    pub(crate) keys: Keys,
 
     started: Instant,
     demo_close_s: Option<f64>,
@@ -488,12 +406,12 @@ pub struct CometaApp {
     record_path: Option<PathBuf>,
     /// MAVLink endpoint of this session, saved once telemetry proves it.
     pending_mavlink: Option<String>,
-    exit_ok: bool,
+    /// The app has decided to close: nothing is flying, or the pilot said yes.
+    pub(crate) leaving: bool,
     auto_connect: Option<AutoConnect>,
     pub key_axes: [f64; 5],
     /// Since when pad and keyboard are both neutral, for safe source changes.
     input_neutral_since: Option<Instant>,
-    pending_ctx: Option<egui::Context>,
     /// The window and the page server, as seen from here.
     pub(crate) host: crate::bridge::Host,
     pub(crate) basemap: Arc<crate::basemap::Shelf>,
@@ -641,10 +559,7 @@ impl CometaApp {
             opts.args.psk.clone()
         };
         let bench = opts.args.demo_bench.map(DemoBench::new);
-        let demo = opts
-            .args
-            .demo
-            .then(|| DemoState::new(false, bench.is_some()));
+        let demo = opts.args.demo.then(|| DemoState::new(false));
         if let Some(d) = &demo {
             snapshot = d.snapshot.clone();
         }
@@ -695,7 +610,6 @@ impl CometaApp {
             last_frame_at: None,
             fps_counter: 0,
             fps_t0: now,
-            video_tex: None,
             renderer: Default::default(),
             gpu_quality_scale: world::default_quality_scale(),
             bench,
@@ -729,27 +643,8 @@ impl CometaApp {
             traffic: Default::default(),
             mavlink_endpoint: link.0,
             dronebridge_host: link.1,
-            revisions: cometa_core::sync::RevisionBus::new(),
             menu_tab: Tab::Connection,
-            // Pestaña abierta al arrancar (COMETA_MENU, para capturas y pruebas).
-            settings_page: std::env::var("COMETA_PAGE")
-                .ok()
-                .and_then(|v| match v.as_str() {
-                    "emision" => Some(menu::SettingsPage::Stream),
-                    "vuelo" => Some(menu::SettingsPage::Flight),
-                    "seguridad" => Some(menu::SettingsPage::Safety),
-                    "zonas" => Some(menu::SettingsPage::Zones),
-                    "video" => Some(menu::SettingsPage::Video),
-                    "practica" => Some(menu::SettingsPage::Practice),
-                    "enlaces" => Some(menu::SettingsPage::Links),
-                    "sistema" => Some(menu::SettingsPage::System),
-                    "atajos" => Some(menu::SettingsPage::Keys),
-                    _ => None,
-                })
-                .unwrap_or_default(),
-            // COMETA_TOAST=<texto>: fuerza un aviso al arrancar para poder
-            // comprobar por captura dónde se pinta y qué tapa.
-            demo_toast: std::env::var("COMETA_TOAST").ok(),
+            settings_page: Default::default(),
             panel: settings::State::new(&opts.settings_path),
             log_lines: Vec::new(),
             log_seq: 0,
@@ -778,26 +673,19 @@ impl CometaApp {
             tracker,
             banco: Default::default(),
             crsf_ports: crate::devices::DevicePicker::default(),
-            connect_brand: std::env::var("COMETA_BRAND")
-                .ok()
-                .filter(|v| matches!(v.as_str(), "betafpv" | "betaflight" | "mavlink" | "dji"))
-                .unwrap_or_else(|| connect::brand_for(&last_transport).into()),
+            connect_brand: connect::brand_for(&last_transport).into(),
             capture: None,
             capture_devices: crate::devices::DevicePicker::default(),
             capture_worker: None,
             pip: pip::Pip::default(),
-            pip_tex: None,
             pipeline: pipeline_bench::Monitor::from_env(),
             dry,
             elrs_sync_tx: 0,
             pending_mavlink: None,
             gimbal_target: -15.0,
-            gimbal_dragging: false,
             confirm: None,
             confirm_id: 0,
             send_diag: None,
-            focus_return: None,
-            ui_zoom: 1.0,
             toasts: VecDeque::new(),
             force_btn_hold: None,
             f_hold: None,
@@ -826,7 +714,7 @@ impl CometaApp {
             real_settings: None,
             sticks_hold: false,
             pad_hold_frame: false,
-            window_focused: true,
+            keys: Keys::default(),
 
             started: now,
             demo_close_s: opts.demo_close_s,
@@ -837,11 +725,10 @@ impl CometaApp {
             ip: opts.args.ip,
             port: opts.args.port,
             record_path: opts.args.record,
-            exit_ok: false,
+            leaving: false,
             auto_connect: None,
             key_axes: [0.0; 5],
             input_neutral_since: None,
-            pending_ctx: None,
             host: crate::bridge::Host::idle(),
             basemap: crate::basemap::Shelf::new(cometa_core::cred::config_dir().join("maps")),
             page: Default::default(),
@@ -850,16 +737,6 @@ impl CometaApp {
             link_steps: 0,
             sim_craft: Default::default(),
         };
-        if let Some(tab) = opts.start_menu.filter(|_| app.bench.is_none()) {
-            app.menu_open = true;
-            app.menu_tab = tab;
-        }
-        if let Some(csv) = opts.start_replay.filter(|_| app.bench.is_none()) {
-            app.missions.select_csv(&csv);
-            app.flights.open = true;
-            app.menu_open = true;
-            app.menu_tab = Tab::Replay;
-        }
         if auto_connect.is_some() {
             app.auto_connect = auto_connect;
         }
@@ -882,34 +759,6 @@ impl CometaApp {
     // ------------------------------------------------------------------
     // Estado por frame
     // ------------------------------------------------------------------
-
-    /// Escala global de la UI: el HUD crecía con la ventana pero la barra, los
-    /// raíles y las fuentes se quedaban en píxeles fijos, así que a 2560x1600
-    /// el cockpit quedaba diminuto alrededor de un HUD enorme. Un único
-    /// `zoom_factor` de egui escala TODO (texto, paddings, layout) a la vez.
-    ///
-    /// El tamaño real en puntos es `screen_rect * zoom_actual`, que NO depende
-    /// del zoom (el SO reparte lo mismo entre más o menos puntos). Así el
-    /// cálculo converge en un frame y es idempotente; usar el tamaño pedido en
-    /// su lugar recortaba la UI cuando la pantalla era menor que la ventana.
-    ///
-    /// `ui_zoom` es el zoom de accesibilidad encima de ese ajuste (1 = diseño,
-    /// 2 = 200 %). No hay otro control de tamaño de texto: egui aplica
-    /// `zoom_factor` en el pase siguiente, así que 1280×800 al 200 % se maqueta
-    /// en 640×400 puntos. Por debajo de 1 se ignora y por encima de 2 se recorta.
-    fn apply_ui_scale(&mut self, ctx: &egui::Context) {
-        let zoom = ctx.zoom_factor();
-        let logical = ctx.viewport_rect().size() * zoom;
-        if logical.x < 1.0 || logical.y < 1.0 {
-            return;
-        }
-        // Referencia: la ventana de diseño de 1280x800 (Legion Go rotada).
-        let fit = (logical.x / 1280.0).min(logical.y / 800.0).max(1.0);
-        let factor = fit * self.ui_zoom.clamp(1.0, 2.0);
-        if (factor - zoom).abs() > 0.01 {
-            ctx.set_zoom_factor(factor);
-        }
-    }
 
     /// Feed the web panel's read-only live card (battery, link, wind, ENAIRE).
     /// No control data leaves the app: the browser stays read-only.
@@ -979,8 +828,8 @@ impl CometaApp {
         } else {
             let zone = crate::enaire::cabin_status(self);
             (
-                zone.state.log_token().to_string(),
-                crate::enaire::state_label(zone.state).to_string(),
+                zone.log_token().to_string(),
+                crate::enaire::state_label(zone).to_string(),
             )
         };
         let view = crate::web_panel::LiveView {
@@ -1004,10 +853,8 @@ impl CometaApp {
         }
     }
 
-    fn pre_frame(&mut self, ctx: &egui::Context) {
-        // egui may repeat a layout pass. Count only the first pass of each
-        // frame, independently of screenshots and the 3D route timer.
-        if self.pipeline.active(self.bench.is_some()) && ctx.current_pass_index() == 0 {
+    fn pre_frame(&mut self) {
+        if self.pipeline.active(self.bench.is_some()) {
             let (queued, drops) = self.pipeline_counters();
             self.pipeline.observe(
                 self.bench.is_some(),
@@ -1017,18 +864,9 @@ impl CometaApp {
                 &self.settings_path.with_file_name("pipeline-p95.json"),
             );
         }
-        // Una confirmación de despegue no sobrevive al cambio de ventana.
-        self.window_focused = ctx.input(|i| {
-            i.focused
-                && i.viewport().focused.unwrap_or(true)
-                && !i
-                    .events
-                    .iter()
-                    .any(|e| matches!(e, egui::Event::WindowFocused(false)))
-        });
-        self.sync_modal(ctx);
+        self.sync_modal();
         self.web_panel.sync(&self.settings);
-        if let Some((message, ok)) = self.cloud_panel.tick(&self.settings, ctx) {
+        if let Some((message, ok)) = self.cloud_panel.tick(&self.settings) {
             self.toast(message, if ok { Tone::Ok } else { Tone::Warn });
         }
         self.publish_panel_live();
@@ -1036,12 +874,9 @@ impl CometaApp {
         // veces llega a Windows como ventana normal (recuerdo del estado anterior).
         if self.fullscreen && !self.fullscreen_applied {
             self.fullscreen_applied = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
-            // Por si el fullscreen nativo tarda: cubrir de todos modos.
-            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            self.host.window(ShellEvent::Fullscreen(true));
         }
-        self.apply_ui_scale(ctx);
-        if let Some(result) = self.library.poll(&self.revisions) {
+        if let Some(result) = self.library.poll() {
             match result {
                 Ok((selected, note)) => {
                     let usable =
@@ -1166,10 +1001,10 @@ impl CometaApp {
         // Intervene before the simulator consumes this frame, including a
         // keyboard gesture when a different input device is connected.
         if self.guiding()
-            && ctx.input(|i| {
-                i.key_pressed(egui::Key::Space)
-                    || format::keyboard_axes(&i.keys_down).iter().any(|a| *a != 0.)
-            })
+            && (self.keys.hit(Key::Space)
+                || format::keyboard_axes(&self.keys.down)
+                    .iter()
+                    .any(|a| *a != 0.))
         {
             self.stop_lesson(LessonEnd::Manual);
         }
@@ -1233,7 +1068,8 @@ impl CometaApp {
         }
         self.sync_pip();
         self.stream.tick(self.demo.is_some(), self.maybe_flying());
-        if (!self.window_focused || !self.snapshot.control_ready())
+        // A question about taking off does not outlive a change of window.
+        if (!self.keys.focused || !self.snapshot.control_ready())
             && matches!(
                 self.confirm.as_ref().map(|c| &c.action),
                 Some(ConfirmAction::Takeoff { .. })
@@ -1252,12 +1088,12 @@ impl CometaApp {
             {
                 self.stop_pair();
             } else if self.map_studio.open || !self.recent_frame() {
-                self.take_frame(ctx);
+                self.take_frame();
             }
         }
         self.refresh_video_status();
         self.tick_detection();
-        let typing = self.typing(ctx);
+        let typing = self.page.typing;
         self.drain_log();
         self.poll_gamepad(typing);
         crate::lab::discover(self);
@@ -1323,22 +1159,10 @@ impl CometaApp {
         }
         self.was_recording = recording;
         self.tick_flight_alerts_and_batteries();
-        // Cierre pedido por la ventana: en vuelo se confirma.
-        if ctx.input(|i| i.viewport().close_requested()) && !self.exit_ok {
-            if self.maybe_flying() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                if self.confirm.is_none() {
-                    self.ask_exit();
-                }
-            } else {
-                self.exit_ok = true;
-            }
-        }
         if let Some(secs) = self.demo_close_s {
             if self.demo.is_some() && self.started.elapsed() >= Duration::from_secs_f64(secs) {
                 self.demo_close_s = None;
-                self.exit_ok = true; // cierre automático de pruebas: no pide confirmación
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                self.leaving = true; // cierre automático de pruebas: no pide confirmación
             }
         }
     }
@@ -1387,7 +1211,6 @@ impl CometaApp {
                     if let Some(active_id) = self.batteries.active_id.clone() {
                         if self.batteries.log_cycle(&active_id, min_mv) {
                             let _ = self.batteries.save(&cometa_core::cred::config_dir());
-                            self.revisions.bump_batteries();
                         }
                     }
                 }
@@ -1545,7 +1368,7 @@ impl CometaApp {
                 && self.menu_tab == Tab::Pad
                 && self.at_start()
                 && !fresh
-                && self.window_focused
+                && self.keys.focused
             {
                 if let (Some(check), Some(p)) = (self.pad_check.as_mut(), pad) {
                     // A second press of B leaves: with the pad alone there is no other way out.
@@ -1560,7 +1383,7 @@ impl CometaApp {
             self.pad_check = None;
         }
         // A real aircraft on the link reads these buttons too: they never move the map.
-        if (self.map_studio.open && self.map_pad_reserved()) || !self.window_focused {
+        if (self.map_studio.open && self.map_pad_reserved()) || !self.keys.focused {
             let _ = self.controller.drain_dpad();
             return;
         }
@@ -1716,7 +1539,7 @@ impl CometaApp {
         let pads = self.controller.gamepad.pads();
         let builtin =
             pads.len() == 1 || pads.iter().any(|p| p.active && p.key.starts_with("17ef:"));
-        let idle = self.window_focused
+        let idle = self.keys.focused
             && builtin
             && pad.is_some_and(|p| {
                 p.buttons == 0 && {
@@ -1861,21 +1684,13 @@ impl CometaApp {
         elrs_control_label(&self.snapshot)
     }
 
-    pub(crate) fn gas_readout(&self) -> String {
-        format!(
-            "{} · {} %",
-            crate::i18n::t("Gas manual"),
-            self.snapshot.crsf_gas.percent
-        )
-    }
-
-    fn enable_manual_gas(&mut self, ctx: &egui::Context) {
+    fn enable_manual_gas(&mut self) {
         if !self.is_elrs()
             || self.demo.is_some()
             || self.confirm.is_some()
             || self.snapshot.dry
             || !self.snapshot.crsf_gas.ready
-            || !ctx.input(|i| i.focused)
+            || !self.keys.focused
         {
             return;
         }
@@ -1909,12 +1724,7 @@ impl CometaApp {
                 .spawn()
         });
         match started {
-            Ok(_) => {
-                self.exit_ok = true;
-                if let Some(ctx) = &self.pending_ctx {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            }
+            Ok(_) => self.leaving = true,
             Err(e) => self.toast(
                 format!("No pude reiniciar: {e}. Ciérrala y ábrela."),
                 Tone::Warn,
@@ -2048,15 +1858,6 @@ impl CometaApp {
             std::env::var("COMETA_REDUCED_MOTION").ok().as_deref(),
             theme::system_prefers_reduced_motion(),
         )
-    }
-
-    fn current_toast(&self) -> Option<(String, Tone)> {
-        let now = Instant::now();
-        self.toasts
-            .iter()
-            .filter(|t| t.until > now)
-            .max_by_key(|t| t.tone == Tone::Danger)
-            .map(|t| (t.text.clone(), t.tone))
     }
 
     fn trim_toasts(&mut self) {
@@ -2308,7 +2109,7 @@ impl CometaApp {
                 return;
             }
         }
-        if !self.window_focused || self.menu_open || self.map_studio.open {
+        if !self.keys.focused || self.menu_open || self.map_studio.open {
             return;
         }
         if self.flying() && self.demo.is_none() {
@@ -2597,7 +2398,7 @@ impl CometaApp {
             || self.menu_open
             || self.confirm.is_some()
             || d.video.is_some()
-            || !self.window_focused
+            || !self.keys.focused
             || std::mem::take(&mut self.pad_hold_frame);
         self.sticks_hold = modal || (self.sticks_hold && !idle);
         let s = &self.settings;
@@ -2960,11 +2761,9 @@ impl CometaApp {
         );
     }
 
-    pub fn copy_log(&mut self, ctx: &egui::Context) {
+    pub fn copy_log(&mut self) {
         let text = self.diagnostic_package();
-        let copied = crate::clipboard::copy_text(&text);
-        ctx.copy_text(text);
-        if copied {
+        if crate::clipboard::copy_text(&text) {
             self.toast("Diagnóstico copiado", Tone::Ok);
         } else {
             self.toast("No se pudo copiar el diagnóstico", Tone::Danger);
@@ -3051,7 +2850,6 @@ impl CometaApp {
             package.len(),
             saved_file.is_some()
         ));
-        self.remember_focus();
         self.send_diag = Some(SendDialog {
             preview: package,
             url,
@@ -3248,39 +3046,16 @@ impl CometaApp {
     /// Cerrar la app: en vuelo pide confirmación.
     pub fn request_exit(&mut self) {
         self.controller.log.info("[ui] exit_requested");
-        if self.maybe_flying() {
-            self.ask_exit();
-        } else if let Some(ctx) = &self.pending_ctx {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-    }
-
-    fn ask_exit(&mut self) {
-        self.open_confirm(
-            t("¿Salir con el dron en vuelo?"),
-            t("Al salir se corta el control. Si estás volando, aterriza antes."),
-            t("Salir"),
-            true,
-            ConfirmAction::ExitInFlight,
-        );
-    }
-
-    fn remember_focus(&mut self) {
-        if self.focus_return.is_some() || self.confirm.is_some() || self.send_diag.is_some() {
-            return;
-        }
-        let Some(ctx) = self.pending_ctx.clone() else {
-            return;
-        };
-        self.focus_return = ctx.memory(|mem| mem.focused());
-    }
-
-    fn restore_focus(&mut self, ctx: &egui::Context) {
-        if self.confirm.is_some() || self.send_diag.is_some() {
-            return;
-        }
-        if let Some(id) = self.focus_return.take() {
-            ctx.memory_mut(|mem| mem.request_focus(id));
+        if !self.maybe_flying() {
+            self.leaving = true;
+        } else if self.confirm.is_none() {
+            self.open_confirm(
+                t("¿Salir con el dron en vuelo?"),
+                t("Al salir se corta el control. Si estás volando, aterriza antes."),
+                t("Salir"),
+                true,
+                ConfirmAction::ExitInFlight,
+            );
         }
     }
 
@@ -3293,7 +3068,6 @@ impl CometaApp {
         action: ConfirmAction,
     ) {
         // The map takes over the central panel and cannot render confirmations.
-        self.remember_focus();
         self.map_studio.open = false;
         self.f_hold = None;
         self.force_btn_hold = None;
@@ -3313,20 +3087,19 @@ impl CometaApp {
     }
 
     /// The page answers the question it was shown, never a later one.
-    fn answer_confirm(&mut self, ctx: &egui::Context, id: u64, yes: bool) {
+    fn answer_confirm(&mut self, id: u64, yes: bool) {
         let unproved = |ask: &Confirm| matches!(&ask.action, ConfirmAction::Takeoff { consent, keyboard_verified: false } if consent.keyboard);
         if id != self.confirm_id || yes && self.confirm.as_ref().is_some_and(unproved) {
             return;
         }
         if let Some(ask) = self.confirm.take() {
             if yes {
-                self.run_confirm(ctx, ask.action);
+                self.run_confirm(ask.action);
             }
-            self.restore_focus(ctx);
         }
     }
 
-    fn run_confirm(&mut self, ctx: &egui::Context, action: ConfirmAction) {
+    fn run_confirm(&mut self, action: ConfirmAction) {
         match action {
             ConfirmAction::GoHome if self.demo.is_some() => {
                 self.sim_command(SimCommand::GoHome);
@@ -3339,8 +3112,8 @@ impl CometaApp {
                 if !consent.keyboard || keyboard_verified {
                     // The dialog has just closed. Sample the actual window and
                     // physical keys before the engine validates this attempt.
-                    self.write_keyboard(ctx);
-                    if !ctx.input(|i| i.focused && (!consent.keyboard || i.modifiers.is_none())) {
+                    self.write_keyboard();
+                    if !self.keys.focused || consent.keyboard && !self.keys.modifiers.is_none() {
                         self.toast(
                             "El prevuelo ha cambiado · Vuelve a pulsar DESPEGAR",
                             Tone::Warn,
@@ -3379,10 +3152,7 @@ impl CometaApp {
             ConfirmAction::RepairBle => self.do_repair_ble(),
             ConfirmAction::ExitInFlight => {
                 self.disconnect_controller();
-                self.exit_ok = true;
-                if let Some(ctx) = self.pending_ctx.take() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
+                self.leaving = true;
             }
             ConfirmAction::Steam => {
                 // The background probe's last answer: tasklist here would freeze the frame.
@@ -3411,15 +3181,20 @@ impl CometaApp {
             && !self.map_studio.open
     }
 
-    fn toggle_window_fullscreen(&mut self, ctx: &egui::Context) {
+    fn toggle_window_fullscreen(&mut self) {
         self.restore_window = false;
         self.fullscreen = !self.fullscreen;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+        self.host.window(ShellEvent::Fullscreen(self.fullscreen));
     }
 
-    fn handle_keys(&mut self, ctx: &egui::Context) {
-        self.sample_keys(ctx);
-        if !self.window_focused || ctx.input(|i| !i.focused) {
+    fn handle_keys(&mut self) {
+        self.sample_keys();
+        // A press belongs to one turn, used or not.
+        let pressed = std::mem::take(&mut self.keys.pressed);
+        let fresh = |key, mods| pressed.contains(&(key, mods));
+        let alone = |key| fresh(key, Modifiers::NONE);
+        let escape = pressed.iter().any(|(key, _)| *key == Key::Escape);
+        if !self.keys.focused {
             if self.voice.busy() {
                 self.voice.reset();
             }
@@ -3430,10 +3205,9 @@ impl CometaApp {
         // se come aquí, antes de la pausa, el cierre o el diálogo de salida.
         if crate::voice::assistant_surface(self) {
             let path = cometa_core::voice::model_path(&self.settings.whisper_model);
-            let f12 = ctx.input(|i| i.key_down(egui::Key::F12)) || self.assistant.holding();
-            let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+            let f12 = self.keys.down.contains(&Key::F12) || self.assistant.holding();
             let block = crate::voice::gates(self, true);
-            if self.voice.on_keys(f12, esc, block, &path) {
+            if self.voice.on_keys(f12, escape, block, &path) {
                 self.key_axes = [0.; 5];
                 return;
             }
@@ -3455,10 +3229,9 @@ impl CometaApp {
             self.key_axes = [0.0; 5];
             self.f_hold = None;
             self.force_btn_hold = None;
-            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if escape {
                 self.controller.log.info("[ui] diagnostics_send_cancelled");
                 self.send_diag = None;
-                self.restore_focus(ctx);
             }
             return;
         }
@@ -3468,26 +3241,25 @@ impl CometaApp {
             self.key_axes = [0.0; 5];
             self.f_hold = None;
             self.force_btn_hold = None;
-            let pressed = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
-            if pressed(egui::Key::Escape) {
+            if alone(Key::Escape) {
                 self.demo_paused = false;
-            } else if pressed(egui::Key::F9) {
-                self.toggle_demo(ctx);
-            } else if pressed(egui::Key::F11) {
-                self.toggle_window_fullscreen(ctx);
+            } else if alone(Key::F9) {
+                self.toggle_demo();
+            } else if alone(Key::F11) {
+                self.toggle_window_fullscreen();
             }
             return;
         }
         if self.confirm.is_none() && self.in_stream_settings() && self.stream.confirming() {
             self.key_axes = [0.0; 5];
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            if alone(Key::Escape) {
                 self.stream.cancel_confirmation();
             }
             return;
         }
         // El diálogo de despegue no tiene campos de texto. Un botón con
         // foco no debe impedir verificar el teclado ni cancelar con Esc.
-        let typing = self.typing(ctx)
+        let typing = self.page.typing
             && !matches!(
                 self.confirm.as_ref().map(|c| &c.action),
                 Some(ConfirmAction::Takeoff { .. })
@@ -3496,26 +3268,14 @@ impl CometaApp {
             self.key_axes = [0.0; 5];
             return;
         }
-        let fresh = |key, mods| {
-            ctx.input(|i|i.events.iter().any(|e|matches!(e,
-            egui::Event::Key{key:k,pressed:true,repeat:false,modifiers,..} if *k==key && *modifiers==mods
-        )))
-        };
-        // A dismissal owns this input frame. An action delivered alongside
-        // Escape belongs to the old layer, even when it came before Escape.
-        // Consume widget activations too, so the newly exposed layer can't
-        // accept a confirmation or a button press in the same pass.
-        if fresh(egui::Key::Escape, egui::Modifiers::NONE) {
+        // A dismissal owns this turn. An action delivered alongside Escape
+        // belongs to the old layer, even when it came before Escape.
+        if alone(Key::Escape) {
             self.key_axes = [0.; 5];
             self.f_hold = None;
             self.force_btn_hold = None;
-            ctx.input_mut(|i| {
-                i.events
-                    .retain(|e| !matches!(e, egui::Event::Key { pressed: true, .. }))
-            });
             if self.confirm.is_some() {
                 self.confirm = None;
-                self.restore_focus(ctx);
             } else if self.map_studio.open {
                 self.map_studio.open = false;
             } else if self.menu_open {
@@ -3523,12 +3283,12 @@ impl CometaApp {
             } else if self.demo_paused {
                 self.demo_paused = false;
             } else if self.immersive {
-                self.set_immersive(ctx, false);
+                self.set_immersive(false);
             } else if self.demo.is_some() {
                 // En la demo Esc abre la Pausa: cerrar Cometa tiraría la partida.
                 self.demo_paused = true;
             } else if self.maybe_flying() {
-                self.ask_exit();
+                self.request_exit();
             } else if !self.at_start() {
                 // On the ground it goes back to the menu. It never closes
                 // Cometa: from the settings, two presses would be enough.
@@ -3536,84 +3296,49 @@ impl CometaApp {
             }
             return;
         }
-        if self.prepared_lesson() && fresh(egui::Key::Enter, egui::Modifiers::NONE) {
-            ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        if self.prepared_lesson() && alone(Key::Enter) {
             self.start_lesson();
             return;
         }
         let cockpit_at_start = !self.menu_open && self.confirm.is_none() && !self.map_studio.open;
-        let (down, actions) = ctx.input(|i| {
-            let mut actions: Vec<egui::Key> = Vec::new();
-            for k in [
-                egui::Key::T,
-                egui::Key::L,
-                egui::Key::R,
-                egui::Key::V,
-                egui::Key::P,
-                egui::Key::K,
-                egui::Key::H,
-                egui::Key::M,
-                egui::Key::F1,
-                egui::Key::F2,
-                egui::Key::F3,
-                egui::Key::F4,
-                egui::Key::F5,
-                egui::Key::F6,
-                egui::Key::F7,
-                egui::Key::Tab,
-                egui::Key::F8,
-                egui::Key::F9,
-                egui::Key::F10,
-                egui::Key::F11,
-                egui::Key::Space,
-                egui::Key::Num1,
-                egui::Key::Num2,
-                egui::Key::Num3,
-            ] {
-                if i.events.iter().any(|e|matches!(e,
-                    egui::Event::Key{key,pressed:true,repeat:false,modifiers,..} if *key==k && modifiers.is_none()
-                )) {
-                    actions.push(k);
-                }
-            }
-            (i.keys_down.clone(), actions)
-        });
-        self.key_axes = if ctx.input(|i| i.modifiers.is_none()) {
-            format::keyboard_axes(&down)
+        // In this order, whatever the order they were pressed in.
+        let actions = [
+            Key::T,
+            Key::L,
+            Key::R,
+            Key::V,
+            Key::P,
+            Key::K,
+            Key::H,
+            Key::M,
+            Key::F1,
+            Key::F2,
+            Key::F3,
+            Key::F4,
+            Key::F5,
+            Key::F6,
+            Key::F7,
+            Key::Tab,
+            Key::F8,
+            Key::F9,
+            Key::F10,
+            Key::F11,
+            Key::Space,
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+        ];
+        self.key_axes = if self.keys.modifiers.is_none() {
+            format::keyboard_axes(&self.keys.down)
         } else {
             [0.; 5]
         };
-        // In the cockpit these keys already belong to the pilot. Let Tab and
-        // the cursor keys navigate normally in menus, dialogs and editors.
-        if !self.menu_open
-            && self.confirm.is_none()
-            && !self.map_studio.open
-            && (self.demo.is_some() || format::in_link(self.snapshot.stage))
-        {
-            let navigation = ctx.input_mut(|i| {
-                let mut consumed = i.consume_key(egui::Modifiers::NONE, egui::Key::Tab);
-                if self.demo.is_some() || format::neo_keyboard(&self.snapshot) {
-                    for key in [
-                        egui::Key::ArrowUp,
-                        egui::Key::ArrowDown,
-                        egui::Key::ArrowRight,
-                        egui::Key::ArrowLeft,
-                    ] {
-                        consumed |= i.consume_key(egui::Modifiers::NONE, key);
-                    }
-                }
-                consumed
-            });
-            if navigation {
-                ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-            }
-        }
-        for key in actions {
+        for key in actions.into_iter().filter(|key| alone(*key)) {
             match key {
                 // Con el menú abierto, T y Tab no actúan: se navega o se escribe
                 // ahí, y un despegue o un cambio de SPORT no deben salir de un
                 // toque perdido. L y mantener F (aterrizar) siguen activas.
-                egui::Key::T if self.window_focused && !self.menu_open && !self.map_studio.open => {
+                Key::T if self.keys.focused && !self.menu_open && !self.map_studio.open => {
                     if self.confirm.is_none() {
                         self.takeoff();
                     }
@@ -3634,9 +3359,9 @@ impl CometaApp {
                 // Con un diálogo de confirmación abierto NINGUNA tecla de vuelo
                 // actúa: antes L aterrizaba «detrás» del modal y el piloto
                 // respondía a una pregunta sin ver lo que estaba pasando.
-                egui::Key::L if self.confirm.is_none() => self.land(),
-                egui::Key::R if self.confirm.is_none() => self.toggle_record(),
-                egui::Key::V
+                Key::L if self.confirm.is_none() => self.land(),
+                Key::R if self.confirm.is_none() => self.toggle_record(),
+                Key::V
                     if self.confirm.is_none()
                         && !self.menu_open
                         && !self.map_studio.open
@@ -3644,30 +3369,26 @@ impl CometaApp {
                 {
                     self.swap_views();
                 }
-                egui::Key::P if self.confirm.is_none() => self.take_photo(),
-                egui::Key::K if self.confirm.is_none() => self.request_keyframe(),
-                egui::Key::H if self.confirm.is_none() => self.edit_settings(|s| s.hud = !s.hud),
-                egui::Key::M if self.confirm.is_none() && !ctx.input(|i| i.modifiers.shift) => {
-                    self.menu_open = !self.menu_open
-                }
-                egui::Key::F10 if self.confirm.is_none() && !self.map_studio.open => {
+                Key::P if self.confirm.is_none() => self.take_photo(),
+                Key::K if self.confirm.is_none() => self.request_keyframe(),
+                Key::H if self.confirm.is_none() => self.edit_settings(|s| s.hud = !s.hud),
+                Key::M if self.confirm.is_none() => self.menu_open = !self.menu_open,
+                Key::F10 if self.confirm.is_none() && !self.map_studio.open => {
                     self.show_tab(Tab::Autopilot)
                 }
                 // Capítulos: Espacio pausa y 1/2/3 eligen escena, sin menú ni Pausa.
-                egui::Key::Space if self.guiding() => self.stop_lesson(LessonEnd::Manual),
-                egui::Key::Space
-                    if self.confirm.is_none() && !self.menu_open && !self.demo_paused =>
-                {
+                Key::Space if self.guiding() => self.stop_lesson(LessonEnd::Manual),
+                Key::Space if self.confirm.is_none() && !self.menu_open && !self.demo_paused => {
                     if let Some(v) = self.demo.as_ref().and_then(|d| d.video.as_ref()) {
                         v.pause(!v.paused());
                     }
                 }
-                egui::Key::Num1 | egui::Key::Num2 | egui::Key::Num3
+                Key::Num1 | Key::Num2 | Key::Num3
                     if self.confirm.is_none() && !self.menu_open && !self.demo_paused =>
                 {
                     let chapter = match key {
-                        egui::Key::Num1 => 0,
-                        egui::Key::Num2 => 1,
+                        Key::Num1 => 0,
+                        Key::Num2 => 1,
                         _ => 2,
                     };
                     if let Some(d) = &self.demo {
@@ -3679,7 +3400,7 @@ impl CometaApp {
                         }
                     }
                 }
-                egui::Key::F4
+                Key::F4
                     if self.confirm.is_none()
                         && self.lesson_visible()
                         && !self.prepared_lesson() =>
@@ -3687,22 +3408,16 @@ impl CometaApp {
                     self.stop_lesson(LessonEnd::Stopped);
                     self.open_lesson_review();
                 }
-                egui::Key::F1
-                | egui::Key::F2
-                | egui::Key::F3
-                | egui::Key::F4
-                | egui::Key::F5
-                | egui::Key::F6
-                | egui::Key::F7
+                Key::F1 | Key::F2 | Key::F3 | Key::F4 | Key::F5 | Key::F6 | Key::F7
                     if self.confirm.is_none() =>
                 {
                     let idx = match key {
-                        egui::Key::F1 => 1,
-                        egui::Key::F2 => 2,
-                        egui::Key::F3 => 3,
-                        egui::Key::F4 => 4,
-                        egui::Key::F5 => 5,
-                        egui::Key::F6 => 6,
+                        Key::F1 => 1,
+                        Key::F2 => 2,
+                        Key::F3 => 3,
+                        Key::F4 => 4,
+                        Key::F5 => 5,
+                        Key::F6 => 6,
                         _ => 7,
                     };
                     self.menu_open = true;
@@ -3717,7 +3432,7 @@ impl CometaApp {
                         self.settings_page = menu::SettingsPage::Practice;
                     }
                 }
-                egui::Key::Tab
+                Key::Tab
                     if cockpit_at_start
                         && self.confirm.is_none()
                         && !self.menu_open
@@ -3725,32 +3440,29 @@ impl CometaApp {
                 {
                     self.toggle_sport()
                 }
-                egui::Key::F9 if self.confirm.is_none() => self.toggle_demo(ctx),
-                egui::Key::F8 if self.confirm.is_none() => {
-                    self.set_immersive(ctx, !self.immersive || self.menu_open);
+                Key::F9 if self.confirm.is_none() => self.toggle_demo(),
+                Key::F8 if self.confirm.is_none() => {
+                    self.set_immersive(!self.immersive || self.menu_open);
                 }
-                egui::Key::F11 => self.toggle_window_fullscreen(ctx),
+                Key::F11 => self.toggle_window_fullscreen(),
                 _ => {}
             }
         }
-        if self.confirm.is_none()
-            && !self.map_studio.open
-            && fresh(egui::Key::E, egui::Modifiers::SHIFT)
-        {
+        if self.confirm.is_none() && !self.map_studio.open && fresh(Key::E, Modifiers::SHIFT) {
             self.show_settings(menu::SettingsPage::Stream);
             self.key_axes = [0.; 5];
         }
         // Shift+M abre/cierra el Estudio de Mapas a pantalla completa.
-        if !typing && self.confirm.is_none() && fresh(egui::Key::M, egui::Modifiers::SHIFT) {
+        if !typing && self.confirm.is_none() && fresh(Key::M, Modifiers::SHIFT) {
             self.map_studio.toggle();
         }
         // ATERRIZAR YA con F: mantener 1 s.
-        if down.contains(&egui::Key::F)
+        if self.keys.down.contains(&Key::F)
             && self.confirm.is_none()
             && self.can_land()
-            && ctx.input(|i| i.modifiers.is_none())
+            && self.keys.modifiers.is_none()
         {
-            if !self.f_fired && fresh(egui::Key::F, egui::Modifiers::NONE) {
+            if !self.f_fired && alone(Key::F) {
                 self.f_hold = Some(Instant::now());
             }
         } else {
@@ -3760,7 +3472,7 @@ impl CometaApp {
             self.f_hold = None;
             // Back or the on-screen button still held after firing: firing again each
             // frame would repeat ATERRIZAR YA (and its rumble) until released.
-            if self.snapshot.back_hold <= 0.0 && !ctx.input(|i| i.pointer.any_down()) {
+            if self.snapshot.back_hold <= 0.0 && !self.page.force {
                 self.f_fired = false;
             }
         }
@@ -3914,7 +3626,7 @@ impl CometaApp {
         let enaire = if !self.settings.enaire_show {
             "off"
         } else {
-            match crate::enaire::cabin_status(self).state.log_token() {
+            match crate::enaire::cabin_status(self).log_token() {
                 "review" => "review",
                 "published" => "published",
                 "incomplete" => "incomplete",
@@ -4510,13 +4222,13 @@ impl CometaApp {
         }
     }
 
-    pub fn toggle_demo(&mut self, ctx: &egui::Context) {
+    pub fn toggle_demo(&mut self) {
         if self.confirm.is_some() {
             return;
         }
         self.trace = Default::default();
         if self.demo.is_some() {
-            self.set_immersive(ctx, false);
+            self.set_immersive(false);
             self.demo = None;
             self.stream = Default::default();
             self.demo_paused = false;
@@ -4564,7 +4276,7 @@ impl CometaApp {
                 );
                 return;
             }
-            let demo = DemoState::new(self.page_wanted(), self.bench.is_some());
+            let demo = DemoState::new(self.page_wanted());
             self.renderer.cut();
             self.real_settings = Some(self.settings.clone());
             self.dry = false;
@@ -4847,13 +4559,12 @@ impl CometaApp {
         }
     }
 
-    fn finish_bench(&mut self, ctx: &egui::Context, report: demo_bench::BenchReport) {
+    fn finish_bench(&mut self, report: demo_bench::BenchReport) {
         let json = report.to_json();
         println!("{json}");
         let out = cometa_core::cred::config_dir().join("demo-bench.json");
         let _ = std::fs::write(out, format!("{json}\n"));
-        self.exit_ok = true;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        self.leaving = true;
     }
 
     fn pull_frame(&mut self, worker: &Arc<VideoWorker>) -> Option<(RgbFrame, Instant)> {
@@ -4974,7 +4685,7 @@ impl CometaApp {
         }
     }
 
-    fn take_frame(&mut self, ctx: &egui::Context) {
+    fn take_frame(&mut self) {
         self.tend_camera();
         if self.page_draws() {
             return;
@@ -5020,7 +4731,7 @@ impl CometaApp {
             })
         });
         if let Some(report) = bench_done {
-            self.finish_bench(ctx, report);
+            self.finish_bench(report);
         }
     }
 }
@@ -5244,7 +4955,7 @@ pub(crate) fn open_url(url: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Dibujo de la ventana
+// Vuelta de la ventana
 // ---------------------------------------------------------------------------
 
 impl CometaApp {
@@ -5286,7 +4997,7 @@ impl CometaApp {
         }
     }
 
-    pub fn set_immersive(&mut self, ctx: &egui::Context, enabled: bool) {
+    pub fn set_immersive(&mut self, enabled: bool) {
         if enabled && !self.video_live {
             self.toast("Esperando señal de vídeo", Tone::Info);
             return;
@@ -5295,116 +5006,15 @@ impl CometaApp {
             self.restore_window = true;
             self.fullscreen = true;
             self.fullscreen_applied = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            self.host.window(ShellEvent::Fullscreen(true));
         } else if !enabled && self.restore_window {
             self.restore_window = false;
             self.fullscreen = false;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            self.host.window(ShellEvent::Fullscreen(false));
         }
         self.menu_open = false;
         self.immersive = enabled;
         self.force_btn_hold = None;
-    }
-
-    pub(crate) fn wide_controls_active(&self) -> bool {
-        wide_controls_active(
-            self.demo.is_some(),
-            self.maybe_flying(),
-            self.is_elrs(),
-            self.can_land(),
-        )
-    }
-}
-
-/// Reparto vertical del raíl de vuelo. Cada franja escoge alturas que suman
-/// como mucho el alto disponible: nunca hay scroll ni controles tapados.
-#[derive(Clone, Copy)]
-struct RailPlan {
-    gap: f32,
-    sep: f32,
-    h_arm: f32,
-    h_take: f32,
-    h_btn: f32,
-    h_land: f32,
-    h_status: f32,
-    show_landing: bool,
-}
-
-impl RailPlan {
-    fn ground(space: f32) -> Self {
-        let tiers = [
-            (388., 10., 60., 72., 72.),
-            (296., 8., 52., 56., 52.),
-            (258., 6., 46., 50., 46.),
-            (240., 4., 44., 48., 44.),
-            (222., 2., 42., 46., 42.),
-        ];
-        for &(need, gap, h_arm, h_take, h_btn) in &tiers {
-            if space >= need {
-                return Self {
-                    gap,
-                    sep: 0.,
-                    h_arm,
-                    h_take,
-                    h_btn,
-                    h_land: 0.,
-                    h_status: 0.,
-                    show_landing: false,
-                };
-            }
-        }
-        // Ventanas por debajo del mínimo documentado: se reduce en proporción.
-        let s = (space / 222.).clamp(0.45, 1.0);
-        Self {
-            gap: 2. * s,
-            sep: 0.,
-            h_arm: 42. * s,
-            h_take: 46. * s,
-            h_btn: 42. * s,
-            h_land: 0.,
-            h_status: 0.,
-            show_landing: false,
-        }
-    }
-
-    fn flight(space: f32) -> Self {
-        let tiers = [
-            (560., 10., 26., 72., 72., 132.),
-            (420., 8., 12., 56., 56., 132.),
-            (330., 6., 6., 48., 48., 132.),
-            (286., 5., 2., 44., 44., 96.),
-        ];
-        for &(need, gap, sep, h_btn, h_land, cap) in &tiers {
-            if space >= need {
-                let fixed = (2. * h_land + gap) + gap + sep + 3. * h_btn + 2. * gap;
-                let h_status = (space - fixed).clamp(44., cap);
-                return Self {
-                    gap,
-                    sep,
-                    h_arm: 0.,
-                    h_take: 0.,
-                    h_btn,
-                    h_land,
-                    h_status,
-                    show_landing: true,
-                };
-            }
-        }
-        let s = (space / 286.).clamp(0.35, 1.0);
-        let gap = 5. * s;
-        let h_btn = 44. * s;
-        let h_land = 44. * s;
-        let fixed = 5. * gap + 3. * h_btn + 2. * h_land;
-        Self {
-            gap,
-            sep: 0.,
-            h_arm: 0.,
-            h_take: 0.,
-            h_btn,
-            h_land,
-            h_status: (space - fixed).max(20. * s),
-            show_landing: true,
-        }
     }
 }
 
@@ -5417,18 +5027,17 @@ impl CometaApp {
     }
 
     /// One turn of the app. The page only draws what `bridge` tells it.
-    pub(crate) fn web_tick(&mut self, ctx: &egui::Context) {
-        self.pending_ctx = Some(ctx.clone());
-        self.pre_frame(ctx);
+    pub(crate) fn web_tick(&mut self) {
+        self.pre_frame();
         self.keep_trace();
         connect::tick(self);
         plan::tick(self);
         crate::recovery::tick(self);
         // El mando no debe ejecutar Y/B/Vista mientras haya un diálogo o el
         // menú abierto: el piloto está respondiendo a algo.
-        self.sync_modal(ctx);
-        self.handle_keys(ctx);
-        self.sync_modal(ctx);
+        self.sync_modal();
+        self.handle_keys();
+        self.sync_modal();
         if self.menu_open || self.demo_paused || self.map_studio.open || self.confirm.is_some() {
             self.stop_lesson(LessonEnd::Stopped);
         }
@@ -5438,16 +5047,13 @@ impl CometaApp {
                 Tone::Info,
             );
         }
-        flights::tick(self, ctx);
-        self.take_frame(ctx);
+        flights::tick(self);
+        self.take_frame();
         self.chat.tick();
-        if let Some(t) = self.demo_toast.take() {
-            self.toast(t, Tone::Warn);
-        }
         self.trim_toasts();
         // Commit once, after every key of this turn. A released F must never
         // fire from the preceding one.
-        self.write_keyboard(ctx);
+        self.write_keyboard();
         self.hold_force_button();
         self.tick_force_hold();
     }
@@ -5528,11 +5134,6 @@ fn dpad_edge_dir(pressed: u16) -> Option<&'static str> {
     } else {
         None
     }
-}
-
-/// La franja inferior sirve para tocar los controles de vuelo, también en la demo.
-fn wide_controls_active(demo: bool, flying: bool, elrs: bool, can_land: bool) -> bool {
-    demo || flying || elrs || can_land
 }
 
 impl CometaApp {
@@ -5619,24 +5220,24 @@ mod tests {
     /// Este test falla si alguien vuelve a desincronizar la lista y el enum Tab.
     #[test]
     fn every_tab_has_its_fkey_captured() {
-        let captured: Vec<egui::Key> = vec![
-            egui::Key::F1,
-            egui::Key::F2,
-            egui::Key::F3,
-            egui::Key::F4,
-            egui::Key::F5,
-            egui::Key::F6,
-            egui::Key::F7,
+        let captured: Vec<Key> = vec![
+            Key::F1,
+            Key::F2,
+            Key::F3,
+            Key::F4,
+            Key::F5,
+            Key::F6,
+            Key::F7,
         ];
         for (n, tab) in Tab::NAV.iter().enumerate() {
             let expected = match n + 1 {
-                1 => egui::Key::F1,
-                2 => egui::Key::F2,
-                3 => egui::Key::F3,
-                4 => egui::Key::F4,
-                5 => egui::Key::F5,
-                6 => egui::Key::F6,
-                _ => egui::Key::F7,
+                1 => Key::F1,
+                2 => Key::F2,
+                3 => Key::F3,
+                4 => Key::F4,
+                5 => Key::F5,
+                6 => Key::F6,
+                _ => Key::F7,
             };
             assert!(captured.contains(&expected), "{tab:?} sin tecla capturada");
             assert_eq!(Tab::from_fkey((n + 1) as u8), *tab);
@@ -5732,38 +5333,22 @@ pub(crate) mod interaction {
     mod lessons;
     use super::*;
     use crate::record;
-    use egui::{Event, Key, Modifiers, RawInput};
 
-    pub(crate) fn key(app: &mut CometaApp, ctx: &egui::Context, key: Key) {
-        press(app, ctx, key, Modifiers::NONE)
+    pub(crate) fn key(app: &mut CometaApp, key: Key) {
+        press(app, key, Modifiers::NONE)
     }
 
-    fn press(app: &mut CometaApp, ctx: &egui::Context, key: Key, modifiers: Modifiers) {
-        let events = [true, false].map(|pressed| Event::Key {
-            key,
-            physical_key: Some(key),
-            pressed,
-            repeat: false,
-            modifiers,
-        });
-        let mut output = ctx.run_ui(
-            RawInput {
-                events: std::iter::once(Event::ModifiersChanged(modifiers))
-                    .chain(events)
-                    .collect(),
-                ..Default::default()
-            },
-            |ui| {
-                app.handle_keys(ui.ctx());
-            },
-        );
-        output.textures_delta.clear();
+    fn press(app: &mut CometaApp, key: Key, modifiers: Modifiers) {
+        app.keys.modifiers = modifiers;
+        app.keys.press(key);
+        app.keys.release(key);
+        app.handle_keys();
+        app.keys.modifiers = Modifiers::NONE;
     }
 
-    pub(crate) fn isolated_app() -> (CometaApp, egui::Context) {
+    pub(crate) fn isolated_app() -> CometaApp {
         let dir = isolated_home();
-        let ctx = egui::Context::default();
-        let app = CometaApp::new(AppOptions {
+        let mut app = CometaApp::new(AppOptions {
             args: Args::default(),
             settings: Settings {
                 check_updates: false,
@@ -5775,60 +5360,59 @@ pub(crate) mod interaction {
             },
             controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
             settings_path: dir.join("settings-test.json"),
-            start_menu: None,
             demo_close_s: None,
-            start_replay: None,
         });
-        (app, ctx)
+        app.keys.focused = true;
+        app
     }
 
     #[cfg(debug_assertions)]
     #[test]
     fn stream_confirmation_owns_escape_and_never_arms_rec() {
-        let (mut app, ctx, dir) = demo_app("stream");
+        let (mut app, dir) = demo_app("stream");
         app.show_settings(menu::SettingsPage::Stream);
         app.stream = crate::stream::Stream::asking_to_stop();
         assert!(app.stream.confirming());
-        key(&mut app, &ctx, Key::Escape);
+        key(&mut app, Key::Escape);
         assert!(app.in_stream_settings() && app.stream.live() && !app.stream.confirming());
-        key(&mut app, &ctx, Key::Escape);
+        key(&mut app, Key::Escape);
         assert!(!app.menu_open && app.stream.live() && !app.snapshot.recording);
-        key(&mut app, &ctx, Key::F9);
+        key(&mut app, Key::F9);
         assert!(!app.stream.live() && !app.stream.interrupted() && app.demo.is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn grafito_shortcuts_open_only_one_destination_and_return_to_start() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         assert!(app.at_start());
-        press(&mut app, &ctx, Key::M, Modifiers::SHIFT);
+        press(&mut app, Key::M, Modifiers::SHIFT);
         assert!(app.map_studio.open && !app.menu_open);
-        key(&mut app, &ctx, Key::Escape);
+        key(&mut app, Key::Escape);
         assert!(!app.map_studio.open && !app.menu_open);
-        key(&mut app, &ctx, Key::F10);
+        key(&mut app, Key::F10);
         assert!(app.menu_open && app.menu_tab == Tab::Autopilot);
-        press(&mut app, &ctx, Key::M, Modifiers::SHIFT);
-        key(&mut app, &ctx, Key::Escape);
+        press(&mut app, Key::M, Modifiers::SHIFT);
+        key(&mut app, Key::Escape);
         assert!(app.menu_open && app.menu_tab == Tab::Autopilot && !app.map_studio.open);
-        press(&mut app, &ctx, Key::E, Modifiers::SHIFT);
+        press(&mut app, Key::E, Modifiers::SHIFT);
         assert!(app.in_stream_settings());
         assert_eq!(app.key_axes, [0.; 5]);
-        key(&mut app, &ctx, Key::Escape);
+        key(&mut app, Key::Escape);
         assert!(!app.menu_open && app.at_start() && app.confirm.is_none());
     }
 
     #[test]
     fn f12_does_not_move_axes_or_open_a_flight_dialog() {
-        let (mut app, ctx) = isolated_app();
-        press(&mut app, &ctx, Key::F12, Modifiers::NONE);
+        let mut app = isolated_app();
+        press(&mut app, Key::F12, Modifiers::NONE);
         assert_eq!(app.key_axes, [0.; 5]);
         assert!(app.confirm.is_none());
         assert!(!app.voice.holding());
         app.menu_open = true;
         app.menu_tab = Tab::Assistant;
         app.settings.voice_enabled = true;
-        press(&mut app, &ctx, Key::F12, Modifiers::NONE);
+        press(&mut app, Key::F12, Modifiers::NONE);
         assert_eq!(app.key_axes, [0.; 5]);
         assert!(app.confirm.is_none());
         assert!(!app.voice.holding());
@@ -5836,12 +5420,12 @@ pub(crate) mod interaction {
 
     #[test]
     fn escape_during_voice_does_not_open_pause_or_close_the_assistant() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         app.menu_open = true;
         app.menu_tab = Tab::Assistant;
         app.settings.voice_enabled = true;
         app.voice.test_hold();
-        key(&mut app, &ctx, Key::Escape);
+        key(&mut app, Key::Escape);
         assert!(app.menu_open);
         assert!(!app.voice.holding());
         assert!(app.confirm.is_none());
@@ -5850,7 +5434,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn rejected_coordinates_never_join_the_chat() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         app.settings.llm_provider = cometa_core::settings::LlmProvider::Openai;
         app.chat.draft = "pos 11.12345".into();
         app.submit_assistant();
@@ -5859,7 +5443,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn pending_landing_requires_exit_confirmation() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         app.snapshot.landing_active = true;
         app.request_exit();
         assert!(app.confirm.is_some());
@@ -5871,7 +5455,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn a_spoken_command_never_arms_takeoff() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         app.chat.draft = "despega".into();
         app.submit_assistant();
         assert!(app.confirm.is_none());
@@ -5891,7 +5475,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn capture_shortcut_returns_to_the_equipment() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         app.menu_open = false;
         app.connect_brand = "dji".into();
         app.show_betafpv_equipment();
@@ -5923,20 +5507,19 @@ pub(crate) mod interaction {
         shared.worker.clone()
     }
 
-    fn show_camera_frame(app: &mut CometaApp, ctx: &egui::Context, value: u8) {
+    fn show_camera_frame(app: &mut CometaApp, value: u8) {
         *lock(&app.video_worker().unwrap().frame_slot) = Some(RgbFrame {
             rgb: vec![value; 16 * 12 * 3],
             width: 16,
             height: 12,
         });
-        let mut output = ctx.run_ui(RawInput::default(), |ui| app.take_frame(ui.ctx()));
-        output.textures_delta.clear();
+        app.take_frame();
         assert_eq!(app.camera_frame().unwrap().rgb[0], value);
     }
 
     #[test]
     fn frame_slot_hands_any_thread_the_displayed_frame_without_copying() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         let slot = app.frame_slot();
         assert!(cometa_core::detect::latest_frame(&slot).is_none());
         app.publish_rgb(
@@ -5957,7 +5540,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn camera_detection_pairs_the_displayed_frame_with_its_own_measurements() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         app.snapshot = cometa_core::demo::demo_snapshot();
         app.snapshot.osd_age_s = Some(0.01);
         let osd = app.snapshot.osd.as_mut().unwrap();
@@ -5985,10 +5568,22 @@ pub(crate) mod interaction {
         assert!(delayed.received_at + Duration::from_secs(1) < first_possible_processing);
     }
 
+    impl CometaApp {
+        /// The notice on top: the same choice the page makes.
+        fn current_toast(&self) -> Option<(String, Tone)> {
+            let now = Instant::now();
+            self.toasts
+                .iter()
+                .filter(|t| t.until > now)
+                .max_by_key(|t| t.tone == Tone::Danger)
+                .map(|t| (t.text.clone(), t.tone))
+        }
+    }
+
     #[test]
     fn sighting_feedback_waits_for_disk_even_after_video_closes() {
         for failed in [false, true] {
-            let (mut app, ctx) = isolated_app();
+            let mut app = isolated_app();
             attach_camera(&mut app);
             let dir = tempfile::tempdir().unwrap();
             let store = cometa_core::sightings::SightingStore::new(Some(dir.path()), None).unwrap();
@@ -5997,7 +5592,7 @@ pub(crate) mod interaction {
             if failed {
                 store.close();
             }
-            show_camera_frame(&mut app, &ctx, 33);
+            show_camera_frame(&mut app, 33);
             app.mark_sighting();
             assert_eq!(app.current_toast().unwrap().0, "Guardando foto…");
             store.close();
@@ -6017,13 +5612,13 @@ pub(crate) mod interaction {
     #[test]
     fn sightings_require_fresh_camera_and_separate_notice_from_save_result() {
         use cometa_core::encounters::EncounterTracker;
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let worker = attach_camera(&mut app);
         app.sightings = None;
         app.settings.detect = true;
         app.settings.detect_sound = false;
         app.settings.detect_vibration = false;
-        show_camera_frame(&mut app, &ctx, 11);
+        show_camera_frame(&mut app, 11);
         let mut tracker = EncounterTracker::new();
         let mut events = vec![];
         for seq in 1..=3 {
@@ -6070,7 +5665,7 @@ pub(crate) mod interaction {
         app.refresh_video_status();
         assert!(app.encounter_saved.is_empty());
         worker.stats.recovering.store(false, Ordering::Release);
-        show_camera_frame(&mut app, &ctx, 12);
+        show_camera_frame(&mut app, 12);
         let mut next = event;
         next.captured_at = Instant::now();
         app.process_sightings(vec![next]);
@@ -6084,16 +5679,16 @@ pub(crate) mod interaction {
 
     #[test]
     fn camera_expired_or_recovering_frame_never_becomes_a_new_photo_or_sighting() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let worker = attach_camera(&mut app);
         let dir = tempfile::tempdir().unwrap();
         let store = cometa_core::sightings::SightingStore::new(Some(dir.path()), None).unwrap();
         app.sightings = Some(store.clone());
-        show_camera_frame(&mut app, &ctx, 11);
+        show_camera_frame(&mut app, 11);
         // El decoder conserva una imagen aunque el stream ya no avance.
         app.fps = 30.0;
         worker.stats.recovering.store(true, Ordering::Release);
-        key(&mut app, &ctx, Key::P);
+        key(&mut app, Key::P);
         assert!(app.current_toast().unwrap().0.contains("no hay vídeo"));
         app.mark_sighting();
         app.refresh_video_status();
@@ -6101,13 +5696,13 @@ pub(crate) mod interaction {
         assert_eq!((app.fps, app.fps_counter), (0.0, 0));
         worker.stats.recovering.store(false, Ordering::Release);
         assert!(app.camera_frame().is_none());
-        show_camera_frame(&mut app, &ctx, 22);
+        show_camera_frame(&mut app, 22);
         app.snapshot.osd.as_mut().unwrap().lat = 45.0;
         app.last_frame_at = Some(Instant::now() - Duration::from_secs(2));
         // Pulsación entre ticks: video_live aún refleja el tick anterior.
         assert!(app.video_live && app.camera_frame().is_none());
         app.toasts.clear();
-        key(&mut app, &ctx, Key::P);
+        key(&mut app, Key::P);
         assert!(app.current_toast().unwrap().0.contains("no hay vídeo"));
         app.mark_sighting();
         app.refresh_video_status();
@@ -6119,17 +5714,17 @@ pub(crate) mod interaction {
 
     #[test]
     fn camera_fresh_photo_and_sighting_use_the_displayed_frame_and_its_location() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         attach_camera(&mut app);
         let dir = tempfile::tempdir().unwrap();
         let store = cometa_core::sightings::SightingStore::new(Some(dir.path()), None).unwrap();
         app.sightings = Some(store.clone());
-        show_camera_frame(&mut app, &ctx, 33);
+        show_camera_frame(&mut app, 33);
         let osd = app.snapshot.osd.as_mut().unwrap();
         osd.lat = 45.0;
         osd.height_m = 90.0;
         app.mark_sighting();
-        key(&mut app, &ctx, Key::P);
+        key(&mut app, Key::P);
         assert!(app.current_toast().unwrap().0.contains("Guardando foto"));
         store.close();
         let saved = store.list();
@@ -6213,12 +5808,11 @@ pub(crate) mod interaction {
 
     #[test]
     fn queued_recording_survives_a_slow_display_and_the_map() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let temp = tempfile::tempdir().unwrap();
         let worker = queued_network_recording(&mut app, temp.path());
         let tick = |app: &mut CometaApp| {
-            let mut output = ctx.run_ui(RawInput::default(), |ui| app.pre_frame(ui.ctx()));
-            output.textures_delta.clear();
+            app.pre_frame();
         };
         tick(&mut app);
         assert!(app.recorder.active() && app.video_live);
@@ -6252,7 +5846,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn recorded_session_reopens_without_expired_readings() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         let root = tempfile::tempdir().unwrap();
         app.snapshot = cometa_core::demo::demo_snapshot();
         app.snapshot.link_age_s = Some(0.020);
@@ -6328,7 +5922,7 @@ pub(crate) mod interaction {
     #[test]
     fn delayed_capture_keeps_its_clock_and_never_borrows_a_new_fix() {
         use cometa_core::mp4_reader::VideoReader;
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         let worker = Arc::new(VideoWorker::new(|_| unreachable!(), 1));
@@ -6353,8 +5947,7 @@ pub(crate) mod interaction {
                 },
                 received,
             );
-            let mut out = ctx.run_ui(RawInput::default(), |ui| app.take_frame(ui.ctx()));
-            out.textures_delta.clear();
+            app.take_frame();
         };
         let newest = Instant::now();
         let first = newest - Duration::from_millis(800);
@@ -6446,7 +6039,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn new_frame_after_ui_stall_expires_old_sensor_readings() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         app.snapshot = cometa_core::demo::demo_snapshot();
         app.snapshot.method = "crsf".into();
         app.snapshot.link_age_s = Some(0.01);
@@ -6464,7 +6057,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn delayed_picture_is_not_assigned_a_later_position() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         app.snapshot = cometa_core::demo::demo_snapshot();
         let root = tempfile::tempdir().unwrap();
         app.recorder
@@ -6488,11 +6081,10 @@ pub(crate) mod interaction {
 
     #[test]
     fn queued_recording_retains_losses_after_the_session_has_closed() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let temp = tempfile::tempdir().unwrap();
         let worker = queued_network_recording(&mut app, temp.path());
-        let mut output = ctx.run_ui(RawInput::default(), |ui| app.take_frame(ui.ctx()));
-        output.textures_delta.clear();
+        app.take_frame();
         worker.submit(vec![33]);
         let start = Instant::now();
         while lock(&worker.frame_slot).is_none() {
@@ -6509,7 +6101,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn queued_recording_drains_before_manual_disconnect() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         let temp = tempfile::tempdir().unwrap();
         let worker = queued_network_recording(&mut app, temp.path());
         // No RGB has been displayed yet. Closing the session must not rely
@@ -6529,21 +6121,21 @@ pub(crate) mod interaction {
 
     #[test]
     fn camera_disconnect_and_source_switch_require_a_new_frame() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         attach_camera(&mut app);
-        show_camera_frame(&mut app, &ctx, 44);
+        show_camera_frame(&mut app, 44);
         app.disconnect();
         assert!(app.controller.shared.is_none());
         assert!(!app.video_live && app.shown.is_none() && app.last_rgb.is_none());
         let worker = attach_camera(&mut app);
         assert!(app.camera_frame().is_none());
-        show_camera_frame(&mut app, &ctx, 55);
+        show_camera_frame(&mut app, 55);
         // Al volver de HDMI, el frame que esperaba oculto no cuenta como nuevo.
         *lock(&worker.frame_slot) = Some(cometa_core::demo::gradient_frame(16, 12));
         app.toggle_capture(String::new(), false);
         assert!(lock(&worker.frame_slot).is_none());
         assert!(!app.video_live && app.camera_frame().is_none());
-        show_camera_frame(&mut app, &ctx, 66);
+        show_camera_frame(&mut app, 66);
     }
 
     #[test]
@@ -6552,7 +6144,7 @@ pub(crate) mod interaction {
             session::{Action, Session, SessionConfig},
             sticks::NullSticks,
         };
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         // No worker, network or hardware. Check only what the UI queues.
         let session = Session::new(SessionConfig::new(
             app.controller.log.clone(),
@@ -6579,29 +6171,27 @@ pub(crate) mod interaction {
         app.takeoff();
         let dialog = app.confirm.take().unwrap();
         assert!(dialog.title.contains("teclado y sin GPS"));
-        app.run_confirm(&ctx, dialog.action);
+        app.run_confirm(dialog.action);
         assert_eq!(pending(), 0);
         assert!(!app.settings.allow_no_gps_flight);
 
-        key(&mut app, &ctx, Key::T);
+        key(&mut app, Key::T);
         let dialog = app.confirm.take().unwrap();
         app.snapshot.batt.as_mut().unwrap().soc = 1;
-        app.run_confirm(&ctx, dialog.action);
+        app.run_confirm(dialog.action);
         assert!(!app.settings.allow_no_gps_flight);
         assert!(app.current_toast().unwrap().0.contains("Batería"));
 
         app.snapshot.batt.as_mut().unwrap().soc = 64;
-        key(&mut app, &ctx, Key::T);
+        key(&mut app, Key::T);
         let dialog = app.confirm.take().unwrap();
         app.key_axes[1] = 1.0;
-        app.run_confirm(&ctx, dialog.action);
+        app.run_confirm(dialog.action);
         assert_eq!(pending(), 0);
         assert!(!app.settings.allow_no_gps_flight);
 
         app.takeoff();
-        ctx.memory_mut(|m| m.request_focus(egui::Id::unique("takeoff_button")));
-        key(&mut app, &ctx, Key::T);
-        ctx.memory_mut(|m| m.stop_text_input());
+        key(&mut app, Key::T);
         assert_eq!(pending(), 0);
         let dialog = app.confirm.take().unwrap();
         assert!(matches!(
@@ -6612,19 +6202,19 @@ pub(crate) mod interaction {
             }
         ));
         // A click arriving with a modifier cannot approve keyboard control.
-        ctx.input_mut(|i| i.modifiers = Modifiers::SHIFT);
-        app.run_confirm(&ctx, dialog.action.clone());
+        app.keys.modifiers = Modifiers::SHIFT;
+        app.run_confirm(dialog.action.clone());
         assert_eq!(pending(), 0);
         assert!(!app.settings.allow_no_gps_flight);
-        ctx.input_mut(|i| i.modifiers = Modifiers::NONE);
-        app.run_confirm(&ctx, dialog.action);
+        app.keys.modifiers = Modifiers::NONE;
+        app.run_confirm(dialog.action);
         assert!(app.settings.allow_no_gps_flight);
         assert!(matches!(
             shared.controls.lock().unwrap().pending.as_slice(),
             [Action::Takeoff { .. }]
         ));
-        key(&mut app, &ctx, Key::T);
-        key(&mut app, &ctx, Key::Escape);
+        key(&mut app, Key::T);
+        key(&mut app, Key::Escape);
         assert!(app.confirm.is_none());
         assert_eq!(pending(), 1);
         for (focused, menu, map, active) in [
@@ -6633,13 +6223,11 @@ pub(crate) mod interaction {
             (true, true, false, false),
             (true, false, true, false),
         ] {
-            app.window_focused = focused;
+            app.keys.focused = focused;
             app.menu_open = menu;
             app.map_studio.open = map;
-            ctx.input_mut(|i| {
-                i.keys_down.insert(Key::W);
-            });
-            app.write_keyboard(&ctx);
+            app.keys.down.insert(Key::W);
+            app.write_keyboard();
             assert_eq!(shared.keyboard.read()[1] != 0.0, active);
         }
     }
@@ -6752,7 +6340,7 @@ pub(crate) mod interaction {
             .unwrap();
         assert!(source.status.success());
         let (bytes, offsets) = hevc_test_stream(source.stdout, seconds);
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let session = Session::new(SessionConfig::new(
             app.controller.log.clone(),
             Arc::new(NullSticks),
@@ -6800,10 +6388,7 @@ pub(crate) mod interaction {
                 let deadline = start + Duration::from_millis(50 * (i as u64 + 1));
                 while poll_at <= deadline {
                     std::thread::sleep(poll_at.saturating_duration_since(Instant::now()));
-                    let mut output = ctx.run_ui(RawInput::default(), |ui| {
-                        app.take_frame(ui.ctx());
-                    });
-                    output.textures_delta.clear();
+                    app.take_frame();
                     if first.is_none() && app.last_frame_at != previous {
                         // Measure actual UI consumption, not the receive
                         // timestamp carried by the frame.
@@ -6952,8 +6537,8 @@ pub(crate) mod interaction {
 
     #[test]
     fn with_the_menu_open_l_still_lands_but_t_and_tab_do_nothing() {
-        let (mut app, ctx) = isolated_app();
-        app.toggle_demo(&ctx);
+        let mut app = isolated_app();
+        app.toggle_demo();
         let sim = |app: &CometaApp| {
             let d = app.demo.as_ref().expect("la demo no arrancó");
             (d.sim.engaged(), d.sim.sport, d.sim.phase())
@@ -6962,34 +6547,34 @@ pub(crate) mod interaction {
         assert_eq!(phase, cometa_core::demo_sim::Phase::Flying);
         app.menu_open = true;
         let toasts = app.toasts.len();
-        key(&mut app, &ctx, Key::T);
-        key(&mut app, &ctx, Key::Tab);
+        key(&mut app, Key::T);
+        key(&mut app, Key::Tab);
         assert_eq!(sim(&app), (false, sport, phase));
         assert_eq!(app.toasts.len(), toasts);
-        key(&mut app, &ctx, Key::L);
+        key(&mut app, Key::L);
         assert_eq!(sim(&app).2, cometa_core::demo_sim::Phase::Landing);
 
         // Con el menú cerrado las mismas teclas sí llegan: la prueba no pasa en vacío.
-        key(&mut app, &ctx, Key::M);
+        key(&mut app, Key::M);
         assert!(!app.menu_open);
-        key(&mut app, &ctx, Key::Tab);
+        key(&mut app, Key::Tab);
         assert_eq!(sim(&app).1, !sport);
         let toasts = app.toasts.len();
-        key(&mut app, &ctx, Key::T);
+        key(&mut app, Key::T);
         assert!(app.toasts.len() > toasts || app.confirm.is_some());
     }
 
     #[test]
     fn from_home_to_field_and_back_without_opening_a_link() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         assert!(app.dry && app.demo.is_none());
-        key(&mut app, &ctx, Key::F8);
+        key(&mut app, Key::F8);
         assert!(!app.immersive);
         app.auto_connect = Some(AutoConnect::Udp);
-        key(&mut app, &ctx, Key::F9);
+        key(&mut app, Key::F9);
         assert!(app.demo.is_none());
         app.auto_connect = None;
-        key(&mut app, &ctx, Key::F9);
+        key(&mut app, Key::F9);
         assert!(app.demo.is_some());
         app.connect(ConnectKind::Udp);
         app.toggle_capture("no-device".into(), true);
@@ -6997,10 +6582,7 @@ pub(crate) mod interaction {
 
         let start = Instant::now();
         while !app.video_live && start.elapsed() < Duration::from_secs(20) {
-            let mut output = ctx.run_ui(RawInput::default(), |ui| {
-                app.take_frame(ui.ctx());
-            });
-            output.textures_delta.clear();
+            app.take_frame();
             std::thread::sleep(Duration::from_millis(12));
         }
         // 20 s y no 8: el primer fotograma de la demo monta el mundo 3D y la
@@ -7014,18 +6596,18 @@ pub(crate) mod interaction {
         );
         for fullscreen in [false, true] {
             app.fullscreen = fullscreen;
-            key(&mut app, &ctx, Key::F8);
+            key(&mut app, Key::F8);
             assert!(app.immersive && app.fullscreen);
-            key(&mut app, &ctx, Key::F7);
+            key(&mut app, Key::F7);
             assert!(app.menu_open && app.menu_tab == Tab::Settings);
-            key(&mut app, &ctx, Key::Escape);
+            key(&mut app, Key::Escape);
             assert!(app.immersive && !app.menu_open);
-            key(&mut app, &ctx, Key::Escape);
+            key(&mut app, Key::Escape);
             assert!(!app.immersive && app.fullscreen == fullscreen);
         }
-        key(&mut app, &ctx, Key::F2);
+        key(&mut app, Key::F2);
         assert!(app.menu_open && app.menu_tab == Tab::Fauna);
-        key(&mut app, &ctx, Key::F9);
+        key(&mut app, Key::F9);
         assert!(app.demo.is_none() && app.dry && app.controller.idle_for_demo());
         assert!(!app.video_live && app.shown.is_none() && app.last_rgb.is_none());
         assert!(app.snapshot.dry && app.banner_stage == "idle");
@@ -7033,11 +6615,10 @@ pub(crate) mod interaction {
 
     /// Crea una app aislada en un directorio temporal propio (sin depender de
     /// COMETA_HOME ni tocar ajustes reales) y entra en la demo.
-    pub(crate) fn demo_app(tag: &str) -> (CometaApp, egui::Context, PathBuf) {
+    pub(crate) fn demo_app(tag: &str) -> (CometaApp, PathBuf) {
         let dir = std::env::temp_dir().join(format!("cometa-e1-{}-{tag}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let settings_path = dir.join("settings-demo.json");
-        let ctx = egui::Context::default();
         let settings = Settings {
             check_updates: false,
             detect: false,
@@ -7052,14 +6633,13 @@ pub(crate) mod interaction {
             settings,
             controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
             settings_path,
-            start_menu: None,
             demo_close_s: None,
-            start_replay: None,
         });
         app.auto_connect = None;
-        key(&mut app, &ctx, Key::F9);
+        app.keys.focused = true;
+        key(&mut app, Key::F9);
         assert!(app.demo.is_some(), "F9 entra en la demo");
-        (app, ctx, dir)
+        (app, dir)
     }
 
     #[test]
@@ -7106,72 +6686,49 @@ pub(crate) mod interaction {
         }
     }
 
-    fn run_escape(app: &mut CometaApp, ctx: &egui::Context) -> bool {
-        let mut output = ctx.run_ui(
-            RawInput {
-                events: [true, false]
-                    .map(|pressed| Event::Key {
-                        key: Key::Escape,
-                        physical_key: Some(Key::Escape),
-                        pressed,
-                        repeat: false,
-                        modifiers: Modifiers::NONE,
-                    })
-                    .into(),
-                ..Default::default()
-            },
-            |ui| {
-                app.handle_keys(ui.ctx());
-            },
-        );
-        output.textures_delta.clear();
-        output
-            .viewport_output
-            .values()
-            .any(|v| v.commands.contains(&egui::ViewportCommand::Close))
+    fn run_escape(app: &mut CometaApp) -> bool {
+        key(app, Key::Escape);
+        std::mem::take(&mut app.leaving)
     }
 
     #[test]
     fn escape_in_the_demo_pauses_instead_of_closing_cometa() {
-        let (mut app, ctx, _dir) = demo_app("esc");
-        assert!(
-            !run_escape(&mut app, &ctx),
-            "Esc no cierra Cometa en la demo"
-        );
+        let (mut app, _dir) = demo_app("esc");
+        assert!(!run_escape(&mut app), "Esc no cierra Cometa en la demo");
         assert!(app.demo_paused, "Esc abre la Pausa");
         assert!(!app.watched(), "en Pausa la pantalla puede apagarse");
         assert!(app.demo.is_some(), "la demo sigue abierta");
         // En F8 con la Pausa abierta, Esc cierra primero la Pausa.
         app.immersive = true;
-        assert!(!run_escape(&mut app, &ctx));
+        assert!(!run_escape(&mut app));
         assert!(!app.demo_paused, "Esc cierra Pausa antes que F8");
         assert!(app.watched(), "volando, no");
         assert!(app.immersive);
         // At the start there is nothing to go back to.
-        key(&mut app, &ctx, Key::F9);
+        key(&mut app, Key::F9);
         assert!(app.demo.is_none() && app.at_start());
-        assert!(!run_escape(&mut app, &ctx) && !app.menu_open);
+        assert!(!run_escape(&mut app) && !app.menu_open);
         // On the ground with a link, back is the menu, and back again the cockpit.
         app.snapshot.stage = Stage::Live;
-        assert!(!run_escape(&mut app, &ctx));
+        assert!(!run_escape(&mut app));
         assert!(app.menu_open && app.menu_tab == Tab::Connection);
-        assert!(!run_escape(&mut app, &ctx) && !app.menu_open);
+        assert!(!run_escape(&mut app) && !app.menu_open);
     }
 
     #[test]
     fn paused_simulator_keeps_keyboard_shortcuts_out_of_the_cockpit() {
-        let (mut app, ctx, _dir) = demo_app("pause-keys");
+        let (mut app, _dir) = demo_app("pause-keys");
         let sim = &app.demo.as_ref().unwrap().sim;
         let (phase, sport, hud) = (sim.phase(), sim.sport, app.settings.hud);
         app.f_hold = Some(Instant::now() - Duration::from_secs(2));
-        key(&mut app, &ctx, Key::Escape);
+        key(&mut app, Key::Escape);
         app.tick_force_hold();
         assert!(app.f_hold.is_none());
         for k in [Key::Tab, Key::L, Key::T, Key::H, Key::F8, Key::F10] {
-            key(&mut app, &ctx, k);
+            key(&mut app, k);
         }
-        press(&mut app, &ctx, Key::E, Modifiers::SHIFT);
-        press(&mut app, &ctx, Key::M, Modifiers::SHIFT);
+        press(&mut app, Key::E, Modifiers::SHIFT);
+        press(&mut app, Key::M, Modifiers::SHIFT);
         let sim = &app.demo.as_ref().unwrap().sim;
         assert_eq!(
             (sim.phase(), sim.sport, app.settings.hud),
@@ -7179,16 +6736,16 @@ pub(crate) mod interaction {
         );
         assert!(app.demo_paused && !app.menu_open && !app.map_studio.open && !app.immersive);
         assert_eq!(app.key_axes, [0.0; 5]);
-        key(&mut app, &ctx, Key::Escape);
+        key(&mut app, Key::Escape);
         assert!(!app.demo_paused);
-        key(&mut app, &ctx, Key::Escape);
-        key(&mut app, &ctx, Key::F9);
+        key(&mut app, Key::Escape);
+        key(&mut app, Key::F9);
         assert!(app.demo.is_none());
     }
 
     #[test]
     fn mavlink_keeps_safe_mode_when_the_ui_requests_control() {
-        let (mut app, _ctx) = isolated_app();
+        let mut app = isolated_app();
         assert!(app.dry, "SEGURO es el arranque");
         app.snapshot.method = "mavlink".into();
         app.request_dry(false);
@@ -7264,7 +6821,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn mavlink_screen_follows_a_driver_that_fell_back_to_safe() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let cfg = cometa_core::session::SessionConfig::new(
             app.controller.log.clone(),
             std::sync::Arc::new(cometa_core::sticks::NullSticks),
@@ -7273,7 +6830,7 @@ pub(crate) mod interaction {
             cometa_core::driver::DroneDriver::session(&cometa_core::drivers::TestDriver, cfg);
         app.controller.session = Some(Box::new(ReportsSafe(inner)));
         app.dry = false;
-        app.pre_frame(&ctx);
+        app.pre_frame();
         assert!(app.dry, "ARMADO on screen with the driver in SAFE");
     }
 
@@ -7312,7 +6869,7 @@ pub(crate) mod interaction {
     #[test]
     fn explicit_safe_release_needs_profile_telemetry_and_does_not_arm() {
         use std::sync::atomic::Ordering;
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         let endpoint = cometa_core::drivers::mavlink::dronebridge_preset("10.0.0.8");
         assert_eq!(endpoint, "udpout:10.0.0.8:14550");
         live_vehicle(&mut app, "udpout:10.0.0.8:14551", true);
@@ -7364,7 +6921,7 @@ pub(crate) mod interaction {
             .is_some_and(|(text, _)| text.contains("despegue")));
 
         app.controller.link_capabilities.commands = true;
-        app.window_focused = true;
+        app.keys.focused = true;
         app.takeoff();
         assert_eq!(
             takeoff.load(Ordering::SeqCst),
@@ -7373,12 +6930,11 @@ pub(crate) mod interaction {
         );
         assert_eq!(app.controller.request_takeoff(), Some(false));
         assert_eq!(takeoff.load(Ordering::SeqCst), 1);
-        let _ = ctx;
     }
 
     #[test]
     fn mavlink_endpoint_is_remembered_only_once_telemetry_arrives() {
-        let (mut app, _ctx) = isolated_app();
+        let mut app = isolated_app();
         let before = app.settings.mavlink_endpoint.clone();
         app.pending_mavlink = Some("udpout:10.9.9.9:14550".into());
         app.snapshot.method = "mavlink".into();
@@ -7393,20 +6949,20 @@ pub(crate) mod interaction {
 
     #[test]
     fn f1_only_opens_the_page_even_after_a_dji_session() {
-        let (mut app, ctx) = isolated_app();
+        let mut app = isolated_app();
         app.settings.last_transport = "ble".into();
-        key(&mut app, &ctx, Key::F1);
+        key(&mut app, Key::F1);
         assert!(app.menu_open && app.menu_tab == Tab::Connection);
         assert!(app.controller.last_connect_kind.is_none() && !app.controller.busy());
         app.show_betafpv_equipment();
-        key(&mut app, &ctx, Key::F1);
+        key(&mut app, Key::F1);
         assert!(app.menu_open && app.menu_tab == Tab::Connection);
         assert!(app.controller.last_connect_kind.is_none() && app.capture.is_none());
     }
 
     #[test]
     fn the_demo_does_not_write_view_settings_to_disk() {
-        let (mut app, ctx, dir) = demo_app("disk");
+        let (mut app, dir) = demo_app("disk");
         let path = app.settings_path.clone();
         let before = std::fs::read(&path).unwrap();
         let alt = app.settings.geofence_alt_m;
@@ -7416,7 +6972,7 @@ pub(crate) mod interaction {
         assert_eq!(std::fs::read(&path).unwrap(), before, "nada a disco");
         assert_eq!(app.settings.geofence_alt_m, alt + 11.0, "en memoria sí");
         // Al salir, los ajustes reales vuelven tal como estaban y vuelve a SEGURO.
-        key(&mut app, &ctx, Key::F9);
+        key(&mut app, Key::F9);
         assert!(app.demo.is_none());
         assert!(app.dry);
         assert_eq!(app.settings.geofence_alt_m, alt);
@@ -7445,13 +7001,12 @@ pub(crate) mod interaction {
             settings: cli_settings,
             controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
             settings_path: cli_settings_path.clone(),
-            start_menu: None,
             demo_close_s: None,
-            start_replay: None,
         });
+        cli_app.keys.focused = true;
         cli_app.edit_settings(|s| s.geofence_alt_m = 90.0);
         assert_eq!(std::fs::read(&cli_settings_path).unwrap(), cli_before);
-        key(&mut cli_app, &ctx, Key::F9);
+        key(&mut cli_app, Key::F9);
         assert!(cli_app.demo.is_none());
         assert_eq!(cli_app.settings.geofence_alt_m, 55.0);
         assert_eq!(std::fs::read(&cli_settings_path).unwrap(), cli_before);
@@ -7459,7 +7014,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn pause_and_clips_stop_the_simulation_and_neutral_holds_sticks() {
-        let (mut app, _ctx, dir) = demo_app("clips");
+        let (mut app, dir) = demo_app("clips");
         let first = app.demo.as_ref().unwrap().sim.pose();
         // Con la pausa abierta la simulación no avanza aunque haya sticks.
         app.demo_paused = true;
@@ -7504,12 +7059,12 @@ pub(crate) mod interaction {
         assert!(!app.sticks_hold, "centrado libera");
 
         // Pérdida de foco también retiene.
-        app.window_focused = false;
+        app.keys.focused = false;
         app.key_axes = [0.0, 0.8, 0.0, 0.0, 0.0];
         std::thread::sleep(Duration::from_millis(25));
         app.tick_demo();
         assert!(app.sticks_hold);
-        app.window_focused = true;
+        app.keys.focused = true;
         app.key_axes = [0.0; 5];
         std::thread::sleep(Duration::from_millis(25));
         app.tick_demo();
@@ -7551,7 +7106,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn network_diagnostics_export_only_typed_video_counters() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         let worker = attach_camera(&mut app);
         app.snapshot.method = "wifi".into();
         app.snapshot.video_packets = 0;
@@ -7573,7 +7128,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn public_diagnostics_keep_stages_without_free_text() {
-        let (mut app, _, _) = demo_app("diagnostics");
+        let (mut app, _) = demo_app("diagnostics");
         let private =
             "PRIVATE-NAME (12345678-1234-1234-1234-123456789abc) SSID=Home 192.0.2.1 /Users/pilot API_KEY=sk-secret-123 rtms://user:pass@example.test/live";
         app.banner_text = private.into();
@@ -7610,7 +7165,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn elrs_uses_fc_confirmation_instead_of_local_safe_or_minimum_gas() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         let s = &mut app.snapshot;
         s.method = "crsf".into();
         s.stage = Stage::Live;
@@ -7643,7 +7198,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn elrs_keeps_exit_and_disconnect_guards_until_the_fc_confirms() {
-        let (mut app, _) = isolated_app();
+        let mut app = isolated_app();
         app.snapshot.method = "crsf".into();
         app.snapshot.stage = Stage::Live;
         app.snapshot.dry = true;
@@ -7662,7 +7217,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn gamepad_dpad_navigates_pause_and_menu_without_tab_and_ignores_a_x() {
-        let (mut app, ctx, _dir) = demo_app("pad");
+        let (mut app, _dir) = demo_app("pad");
         // Primero establecemos mando conectado en reposo.
         let idle = pad_reading(Some(0), 0.0, 0);
         app.apply_pad_reading(Some(idle), false);
@@ -7687,18 +7242,7 @@ pub(crate) mod interaction {
         // En Pausa, cruceta ↓ navega con foco sin inyectar Tab ni tocar SPORT.
         app.apply_pad_reading(Some(idle), false);
         app.apply_pad_reading(Some(pad_reading(Some(0), 0.0, XINPUT_DPAD_DOWN)), false);
-        let tab_injected = ctx.input(|i| {
-            i.events.iter().any(|e| {
-                matches!(
-                    e,
-                    egui::Event::Key {
-                        key: egui::Key::Tab,
-                        ..
-                    }
-                )
-            })
-        });
-        assert!(!tab_injected, "nunca se inyecta Tab");
+        assert!(app.keys.pressed.is_empty(), "nunca se inyecta Tab");
         assert_eq!(app.demo.as_ref().unwrap().sim.sport, sport_before);
 
         // B en Pausa cierra la Pausa sin aterrizar.
@@ -7711,48 +7255,40 @@ pub(crate) mod interaction {
         app.menu_open = true;
         app.apply_pad_reading(Some(idle), false);
         app.apply_pad_reading(Some(pad_reading(Some(0), 0.0, XINPUT_DPAD_RIGHT)), false);
-        let tab_injected = ctx.input(|i| {
-            i.events.iter().any(|e| {
-                matches!(
-                    e,
-                    egui::Event::Key {
-                        key: egui::Key::Tab,
-                        ..
-                    }
-                )
-            })
-        });
-        assert!(!tab_injected, "cruceta en menú nunca inyecta Tab");
+        assert!(
+            app.keys.pressed.is_empty(),
+            "cruceta en menú nunca inyecta Tab"
+        );
     }
 
     #[test]
     fn space_and_number_keys_control_video_chapters() {
-        let (mut app, ctx, dir) = demo_app("chapters");
+        let (mut app, dir) = demo_app("chapters");
         app.set_demo_video(dir.join("chapter.mp4").display().to_string());
         // Simular que es el vídeo integrado de tres capítulos.
         app.demo.as_mut().unwrap().builtin = true;
         assert!(!app.demo.as_ref().unwrap().video.as_ref().unwrap().paused());
-        key(&mut app, &ctx, Key::Space);
+        key(&mut app, Key::Space);
         assert!(
             app.demo.as_ref().unwrap().video.as_ref().unwrap().paused(),
             "Espacio pausa el clip"
         );
         // Con la Pausa abierta, Espacio no cambia el reproductor detrás.
         app.demo_paused = true;
-        key(&mut app, &ctx, Key::Space);
+        key(&mut app, Key::Space);
         assert!(app.demo.as_ref().unwrap().video.as_ref().unwrap().paused());
         app.demo_paused = false;
-        key(&mut app, &ctx, Key::Space);
+        key(&mut app, Key::Space);
         assert!(!app.demo.as_ref().unwrap().video.as_ref().unwrap().paused());
         // 1/2/3 invocan seek sin fallar.
         for k in [Key::Num1, Key::Num2, Key::Num3] {
-            key(&mut app, &ctx, k);
+            key(&mut app, k);
         }
     }
 
     #[test]
     fn demo_logs_are_prefixed_with_demo_on_f9_and_startup() {
-        let (mut app, ctx, dir) = demo_app("logs");
+        let (mut app, dir) = demo_app("logs");
         app.toast("prueba en demo", Tone::Info);
         let lines: Vec<String> = app
             .controller
@@ -7772,7 +7308,7 @@ pub(crate) mod interaction {
             lines.iter().any(|l| l == "[demo] [ui] toast"),
             "los avisos en demo llevan [demo]: {lines:?}"
         );
-        key(&mut app, &ctx, Key::F9);
+        key(&mut app, Key::F9);
         app.toast("fuera de demo", Tone::Info);
         let after: Vec<String> = app
             .controller
@@ -7804,9 +7340,7 @@ pub(crate) mod interaction {
             },
             controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
             settings_path: dir.join("settings-log-cli.json"),
-            start_menu: None,
             demo_close_s: None,
-            start_replay: None,
         });
         cli.controller.log.info("[video] frame");
         let cli_lines: Vec<String> = cli
@@ -7825,7 +7359,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn demo_clips_do_not_leak_real_last_seen_into_minimap_marks() {
-        let (mut app, _ctx, dir) = demo_app("marks");
+        let (mut app, dir) = demo_app("marks");
         app.tracker.previous = Some(cometa_core::position::LastSeen {
             lat: 40.4168,
             lon: -3.7038,
@@ -7847,11 +7381,11 @@ pub(crate) mod interaction {
 
     #[test]
     fn practice_meter_writes_from_normal_frames() {
-        let (mut app, ctx, dir) = demo_app("meter-no-capture");
+        let (mut app, dir) = demo_app("meter-no-capture");
         let path = dir.join("pipeline-p95.json");
         app.pipeline = pipeline_bench::Monitor::new(Some(0.001));
         let paint = |app: &mut CometaApp| {
-            let _ = ctx.run_ui(RawInput::default(), |ui| app.pre_frame(ui.ctx()));
+            app.pre_frame();
         };
         paint(&mut app);
         assert!(!path.exists());
@@ -7888,9 +7422,7 @@ pub(crate) mod interaction {
             },
             controller: Controller::new(Arc::new(cometa_core::session::LogSink::new(&dir))),
             settings_path: dir.join("settings-test.json"),
-            start_menu: None,
             demo_close_s: None,
-            start_replay: None,
         });
         assert!(!app.page_draws());
         assert!(app.scene_ready(), "respaldo CPU siempre listo");
@@ -7904,7 +7436,7 @@ pub(crate) mod interaction {
     #[test]
     fn demo_bench_route_is_independent_of_refresh_rate() {
         let run = |hz: u32| {
-            let (mut app, _ctx, dir) = demo_app(&format!("route-{hz}"));
+            let (mut app, dir) = demo_app(&format!("route-{hz}"));
             app.bench = Some(DemoBench::new(30.));
             let start = app.demo.as_ref().unwrap().sim_at;
             assert!(!app.bench.as_mut().unwrap().frame(start));
@@ -7931,14 +7463,14 @@ pub(crate) mod interaction {
 
     #[test]
     fn f7_in_demo_opens_practice_page_and_changes_stay_out_of_settings_file() {
-        let (mut app, ctx, dir) = demo_app("practice-f7");
+        let (mut app, dir) = demo_app("practice-f7");
         let path = dir.join("settings.json");
         assert!(app.settings_path == path || !path.exists());
         let before_disk = std::fs::read_to_string(&app.settings_path).ok();
 
-        key(&mut app, &ctx, Key::F6);
+        key(&mut app, Key::F6);
         assert!(app.menu_open && app.menu_tab == Tab::Assistant);
-        key(&mut app, &ctx, Key::F7);
+        key(&mut app, Key::F7);
         assert!(app.menu_open && app.menu_tab == Tab::Settings);
         assert_eq!(app.settings_page, menu::SettingsPage::Practice);
 
@@ -7971,14 +7503,14 @@ pub(crate) mod interaction {
         );
 
         // Al salir de la demo, la página vuelve a Vuelo y no queda rastro del whoop.
-        key(&mut app, &ctx, Key::F9);
+        key(&mut app, Key::F9);
         assert!(app.demo.is_none());
         assert_eq!(app.settings_page, menu::SettingsPage::Flight);
     }
 
     #[test]
     fn gpu_readback_flag_is_off_when_idle_and_on_when_detecting() {
-        let (mut app, _ctx, _dir) = demo_app("pbo-flag");
+        let (mut app, _dir) = demo_app("pbo-flag");
         assert!(
             !app.need_gpu_readback(),
             "sin grabación ni detección, la página no devuelve imágenes"
@@ -7989,7 +7521,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn diagnostics_include_chosen_source_altitude_datum_capture_and_redacted_network() {
-        let (mut app, _ctx, _dir) = demo_app("diag-new");
+        let (mut app, _dir) = demo_app("diag-new");
         app.snapshot.method = "mavlink".into();
         app.snapshot.input_source = InputSource::Keyboard;
         if let Some(osd) = app.snapshot.osd.as_mut() {
@@ -8008,7 +7540,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn input_source_changes_only_in_ground_safe_with_neutral_hold() {
-        let (mut app, _ctx, _dir) = demo_app("source-switch");
+        let (mut app, _dir) = demo_app("source-switch");
         // Demo en vuelo/armado: no se cambia.
         app.dry = false;
         app.snapshot.dry = false;
@@ -8049,7 +7581,7 @@ pub(crate) mod interaction {
 
     #[test]
     fn diagnostic_package_has_summary_and_redacted_logs() {
-        let (mut app, _ctx, _dir) = demo_app("pkg");
+        let (mut app, _dir) = demo_app("pkg");
         app.controller
             .log
             .info("[test] psk=Sup3rSecret ssid=\"HomeNet\" lat=40.123456 lon=-3.654321");

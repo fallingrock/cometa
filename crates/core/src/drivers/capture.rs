@@ -867,7 +867,7 @@ mod engine {
         })
     }
 
-    /// Frame → RGB listo para la textura de egui.
+    /// Frame → RGB.
     fn to_rgb(
         scaler: &mut Option<ffmpeg::software::scaling::Context>,
         frame: &ffmpeg::frame::Video,

@@ -247,7 +247,7 @@ fn simulator_output_goes_only_to_the_virtual_vehicle() {
     let prepare = function(&lesson, "prepare_lesson");
     assert!(has(
         prepare,
-        "if matches!(self.lesson_source(), Source::Offline) { self.toggle_demo(ctx); }"
+        "if matches!(self.lesson_source(), Source::Offline) { self.toggle_demo(); }"
     ));
     assert!(has(prepare, "self.key_axes = [0.; 5];"));
     assert!(has(

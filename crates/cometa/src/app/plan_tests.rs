@@ -5,19 +5,19 @@ use cometa_core::sticks::{GamepadReading, XINPUT_A, XINPUT_B, XINPUT_DPAD_DOWN};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-fn run(app: &mut CometaApp, ctx: &egui::Context, name: &str, args: Value) -> Answer {
-    command(app, ctx, name, &Args::of(args))
+fn run(app: &mut CometaApp, name: &str, args: Value) -> Answer {
+    command(app, name, &Args::of(args))
 }
 
-fn blank() -> (CometaApp, egui::Context) {
-    let (mut app, ctx) = isolated_app();
+fn blank() -> CometaApp {
+    let mut app = isolated_app();
     app.map_studio.saved_plans.clear();
     app.map_studio.active_plan = app.map_studio.new_plan();
-    (app, ctx)
+    app
 }
 
-fn add(app: &mut CometaApp, ctx: &egui::Context, lat: f64, lon: f64) {
-    run(app, ctx, "plan.add", json!({ "lat": lat, "lon": lon })).unwrap();
+fn add(app: &mut CometaApp, lat: f64, lon: f64) {
+    run(app, "plan.add", json!({ "lat": lat, "lon": lon })).unwrap();
 }
 
 fn settle(app: &mut CometaApp) {
@@ -35,16 +35,15 @@ fn said(app: &CometaApp) -> Vec<String> {
 
 #[test]
 fn the_page_edits_a_plan_one_change_at_a_time() {
-    let (mut app, ctx) = blank();
-    add(&mut app, &ctx, 40., -3.);
-    add(&mut app, &ctx, 40.001, -3.);
-    add(&mut app, &ctx, 40.002, -3.);
+    let mut app = blank();
+    add(&mut app, 40., -3.);
+    add(&mut app, 40.001, -3.);
+    add(&mut app, 40.002, -3.);
     let at = |index: f64| json!({ "index": index, "lat": 40.0015, "lon": -3.001 });
-    run(&mut app, &ctx, "plan.move", at(1.)).unwrap();
+    run(&mut app, "plan.move", at(1.)).unwrap();
     assert_eq!(app.map_studio.active_plan.waypoints[1].lon, -3.001);
     run(
         &mut app,
-        &ctx,
         "plan.point",
         json!({ "index": 1, "alt": 900, "hold": 5, "photo": true }),
     )
@@ -55,70 +54,56 @@ fn the_page_edits_a_plan_one_change_at_a_time() {
     assert_eq!(shown["count"], 3);
     assert_eq!(shown["highest"], 120.);
     assert!(shown["seconds"].as_f64().unwrap() > 5.);
-    let points = run(&mut app, &ctx, "plan.points", json!({}))
-        .unwrap()
-        .unwrap();
+    let points = run(&mut app, "plan.points", json!({})).unwrap().unwrap();
     assert_eq!(points["points"].as_array().unwrap().len(), 3);
     assert_eq!(points["rev"], shown["rev"]);
-    run(&mut app, &ctx, "plan.remove", json!({ "index": 1 })).unwrap();
+    run(&mut app, "plan.remove", json!({ "index": 1 })).unwrap();
     assert_eq!(app.map_studio.selected_point, Some(1));
     // Clearing asks first and only a yes does it.
     // Laying points keeps the list open; with a point open, the new one is shown.
-    run(&mut app, &ctx, "plan.select", json!({ "index": -1 })).unwrap();
-    run(
-        &mut app,
-        &ctx,
-        "plan.add",
-        json!({ "lat": 40.02, "lon": -3 }),
-    )
-    .unwrap();
+    run(&mut app, "plan.select", json!({ "index": -1 })).unwrap();
+    run(&mut app, "plan.add", json!({ "lat": 40.02, "lon": -3 })).unwrap();
     assert_eq!(app.map_studio.selected_point, None);
-    run(&mut app, &ctx, "plan.select", json!({ "index": 0 })).unwrap();
-    run(
-        &mut app,
-        &ctx,
-        "plan.add",
-        json!({ "lat": 40.03, "lon": -3 }),
-    )
-    .unwrap();
+    run(&mut app, "plan.select", json!({ "index": 0 })).unwrap();
+    run(&mut app, "plan.add", json!({ "lat": 40.03, "lon": -3 })).unwrap();
     assert_eq!(app.map_studio.selected_point, Some(3));
-    run(&mut app, &ctx, "plan.remove", json!({ "index": 3 })).unwrap();
-    run(&mut app, &ctx, "plan.remove", json!({ "index": 2 })).unwrap();
-    run(&mut app, &ctx, "plan.clear", json!({})).unwrap();
+    run(&mut app, "plan.remove", json!({ "index": 3 })).unwrap();
+    run(&mut app, "plan.remove", json!({ "index": 2 })).unwrap();
+    run(&mut app, "plan.clear", json!({})).unwrap();
     assert_eq!(plan(&mut app)["ask"], "clear");
-    run(&mut app, &ctx, "plan.answer", json!({ "yes": false })).unwrap();
+    run(&mut app, "plan.answer", json!({ "yes": false })).unwrap();
     assert_eq!(app.map_studio.active_plan.waypoints.len(), 2);
-    run(&mut app, &ctx, "plan.clear", json!({})).unwrap();
-    run(&mut app, &ctx, "plan.answer", json!({ "yes": true })).unwrap();
+    run(&mut app, "plan.clear", json!({})).unwrap();
+    run(&mut app, "plan.answer", json!({ "yes": true })).unwrap();
     assert!(app.map_studio.active_plan.waypoints.is_empty());
     // Out of the map, out of range or half an order.
-    run(&mut app, &ctx, "plan.add", json!({ "lat": 89, "lon": 0 })).unwrap();
+    run(&mut app, "plan.add", json!({ "lat": 89, "lon": 0 })).unwrap();
     assert!(app.map_studio.active_plan.waypoints.is_empty());
-    assert!(run(&mut app, &ctx, "plan.add", json!({ "lat": 1 })).is_err());
-    assert!(run(&mut app, &ctx, "plan.remove", json!({ "index": -1 })).is_err());
-    assert!(run(&mut app, &ctx, "plan.point", json!({ "index": 0 })).is_err());
-    assert!(run(&mut app, &ctx, "plan.set", json!({})).is_err());
+    assert!(run(&mut app, "plan.add", json!({ "lat": 1 })).is_err());
+    assert!(run(&mut app, "plan.remove", json!({ "index": -1 })).is_err());
+    assert!(run(&mut app, "plan.point", json!({ "index": 0 })).is_err());
+    assert!(run(&mut app, "plan.set", json!({})).is_err());
 }
 
 #[test]
 fn a_grid_over_points_asks_and_a_huge_one_is_refused() {
-    let (mut app, ctx) = blank();
+    let mut app = blank();
     let area = |half: f64| {
         json!({ "area": [
             [-3. - half, 40. - half], [-3. + half, 40. - half],
             [-3. + half, 40. + half], [-3. - half, 40. + half],
         ] })
     };
-    run(&mut app, &ctx, "plan.grid", area(0.001)).unwrap();
+    run(&mut app, "plan.grid", area(0.001)).unwrap();
     let grid = app.map_studio.active_plan.waypoints.len();
     assert!(grid > 4);
-    run(&mut app, &ctx, "plan.grid", area(0.002)).unwrap();
+    run(&mut app, "plan.grid", area(0.002)).unwrap();
     assert_eq!(plan(&mut app)["ask"], "grid");
     assert_eq!(app.map_studio.active_plan.waypoints.len(), grid);
-    run(&mut app, &ctx, "plan.answer", json!({ "yes": true })).unwrap();
+    run(&mut app, "plan.answer", json!({ "yes": true })).unwrap();
     assert!(app.map_studio.active_plan.waypoints.len() > grid);
     let before = app.map_studio.active_plan.waypoints.len();
-    run(&mut app, &ctx, "plan.grid", area(20.)).unwrap();
+    run(&mut app, "plan.grid", area(20.)).unwrap();
     assert_eq!(app.map_studio.active_plan.waypoints.len(), before);
     assert!(said(&app)
         .iter()
@@ -127,21 +112,21 @@ fn a_grid_over_points_asks_and_a_huge_one_is_refused() {
 
 #[test]
 fn without_a_mavlink_aircraft_nothing_is_reviewed_or_sent() {
-    let (mut app, ctx) = blank();
-    add(&mut app, &ctx, 40., -3.);
+    let mut app = blank();
+    add(&mut app, 40., -3.);
     settle(&mut app);
     assert_eq!(plan(&mut app)["upload"], "other");
-    run(&mut app, &ctx, "plan.review", json!({})).unwrap();
+    run(&mut app, "plan.review", json!({})).unwrap();
     assert!(app.map_studio.survey.review.is_none());
-    run(&mut app, &ctx, "plan.upload", json!({ "id": 1 })).unwrap();
+    run(&mut app, "plan.upload", json!({ "id": 1 })).unwrap();
     assert!(app.map_studio.upload_rx.is_none());
     assert!(said(&app).iter().any(|t| t.contains("desarmado")));
 }
 
 #[test]
 fn a_file_becomes_an_unsaved_plan_and_says_what_it_lacks() {
-    let (mut app, ctx) = blank();
-    add(&mut app, &ctx, 40., -3.);
+    let mut app = blank();
+    add(&mut app, 40., -3.);
     let points = app.map_studio.active_plan.waypoints.clone();
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("Dehesa.gpx");
@@ -150,7 +135,7 @@ fn a_file_becomes_an_unsaved_plan_and_says_what_it_lacks() {
     // The plan on screen is unsaved: the import waits for the pilot.
     imported(&mut app, Some("Dehesa"), read_gpx(&file));
     assert_eq!(plan(&mut app)["ask"], "discard");
-    run(&mut app, &ctx, "plan.answer", json!({ "yes": true })).unwrap();
+    run(&mut app, "plan.answer", json!({ "yes": true })).unwrap();
     assert_eq!(app.map_studio.active_plan.name, "Dehesa");
     assert!(app.map_studio.edited() && !app.map_studio.saved());
     std::fs::write(&file, "<gpx><wpt lat=\"1\" lon=\"1\"></wpt></gpx>").unwrap();
@@ -170,22 +155,22 @@ fn a_file_becomes_an_unsaved_plan_and_says_what_it_lacks() {
 
 #[test]
 fn comparing_takes_only_known_sources_and_keeps_both_sides_visible() {
-    let (mut app, ctx) = blank();
+    let mut app = blank();
     let set = |side: &str, source: &str| json!({ "side": side, "source": source });
-    run(&mut app, &ctx, "compare.set", set("a", "topo")).unwrap();
-    assert!(run(&mut app, &ctx, "compare.set", set("a", "../../x")).is_err());
-    assert!(run(&mut app, &ctx, "compare.set", set("c", "topo")).is_err());
+    run(&mut app, "compare.set", set("a", "topo")).unwrap();
+    assert!(run(&mut app, "compare.set", set("a", "../../x")).is_err());
+    assert!(run(&mut app, "compare.set", set("c", "topo")).is_err());
     assert_eq!(app.map_studio.compare_a.as_deref(), Some("topo"));
-    run(&mut app, &ctx, "compare.split", json!({ "to": 400 })).unwrap();
+    run(&mut app, "compare.split", json!({ "to": 400 })).unwrap();
     assert_eq!(compare(&mut app)["split"], 95.);
     let step = json!({ "step": -1, "coarse": true });
-    run(&mut app, &ctx, "compare.split", step).unwrap();
+    run(&mut app, "compare.split", step).unwrap();
     assert_eq!(compare(&mut app)["split"], 85.);
 }
 
 #[test]
 fn a_saved_sheet_is_lent_by_its_id_and_analysed() {
-    let (mut app, ctx) = blank();
+    let mut app = blank();
     let dir = tempfile::tempdir().unwrap();
     app.missions.map.root = dir.path().to_owned();
     let sheet = Sheet::from_center(
@@ -217,9 +202,9 @@ fn a_saved_sheet_is_lent_by_its_id_and_analysed() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(forest(&mut app)["sheets"][0]["id"], id);
-    run(&mut app, &ctx, "forest.analyze", json!({ "sheet": "nope" })).unwrap();
+    run(&mut app, "forest.analyze", json!({ "sheet": "nope" })).unwrap();
     assert!(app.map_studio.forest_job.is_none());
-    run(&mut app, &ctx, "forest.analyze", json!({ "sheet": id })).unwrap();
+    run(&mut app, "forest.analyze", json!({ "sheet": id })).unwrap();
     while app.map_studio.forest_result.is_none() {
         tick(&mut app);
         assert!(start.elapsed().as_secs() < 20, "{:?}", said(&app));
@@ -227,7 +212,7 @@ fn a_saved_sheet_is_lent_by_its_id_and_analysed() {
     }
     assert_eq!(forest(&mut app)["result"]["fraction"], 1.);
     assert!(lend(dir.path(), &format!("forest-{id}")).is_some());
-    run(&mut app, &ctx, "forest.clear", json!({})).unwrap();
+    run(&mut app, "forest.clear", json!({})).unwrap();
     assert!(forest(&mut app)["result"].is_null());
 }
 
@@ -247,11 +232,11 @@ fn reading(buttons: u16) -> GamepadReading {
 
 #[test]
 fn studio_pad_never_shares_axes_or_buttons_with_a_physical_session() {
-    let (mut app, _ctx) = blank();
+    let mut app = blank();
     let out = Arc::new(Outbox::default());
     app.page.out = Some(Arc::clone(&out));
     app.map_studio.open = true;
-    app.window_focused = true;
+    app.keys.focused = true;
     let press = |app: &mut CometaApp, buttons| {
         app.apply_pad_reading(Some(reading(0)), false);
         app.apply_pad_reading(Some(reading(buttons)), false);
@@ -274,10 +259,10 @@ fn studio_pad_never_shares_axes_or_buttons_with_a_physical_session() {
 #[cfg(debug_assertions)]
 #[test]
 fn the_simulator_is_not_flown_with_the_buttons_that_steer_the_map() {
-    let (mut app, _ctx, dir) = demo_app("planpad");
+    let (mut app, dir) = demo_app("planpad");
     app.map_studio.open = true;
     app.menu_open = false;
-    app.window_focused = true;
+    app.keys.focused = true;
     let flying = app.flying();
     for buttons in [0, cometa_core::sticks::XINPUT_Y, 0, XINPUT_B, 0] {
         app.apply_pad_reading(Some(reading(buttons)), false);
@@ -301,14 +286,14 @@ pub(super) fn scenes() -> Vec<CometaApp> {
     };
     // Ids are hashes of the clock: fixed ones keep the written file still.
     let still = || {
-        let (mut app, ctx) = blank();
+        let mut app = blank();
         app.map_studio.active_plan.id = "plan".into();
-        (app, ctx)
+        app
     };
-    let (empty, _) = still();
-    let (mut full, ctx) = still();
-    add(&mut full, &ctx, 40., -3.);
-    add(&mut full, &ctx, 40.001, -3.);
+    let empty = still();
+    let mut full = still();
+    add(&mut full, 40., -3.);
+    add(&mut full, 40.001, -3.);
     full.map_studio.dem_store = None;
     settle_alone(&mut full);
     let plans = tempfile::tempdir().unwrap();
@@ -330,9 +315,9 @@ pub(super) fn scenes() -> Vec<CometaApp> {
         },
         png: PathBuf::new(),
     });
-    let (mut asking, ctx) = still();
-    add(&mut asking, &ctx, 40., -3.);
-    run(&mut asking, &ctx, "plan.clear", json!({})).unwrap();
+    let mut asking = still();
+    add(&mut asking, 40., -3.);
+    run(&mut asking, "plan.clear", json!({})).unwrap();
     vec![empty, full, asking]
 }
 

@@ -783,7 +783,7 @@ mod tests {
         assert_eq!(read_key(&path).as_deref(), Some("pilot-key-1"));
         std::fs::write(&path, "bad key").unwrap();
         assert!(read_key(&path).is_none());
-        let (mut app, _) = crate::app::interaction::isolated_app();
+        let mut app = crate::app::interaction::isolated_app();
         app.settings.traffic_url = "http://127.0.0.1:9/secret-path".into();
         app.traffic.snapshot = blank(ReceiverStatus::Live);
         app.traffic.snapshot.contacts = vec![contact("abc123", 1.0, Some(Band::Near))];
@@ -805,7 +805,7 @@ mod tests {
 
     #[test]
     fn turning_the_layer_off_and_on_asks_again() {
-        let (mut app, _) = crate::app::interaction::isolated_app();
+        let mut app = crate::app::interaction::isolated_app();
         app.settings.traffic_enabled = true;
         tick(&mut app);
         assert_eq!(app.traffic.snapshot.status, ReceiverStatus::Absent);
@@ -855,7 +855,7 @@ mod tests {
         use std::io::{Read, Write};
         use std::sync::atomic::AtomicUsize;
         // Loading and verifying installed models can outlast the mock server.
-        let (mut app, _) = crate::app::interaction::isolated_app();
+        let mut app = crate::app::interaction::isolated_app();
         let hits = Arc::new(AtomicUsize::new(0));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
