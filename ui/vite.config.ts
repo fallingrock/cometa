@@ -1,7 +1,8 @@
 import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
-import { defineConfig, type Plugin } from 'vite'
+import type { Plugin } from 'vite'
+import { defineConfig } from 'vitest/config'
 
 const CRATE = resolve(import.meta.dirname, '../crates/cometa')
 /** The simulated world, which the core lends when the app runs. */
@@ -43,6 +44,8 @@ export default defineConfig({
   publicDir: `${CRATE}/assets`,
   plugins: [tailwindcss(), APP ? [] : standIn()],
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
+  // Vitest empties the style sheets it is not told to read, and one test measures the palette.
+  test: { css: { include: /app\.css/ } },
   build: {
     copyPublicDir: false,
     outDir: `${CRATE}/assets/ui`,
