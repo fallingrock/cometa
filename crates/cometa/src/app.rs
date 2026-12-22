@@ -643,6 +643,13 @@ impl CometaApp {
         if let Some(d) = &demo {
             snapshot = d.snapshot.clone();
         }
+        // Remembered connection data (endpoint, bridge IP, ELRS baud and channel).
+        let link = (
+            settings.mavlink_endpoint.clone(),
+            settings.dronebridge_host.clone(),
+            settings.crsf_baud,
+            settings.crsf_arm_channel,
+        );
         let now = Instant::now();
         let auto_connect = if opts.args.demo {
             None
@@ -725,8 +732,8 @@ impl CometaApp {
             traffic: Default::default(),
             mission_query: String::new(),
             mission_filter: "Todos".to_string(),
-            mavlink_endpoint: "udpin:0.0.0.0:14550".to_string(),
-            dronebridge_host: String::new(),
+            mavlink_endpoint: link.0,
+            dronebridge_host: link.1,
             revisions: cometa_core::sync::RevisionBus::new(),
             menu_tab: Tab::Connection,
             // Pestaña abierta al arrancar (COMETA_MENU, para capturas y pruebas).
@@ -760,8 +767,8 @@ impl CometaApp {
             errs_seen: 0,
             ssid,
             psk,
-            crsf_baud: cometa_core::crsf::BAUD_DEFAULT,
-            crsf_arm_channel: 5,
+            crsf_baud: link.2,
+            crsf_arm_channel: link.3,
             crsf_angle_curve: false,
             journal: crate::mission::Journal::new(),
             missions: crate::atlas_ui::Center::new(),
@@ -1124,6 +1131,7 @@ impl CometaApp {
                     let creds = ok.creds.clone();
                     let settings = self.settings.clone();
                     if let Some((port, baud, arm)) = ok.crsf.clone() {
+                        self.edit_settings(|s| s.remember_crsf(baud, arm));
                         // Enlace por módulo ELRS: sesión CRSF, sin Wi-Fi ni UDP.
                         self.dry = true;
                         // A new session counts its frames from zero again.
@@ -1140,6 +1148,7 @@ impl CometaApp {
                         continue;
                     }
                     if let Some(endpoint) = ok.mavlink.clone() {
+                        self.edit_settings(|s| s.remember_mavlink(&endpoint));
                         // Vehículo MAVLink: el endpoint es todo el enlace.
                         self.dry = true;
                         self.controller.start_mavlink_session(

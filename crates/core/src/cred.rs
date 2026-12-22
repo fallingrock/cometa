@@ -35,6 +35,14 @@ pub fn atomic_write_text(path: &Path, text: &str) -> std::io::Result<()> {
     atomic_write(path, text.as_bytes())
 }
 
+/// Keep `<file>.bak` with the bytes of a file that exists but cannot be parsed,
+/// so the next save of an empty store does not destroy the only copy.
+pub fn keep_unreadable_copy(path: &Path) {
+    let mut bak = path.as_os_str().to_owned();
+    bak.push(".bak");
+    let _ = std::fs::copy(path, bak);
+}
+
 /// Publish a new export in the chosen directory. Never replace a file or
 /// recreate a missing directory (e.g. after unplugging a removable disk).
 pub fn create_text_exclusive(path: &Path, text: &str) -> std::io::Result<()> {
@@ -182,12 +190,40 @@ pub(crate) fn read_private(path: &Path) -> Option<String> {
     Some(text)
 }
 
+/// `COMETA_HOME`, or a throwaway folder when this process is a cargo test
+/// binary: tests never write reports, logs or settings into the user's profile.
+fn home_override() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("COMETA_HOME") {
+        return Some(PathBuf::from(dir));
+    }
+    static TEST_HOME: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    TEST_HOME
+        .get_or_init(|| {
+            let exe = std::env::current_exe().ok()?;
+            is_cargo_test_exe(&exe).then(|| {
+                std::env::temp_dir().join(format!("cometa-test-home-{}", std::process::id()))
+            })
+        })
+        .clone()
+}
+
+/// Cargo puts test binaries in `<target>/<profile>/deps/` or, with the newer
+/// build layout, `<target>/<profile>/build/<crate>/<hash>/out/`. The app never runs from there.
+fn is_cargo_test_exe(exe: &Path) -> bool {
+    let name = |p: Option<&Path>| p.and_then(Path::file_name).map(|n| n.to_owned());
+    let mut up = exe.ancestors().skip(1);
+    let dir = name(up.next());
+    dir.as_deref() == Some("deps".as_ref())
+        || (dir.as_deref() == Some("out".as_ref())
+            && name(up.nth(2)).as_deref() == Some("build".as_ref()))
+}
+
 /// Datos internos: %LOCALAPPDATA%\cometa-rs en Windows, ~/.cometa-rs en el resto.
 /// La carpeta se mantiene como alias de compatibilidad de la v0.1/v0.2 ("Cometa RS")
 /// para no perder datos de campo ya guardados; COMETA_HOME lo sustituye todo (tests).
 pub fn config_dir() -> PathBuf {
-    let base = if let Ok(override_dir) = std::env::var("COMETA_HOME") {
-        PathBuf::from(override_dir)
+    let base = if let Some(override_dir) = home_override() {
+        override_dir
     } else if cfg!(windows) {
         let local = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| {
             home()
@@ -202,7 +238,7 @@ pub fn config_dir() -> PathBuf {
     };
     let _ = std::fs::create_dir_all(&base);
     // Explicit, portable and test homes must not inherit personal Wi-Fi keys.
-    if std::env::var_os("COMETA_HOME").is_none() {
+    if home_override().is_none() {
         import_legacy_credentials(&base);
     }
     base
@@ -210,8 +246,8 @@ pub fn config_dir() -> PathBuf {
 
 /// Fotos, vídeos, CSV y diagnósticos: Documentos\cometa-rs en Windows.
 pub fn user_dir() -> PathBuf {
-    let base = if let Ok(override_dir) = std::env::var("COMETA_HOME") {
-        PathBuf::from(override_dir)
+    let base = if let Some(override_dir) = home_override() {
+        override_dir
     } else if cfg!(windows) {
         windows_documents().join("cometa-rs")
     } else {
@@ -243,6 +279,10 @@ pub fn flights_dir() -> PathBuf {
         // con la unidad real desconectada).
         None => match std::env::var_os("COMETA_FLIGHTS") {
             Some(dir) => PathBuf::from(dir),
+            // A test process must not pick up a memory card either.
+            None if std::env::var_os("COMETA_HOME").is_none() && home_override().is_some() => {
+                fallback_flights_dir()
+            }
             None => pick_flights_root(&removable_candidates(), &fallback_flights_dir()),
         },
     };
@@ -509,6 +549,28 @@ pub fn load_or_create_ble_identity(path: Option<&Path>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cargo_test_binaries_are_told_apart_from_the_app() {
+        assert!(is_cargo_test_exe(Path::new(
+            "/w/target/debug/deps/cometa_core-1a2b3c"
+        )));
+        assert!(is_cargo_test_exe(Path::new(
+            "/w/target/debug/build/cometa/ab12/out/cometa-ab12"
+        )));
+        assert!(!is_cargo_test_exe(Path::new("/w/target/debug/cometa")));
+        assert!(!is_cargo_test_exe(Path::new("/Applications/Cometa/cometa")));
+    }
+
+    /// Without COMETA_HOME a test process must not resolve to the real profile.
+    #[test]
+    fn test_processes_default_to_a_temporary_home() {
+        if std::env::var_os("COMETA_HOME").is_none() {
+            let home = home_override().expect("running from target/*/deps");
+            assert!(home.starts_with(std::env::temp_dir()), "{home:?}");
+            assert_eq!(config_dir(), home);
+        }
+    }
 
     /// Los overrides de carpeta son estado global: un test que lo pone rompe a
     /// otro que lee `flights_dir()` en paralelo (fallo intermitente real).

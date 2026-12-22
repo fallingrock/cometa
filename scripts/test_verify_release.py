@@ -707,5 +707,33 @@ class MacRecipeTests(unittest.TestCase):
         self.assertIn('LSMinimumSystemVersion"] == "14.0"', rehearsal)
 
 
+class PinTests(unittest.TestCase):
+    """Toolchain and FFmpeg pins live in one place and the workflows read it."""
+
+    repo = Path(__file__).resolve().parent.parent
+
+    def test_rust_toolchain_is_pinned_once_and_workflows_do_not_float(self):
+        toolchain = (self.repo / "rust-toolchain.toml").read_text(encoding="utf-8")
+        self.assertRegex(toolchain, r'channel = "\d+\.\d+\.\d+"')
+        for name in ("ci", "build-artifact", "macos"):
+            text = (self.repo / ".github" / "workflows" / f"{name}.yml").read_text(encoding="utf-8")
+            self.assertNotIn("toolchain: stable", text, name)
+
+    def test_windows_ffmpeg_pin_is_the_same_everywhere_and_not_a_daily_build(self):
+        import re
+
+        pins = set()
+        for name in ("ci", "build-artifact"):
+            text = (self.repo / ".github" / "workflows" / f"{name}.yml").read_text(encoding="utf-8")
+            pins.add(tuple(re.findall(r"FFMPEG_(?:ZIP|SHA256): (\S+)", text)))
+        self.assertEqual(len(pins), 1, pins)
+        url, digest = pins.pop()
+        self.assertRegex(digest, r"^[0-9a-f]{64}$")
+        # BtbN prunes daily builds after 14 days; the 30th/31st build is kept.
+        self.assertRegex(url, r"/autobuild-\d{4}-\d{2}-(30|31)-")
+        for doc in ("docs/instalar.md", "docs/en/install.md"):
+            self.assertIn(url, (self.repo / doc).read_text(encoding="utf-8"), doc)
+
+
 if __name__ == "__main__":
     unittest.main()

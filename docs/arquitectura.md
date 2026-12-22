@@ -21,7 +21,7 @@ docs/                 documentación
 - **`crates/cometa`** es la aplicación: ventana, HUD, menús, controlador de conexión y CLI. Ficheros: `app`, `chat`, `cli`, `controller`, `deck`, `field`, `forest_cli`, `format`, `hud`, `i18n`, `lab`, `layout`, `main`, `menu`, `minimap`, `mission`, `models`, `offline`, `record`, `report`, `single_instance`, `theme`, `widgets`, además de `atlas_ui`.
 - **Origen del código.** `crates/core` nació como un port a Rust de ally-neo, la app Python anterior (1.7.2), cuyo formato de cable se verificó contra el dron y capturas reales. Aquel código Python ya no se mantiene en el repo: se retiró en la 0.11.2 y sigue disponible en el historial de Git (`git log -- port-base`). Aquí solo quedan los módulos Rust, que han evolucionado por su cuenta, y fixtures propios en `crates/core/tests/fixtures/`.
 - Features de `cometa-core`: `default = ["ffmpeg"]` (FFmpeg vía `ffmpeg-next` 9.1) y `firefight` (banco de failsafes, activado siempre por el workspace). En `cometa`, `core-ffmpeg` reenvía a `cometa-core/ffmpeg`. Sin la feature `ffmpeg` el decodificador es un `NullDecoder`; `scripts/verify.sh` compila ambas variantes.
-- No hay `rust-version` (MSRV) declarado; el CI usa la toolchain `stable`.
+- No hay `rust-version` (MSRV) declarado; `rust-toolchain.toml` fija la versión exacta de Rust que usan cargo y el CI.
 
 ## 2. Mapa de módulos
 

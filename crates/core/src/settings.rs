@@ -12,6 +12,11 @@ pub const HOVER_THROTTLE_DEFAULT: f64 = 0.35;
 pub const HOVER_THROTTLE_MIN: f64 = 0.15;
 pub const HOVER_THROTTLE_MAX: f64 = 0.70;
 
+/// SITL en cualquier interfaz: lo que ofrece la interfaz como primer enlace MAVLink.
+pub const DEFAULT_MAVLINK_ENDPOINT: &str = "udpin:0.0.0.0:14550";
+/// Velocidades de ELRS que ofrece la interfaz; cualquier otra se descarta al cargar.
+pub const CRSF_BAUDS: [u32; 3] = [crate::crsf::BAUD_DEFAULT, 115_200, crate::crsf::BAUD_ALT];
+
 /// Un perfil de vuelo: nombre + los campos de vuelo que rellena al aplicarse.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlightProfile {
@@ -101,6 +106,12 @@ pub struct Settings {
     /// DRIVER MAVLINK: endpoint del vehículo (formato del crate: udpin:ip:puerto,
     /// udpout/IP/puerto, serial:puerto:baud). Por defecto, SITL en localhost.
     pub mavlink_endpoint: String,
+    /// IP del puente DroneBridge del último enlace MAVLink con éxito.
+    pub dronebridge_host: String,
+    /// Velocidad del módulo ELRS (CRSF) del último enlace con éxito.
+    pub crsf_baud: u32,
+    /// Canal AUX de armado del módulo ELRS (5..=16).
+    pub crsf_arm_channel: u8,
     #[serde(default)]
     pub last_transport: String,
     /// DRIVER BETAFLIGHT: puerto serial del FC (COM4, /dev/ttyACM0…). Vacío =
@@ -314,7 +325,10 @@ impl Default for Settings {
             llm_api_key_env: String::new(),
             flights_dir_override: None,
             last_transport: String::new(),
-            mavlink_endpoint: "udpin:127.0.0.1:14550".into(),
+            mavlink_endpoint: DEFAULT_MAVLINK_ENDPOINT.into(),
+            dronebridge_host: String::new(),
+            crsf_baud: crate::crsf::BAUD_DEFAULT,
+            crsf_arm_channel: 5,
             betaflight_serial: String::new(),
             pilot_gnss_port: String::new(),
             pilot_windows_location: false,
@@ -381,6 +395,27 @@ impl Settings {
         self.gps_stable_s = clamp(f.gps_stable_s, 0.0, 120.0);
         self.detect = f.detect;
         self.detect_conf = clamp(f.detect_conf, 0.05, 0.95);
+    }
+
+    /// Recuerda el enlace ELRS que acaba de abrirse bien.
+    pub fn remember_crsf(&mut self, baud: u32, arm_channel: u8) {
+        if CRSF_BAUDS.contains(&baud) {
+            self.crsf_baud = baud;
+        }
+        self.crsf_arm_channel = arm_channel.clamp(5, 16);
+    }
+
+    /// Recuerda el endpoint MAVLink que acaba de abrirse bien (y, si es de
+    /// DroneBridge, la IP del puente).
+    pub fn remember_mavlink(&mut self, endpoint: &str) {
+        let endpoint = endpoint.trim();
+        if !(endpoint.starts_with("udpin:") || endpoint.starts_with("udpout:")) {
+            return;
+        }
+        self.mavlink_endpoint = endpoint.to_string();
+        if let Some(host) = bridge_host_of(endpoint) {
+            self.dronebridge_host = host.to_string();
+        }
     }
 
     /// Línea del registro de arranque: cómo se ve y cómo responde, sin datos privados.
@@ -462,6 +497,20 @@ fn voice_path_kept(raw: &str) -> String {
         return String::new();
     }
     path.to_string()
+}
+
+/// Host of a DroneBridge `udpout:<host>:<port>` endpoint (no port, no scheme).
+fn bridge_host_of(endpoint: &str) -> Option<&str> {
+    let (host, _) = endpoint.trim().strip_prefix("udpout:")?.rsplit_once(':')?;
+    bridge_host_kept(host).then_some(host)
+}
+
+/// A plain host name or IP: what the DroneBridge field may hold.
+fn bridge_host_kept(h: &str) -> bool {
+    !h.is_empty()
+        && h.len() <= 253
+        && h.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
 }
 
 fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
@@ -561,6 +610,8 @@ impl Settings {
         data.detect_conf = clamp(getf("detect_conf", 0.25), 0.05, 0.95);
         data.detect_sound = getb("detect_sound", true);
         data.detect_vibration = getb("detect_vibration", true);
+        data.alert_sound = getb("alert_sound", true);
+        data.sound_volume = clamp(getf("sound_volume", 0.7), 0.0, 1.0) as f32;
         data.vision_models = obj
             .get("vision_models")
             .and_then(|x| x.as_array())
@@ -619,10 +670,24 @@ impl Settings {
         data.mavlink_endpoint = obj
             .get("mavlink_endpoint")
             .and_then(|x| x.as_str())
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("udpin:127.0.0.1:14550")
-            .trim()
+            .map(str::trim)
+            .filter(|s| s.starts_with("udpin:") || s.starts_with("udpout:"))
+            .unwrap_or(DEFAULT_MAVLINK_ENDPOINT)
             .to_string();
+        data.dronebridge_host = obj
+            .get("dronebridge_host")
+            .and_then(|x| x.as_str())
+            .map(str::trim)
+            .filter(|h| bridge_host_kept(h))
+            .unwrap_or_default()
+            .to_string();
+        data.crsf_baud = obj
+            .get("crsf_baud")
+            .and_then(|x| x.as_u64())
+            .and_then(|v| u32::try_from(v).ok())
+            .filter(|v| CRSF_BAUDS.contains(v))
+            .unwrap_or(crate::crsf::BAUD_DEFAULT);
+        data.crsf_arm_channel = clamp(getf("crsf_arm_channel", 5.0), 5.0, 16.0) as u8;
         data.betaflight_serial = obj
             .get("betaflight_serial")
             .and_then(|x| x.as_str())
@@ -1030,6 +1095,137 @@ mod tests {
             .filter(|p| !builtin_profiles().iter().any(|b| b.name == p.name))
             .count();
         assert_eq!(custom, 8);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Every persisted field must come back from disk. The struct is built
+    /// without `..Default::default()` so a new field breaks compilation here,
+    /// and each value differs from its default so a field nobody reads fails.
+    #[test]
+    fn every_field_survives_a_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("cometa-settings-all-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("settings.json");
+        let s = Settings {
+            gain: 0.7,
+            expo: 0.3,
+            mode: 1,
+            invert_throttle: true,
+            invert_yaw: true,
+            invert_pitch: true,
+            invert_roll: true,
+            batt_land_soc: 21,
+            geofence_alt_m: 45.0,
+            geofence_dist_m: 90.0,
+            geofence_land: true,
+            gps_takeoff_min: 8,
+            gps_stable_s: 5.0,
+            allow_no_gps_flight: false,
+            input_source: InputSource::Keyboard,
+            fast_render: true,
+            deadzone: 0.1,
+            hover_throttle: 0.5,
+            video_fill: true,
+            hud: false,
+            check_updates: false,
+            capture_link: true,
+            detect: true,
+            detect_conf: 0.4,
+            detect_sound: false,
+            detect_vibration: false,
+            alert_sound: false,
+            sound_volume: 0.25,
+            fauna_model: FaunaModel::ALL[FaunaModel::ALL.len() - 1],
+            detect_mode: DetectMode::ALL[DetectMode::ALL.len() - 1],
+            vision_models: vec!["m1-vigilancia".into()],
+            fauna_model_id: "yolo-x".into(),
+            llm_provider: LlmProvider::Ollama,
+            llm_model: "llama4".into(),
+            llm_api_key_env: "MY_KEY".into(),
+            flights_dir_override: Some("/tmp/vuelos".into()),
+            mavlink_endpoint: "udpout:10.0.0.8:14550".into(),
+            dronebridge_host: "10.0.0.8".into(),
+            crsf_baud: 115_200,
+            crsf_arm_channel: 7,
+            last_transport: "crsf".into(),
+            betaflight_serial: "COM4".into(),
+            pilot_gnss_port: "COM7".into(),
+            pilot_windows_location: true,
+            pilot_ip_location: false,
+            enaire_show: false,
+            enaire_aero: false,
+            enaire_urbano: false,
+            enaire_infra: false,
+            weather_enabled: true,
+            weather_block_takeoff: true,
+            traffic_enabled: true,
+            traffic_url: "http://192.168.1.5:8080".into(),
+            traffic_cloud: true,
+            settings_v: 2,
+            reduced_motion: true,
+            voice_enabled: true,
+            whisper_model: "/tmp/whisper.bin".into(),
+            web_panel_enabled: true,
+            web_panel_scope: WebPanelScope::Lan,
+            web_panel_port: 9000,
+            cloud_sync_enabled: true,
+            cloud_api_base: "https://example.org".into(),
+            cloud_include_videos: false,
+            cloud_include_photos: false,
+            cloud_include_sightings: false,
+            cloud_auto_sync: false,
+        };
+        let d = serde_json::to_value(Settings::default()).unwrap();
+        let want = serde_json::to_value(&s).unwrap();
+        for (k, v) in want
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(k, _)| *k != "settings_v")
+        {
+            assert_ne!(
+                d.get(k),
+                Some(v),
+                "`{k}` equals its default: the test proves nothing"
+            );
+        }
+        s.save(&p).unwrap();
+        let got = serde_json::to_value(Settings::load(&p)).unwrap();
+        assert_eq!(got, want);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn connection_data_is_validated_on_load_and_remembered() {
+        let dir = std::env::temp_dir().join(format!("cometa-settings-conn-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("settings.json");
+        std::fs::write(
+            &p,
+            r#"{"mavlink_endpoint":"serial:COM3:57600","dronebridge_host":"a b;rm","crsf_baud":12345,"crsf_arm_channel":99}"#,
+        )
+        .unwrap();
+        let s = Settings::load(&p);
+        assert_eq!(s.mavlink_endpoint, DEFAULT_MAVLINK_ENDPOINT);
+        assert_eq!(s.dronebridge_host, "");
+        assert_eq!(s.crsf_baud, crate::crsf::BAUD_DEFAULT);
+        assert_eq!(s.crsf_arm_channel, 16);
+        let mut s = Settings::default();
+        s.remember_mavlink("udpout:10.0.0.8:14550");
+        s.remember_crsf(crate::crsf::BAUD_ALT, 6);
+        s.remember_mavlink("serial:COM3:57600"); // not a transport: ignored
+        s.save(&p).unwrap();
+        let s = Settings::load(&p);
+        assert_eq!(s.mavlink_endpoint, "udpout:10.0.0.8:14550");
+        assert_eq!(s.dronebridge_host, "10.0.0.8");
+        assert_eq!(
+            (s.crsf_baud, s.crsf_arm_channel),
+            (crate::crsf::BAUD_ALT, 6)
+        );
+        // A SITL endpoint does not erase the bridge IP.
+        let mut s = s;
+        s.remember_mavlink("udpin:0.0.0.0:14550");
+        assert_eq!(s.dronebridge_host, "10.0.0.8");
         std::fs::remove_dir_all(&dir).ok();
     }
 
