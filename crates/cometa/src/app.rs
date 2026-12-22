@@ -2615,7 +2615,7 @@ impl CometaApp {
         let frozen = self.demo_paused
             || (manual && (modal || self.sticks_hold || self.dry || d.snapshot.dry))
             || d.video.is_some()
-            || (self.menu_open && self.menu_tab == Tab::Replay && self.reviewing_lesson());
+            || (self.menu_open && self.menu_tab == Tab::Autopilot && self.reviewing_lesson());
         let input = if self.bench.is_some() || self.sticks_hold || self.dry || d.snapshot.dry {
             SimInput::neutral()
         } else {
@@ -2685,6 +2685,9 @@ impl CometaApp {
                     dt
                 },
             );
+            if let Some(score) = d.lesson.drill_score() {
+                self.autopilot.last_drill = Some(score);
+            }
             notes
         };
         *lock(&d.pose) = d.sim.pose();

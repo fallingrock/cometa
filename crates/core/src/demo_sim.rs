@@ -428,6 +428,7 @@ impl Pose {
     }
 }
 
+#[derive(Clone)]
 pub struct Sim {
     base: Snapshot,
     home: [f64; 2],

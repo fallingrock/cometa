@@ -44,6 +44,10 @@ fn shape(value: &Value) -> Value {
 #[test]
 fn the_page_knows_every_shape_the_core_sends() {
     let mut shapes: BTreeMap<&str, BTreeMap<String, Value>> = BTreeMap::new();
+    let mut names = HashSet::new();
+    for slice in ZONES.iter().flat_map(|zone| zone.slices) {
+        assert!(names.insert(slice.name), "two zones send «{}»", slice.name);
+    }
     for mut app in ZONES.iter().flat_map(|zone| (zone.scenes)()) {
         app.settle();
         for slice in ZONES.iter().flat_map(|zone| zone.slices) {

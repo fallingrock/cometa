@@ -243,6 +243,43 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "canSearch": false
       },
       "weather": {
+        "demo": false,
+        "wind": null,
+        "loading": false,
+        "error": null,
+        "place": null,
+        "located": false,
+        "neo": false
+      },
+      "traffic": {
+        "demo": false,
+        "status": {
+          "text": "Desactivado",
+          "tone": "idle"
+        },
+        "url": "",
+        "cloud": false,
+        "hasKey": false
+      }
+    },
+    {
+      "zones": {
+        "loading": true,
+        "updating": false,
+        "error": null,
+        "data": null,
+        "overlay": null
+      },
+      "pilot": {
+        "fix": null,
+        "status": "Sin receptor GNSS",
+        "searching": false,
+        "port": "",
+        "windows": false,
+        "ip": false,
+        "canSearch": false
+      },
+      "weather": {
         "demo": true,
         "wind": {
           "text": "0 m/s",
@@ -1599,6 +1636,139 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "family": "neo",
+      "stage": "connecting",
+      "note": "El dron aún no está listo",
+      "tone": "info",
+      "go": {
+        "label": "Conectando",
+        "can": false,
+        "why": null
+      },
+      "stop": {
+        "label": "Cancelar",
+        "can": true,
+        "why": null
+      },
+      "steps": [
+        {
+          "label": "Bluetooth",
+          "detail": "Buscar el dron y pedirle la clave",
+          "state": "done"
+        },
+        {
+          "label": "Wi-Fi",
+          "detail": "Unirse a la red del dron",
+          "state": "done"
+        },
+        {
+          "label": "Vídeo y mandos",
+          "detail": "Recibir su primera imagen",
+          "state": "now"
+        }
+      ],
+      "problem": null,
+      "offers": [],
+      "neo": {
+        "ssid": "",
+        "hasKey": false
+      },
+      "fpv": {
+        "ports": [],
+        "port": "",
+        "searching": false,
+        "channel": "0",
+        "channels": [
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          }
+        ],
+        "baud": "0",
+        "bauds": [
+          {
+            "value": "0",
+            "label": "0k"
+          },
+          {
+            "value": "0",
+            "label": "0k"
+          },
+          {
+            "value": "0",
+            "label": "0k"
+          }
+        ],
+        "angle": null,
+        "level": null
+      },
+      "video": {
+        "devices": [],
+        "device": "",
+        "open": false,
+        "can": false,
+        "note": "Llega con retraso: para pilotar, usa las gafas.",
+        "tone": "idle",
+        "manual": null
+      },
+      "mav": {
+        "endpoint": "udpin:0:0",
+        "presets": [
+          {
+            "value": "udpout:0:0",
+            "label": "DroneBridge"
+          },
+          {
+            "value": "udpin:0:0",
+            "label": "Simulador SITL"
+          }
+        ],
+        "note": "Cometa escucha en ese puerto.",
+        "tone": "idle"
+      },
+      "usb": {
+        "ports": [],
+        "port": ""
+      },
+      "sim": {
+        "craft": "neo",
+        "crafts": [
+          {
+            "value": "neo",
+            "label": "Neo, estable",
+            "detail": "Se queda quieto al soltar los mandos."
+          },
+          {
+            "value": "gas",
+            "label": "Meteor0, gas manual",
+            "detail": "El gas se queda donde lo dejas, como en la radio."
+          },
+          {
+            "value": "angle",
+            "label": "Meteor0, Angle",
+            "detail": "Se nivela solo y ayuda a mantener la altura."
+          },
+          {
+            "value": "acro",
+            "label": "Meteor0, Acro",
+            "detail": "Sin nivelar: para practicar freestyle."
+          }
+        ]
+      }
+    },
+    {
+      "family": "neo",
       "stage": "error",
       "note": "No se pudo conectar",
       "tone": "danger",
@@ -2339,6 +2509,123 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "port": ""
       },
       "sim": {
+        "craft": "angle",
+        "crafts": [
+          {
+            "value": "neo",
+            "label": "Neo, estable",
+            "detail": "Se queda quieto al soltar los mandos."
+          },
+          {
+            "value": "gas",
+            "label": "Meteor0, gas manual",
+            "detail": "El gas se queda donde lo dejas, como en la radio."
+          },
+          {
+            "value": "angle",
+            "label": "Meteor0, Angle",
+            "detail": "Se nivela solo y ayuda a mantener la altura."
+          },
+          {
+            "value": "acro",
+            "label": "Meteor0, Acro",
+            "detail": "Sin nivelar: para practicar freestyle."
+          }
+        ]
+      }
+    },
+    {
+      "family": "sim",
+      "stage": "live",
+      "note": "En marcha.",
+      "tone": "ok",
+      "go": {
+        "label": "Ir a la cabina",
+        "can": true,
+        "why": null
+      },
+      "stop": {
+        "label": "Salir del simulador",
+        "can": true,
+        "why": null
+      },
+      "steps": [],
+      "problem": null,
+      "offers": [],
+      "neo": {
+        "ssid": "",
+        "hasKey": false
+      },
+      "fpv": {
+        "ports": [],
+        "port": "",
+        "searching": false,
+        "channel": "0",
+        "channels": [
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          },
+          {
+            "value": "0",
+            "label": "CH0"
+          }
+        ],
+        "baud": "0",
+        "bauds": [
+          {
+            "value": "0",
+            "label": "0k"
+          },
+          {
+            "value": "0",
+            "label": "0k"
+          },
+          {
+            "value": "0",
+            "label": "0k"
+          }
+        ],
+        "angle": null,
+        "level": null
+      },
+      "video": {
+        "devices": [],
+        "device": "",
+        "open": false,
+        "can": false,
+        "note": "Llega con retraso: para pilotar, usa las gafas.",
+        "tone": "idle",
+        "manual": null
+      },
+      "mav": {
+        "endpoint": "udpin:0:0",
+        "presets": [
+          {
+            "value": "udpout:0:0",
+            "label": "DroneBridge"
+          },
+          {
+            "value": "udpin:0:0",
+            "label": "Simulador SITL"
+          }
+        ],
+        "note": "Cometa escucha en ese puerto.",
+        "tone": "idle"
+      },
+      "usb": {
+        "ports": [],
+        "port": ""
+      },
+      "sim": {
         "craft": "neo",
         "crafts": [
           {
@@ -2860,6 +3147,69 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "gimbal": {
         "can": false,
+        "target": 0
+      }
+    },
+    {
+      "safe": {
+        "label": "Seguro",
+        "can": true,
+        "why": null,
+        "on": true
+      },
+      "main": {
+        "label": "Despegar",
+        "can": false,
+        "why": "SEGURO activo: quítalo para despegar",
+        "does": "takeoff",
+        "kind": "primary"
+      },
+      "arm": null,
+      "home": {
+        "label": "Volver a casa",
+        "can": false,
+        "why": "SEGURO activo: tócalo para armar y vuelve a pulsar RTH"
+      },
+      "force": null,
+      "input": {
+        "label": "Mando",
+        "can": false,
+        "why": "Sin telemetría de tierra: no se cambia la fuente",
+        "now": "pad"
+      },
+      "mode": {
+        "label": "Modo normal",
+        "can": true,
+        "why": "Gas al 0 %",
+        "sport": false
+      },
+      "photo": {
+        "label": "Foto",
+        "can": true,
+        "why": null
+      },
+      "record": {
+        "label": "Grabar",
+        "can": true,
+        "why": null,
+        "on": false,
+        "since": null
+      },
+      "capture": null,
+      "stream": {
+        "label": "Emitir",
+        "can": true,
+        "why": "Simulación local",
+        "on": false
+      },
+      "vision": {
+        "label": "Visión",
+        "can": true,
+        "why": null,
+        "on": false
+      },
+      "gimbal": {
+        "can": true,
         "target": 0
       }
     }
@@ -3761,6 +4111,22 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "source": "none",
       "name": "Sin dron",
       "link": {
+        "stage": "connecting",
+        "text": "El dron aún no está listo",
+        "tone": "info",
+        "age": ""
+      },
+      "flying": false,
+      "airborne": null,
+      "battery": null,
+      "gps": null,
+      "heightLabel": "Altura",
+      "readings": []
+    },
+    {
+      "source": "none",
+      "name": "Sin dron",
+      "link": {
         "stage": "error",
         "text": "No se pudo conectar",
         "tone": "danger",
@@ -4006,6 +4372,229 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "recording": null
       },
       "recovering": false
+    }
+  ],
+  "flown": [
+    null,
+    {
+      "task": "follow",
+      "title": "Sígueme",
+      "end": {
+        "text": "Maniobra detenida",
+        "tone": "info"
+      },
+      "length": 0,
+      "heights": [
+        0
+      ],
+      "top": 0,
+      "moments": [
+        {
+          "at": 0,
+          "to": null,
+          "tone": "info",
+          "text": "Maniobra detenida",
+          "time": "0 s"
+        }
+      ],
+      "facts": [
+        {
+          "label": "Duración",
+          "value": "0 s"
+        },
+        {
+          "label": "Distancia media al piloto",
+          "value": "0 m"
+        },
+        {
+          "label": "Lo más lejos",
+          "value": "0 m"
+        }
+      ],
+      "followed": "Piloto virtual",
+      "bearing": 0,
+      "path": [
+        [
+          0,
+          0
+        ]
+      ],
+      "reference": [
+        [
+          0,
+          0
+        ]
+      ],
+      "strips": [],
+      "ring": null,
+      "extent": [
+        [
+          0,
+          0
+        ]
+      ],
+      "outline": null,
+      "note": null
+    },
+    {
+      "task": "search",
+      "title": "Buscar",
+      "end": {
+        "text": "Tomaste el mando",
+        "tone": "info"
+      },
+      "length": 0,
+      "heights": [
+        0
+      ],
+      "top": 0,
+      "moments": [
+        {
+          "at": 0,
+          "to": null,
+          "tone": "idle",
+          "text": "Pasada 0 de 0",
+          "time": "0 s"
+        },
+        {
+          "at": 0,
+          "to": null,
+          "tone": "idle",
+          "text": "Pasada 0 de 0",
+          "time": "0 s"
+        },
+        {
+          "at": 0,
+          "to": null,
+          "tone": "info",
+          "text": "Tomaste el mando",
+          "time": "0 s"
+        }
+      ],
+      "facts": [
+        {
+          "label": "Duración",
+          "value": "0 s"
+        },
+        {
+          "label": "Pasadas completas",
+          "value": "0/0"
+        },
+        {
+          "label": "Superficie",
+          "value": "0 m²"
+        }
+      ],
+      "followed": "Pasadas previstas",
+      "bearing": 0,
+      "path": [
+        [
+          0,
+          0
+        ]
+      ],
+      "reference": [],
+      "strips": [
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ]
+      ],
+      "ring": null,
+      "extent": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "outline": [
+        [
+          0,
+          0
+        ]
+      ],
+      "note": "Se mide el recorrido. La simulación no detecta objetos"
+    },
+    {
+      "task": "watch",
+      "title": "Vigilar",
+      "end": {
+        "text": "Se perdió la referencia",
+        "tone": "warn"
+      },
+      "length": 0,
+      "heights": [
+        0
+      ],
+      "top": 0,
+      "moments": [
+        {
+          "at": 0,
+          "to": 0,
+          "tone": "info",
+          "text": "Cruce simulado",
+          "time": "0 s"
+        },
+        {
+          "at": 0,
+          "to": null,
+          "tone": "warn",
+          "text": "Se perdió la referencia",
+          "time": "0 s"
+        }
+      ],
+      "facts": [
+        {
+          "label": "Duración",
+          "value": "0 s"
+        },
+        {
+          "label": "Se movió del sitio",
+          "value": "0 m"
+        }
+      ],
+      "followed": "Punto de observación",
+      "bearing": 0,
+      "path": [
+        [
+          0,
+          0
+        ]
+      ],
+      "reference": [],
+      "strips": [],
+      "ring": [
+        [
+          0,
+          0
+        ]
+      ],
+      "extent": [
+        [
+          0,
+          0
+        ]
+      ],
+      "outline": null,
+      "note": null
     }
   ],
   "forest": [
@@ -6663,6 +7252,34 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "why": null
       },
       "wizard": null
+    },
+    {
+      "source": "pad",
+      "switch": "Sin telemetría de tierra: no se cambia la fuente",
+      "elrs": false,
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "pads": [],
+      "profile": null,
+      "linked": "Desconecta el dron para cambiarlo",
+      "steam": null,
+      "mute": false,
+      "can_wizard": {
+        "label": "Enseñarle mi mando",
+        "can": false,
+        "why": "Conecta un mando"
+      },
+      "check": null,
+      "can_check": {
+        "label": "Comprobar",
+        "can": false,
+        "why": "Sal del simulador o desconecta el dron para comprobarlo"
+      },
+      "wizard": null
     }
   ],
   "pad_live": [
@@ -6780,6 +7397,975 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "fill": true,
       "inset": null,
       "credit": "PNOA y MDT, IGN/CNIG, CC BY 0 scne.es"
+    }
+  ],
+  "pilot": [
+    {
+      "source": "blocked",
+      "observed": null,
+      "task": "follow",
+      "blocked": {
+        "why": "Selecciona el perfil asistido en Práctica.",
+        "fix": "profile"
+      },
+      "plan": {
+        "facts": [
+          {
+            "label": "Recorrido",
+            "value": "0 m"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "Duración",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "bearing": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [
+          [
+            0,
+            0
+          ]
+        ],
+        "ring": null,
+        "outline": null,
+        "mark": null,
+        "area": null,
+        "draw": null
+      },
+      "review": false
+    },
+    {
+      "source": "blocked",
+      "observed": null,
+      "task": "follow",
+      "blocked": {
+        "why": "Vuelve a la cámara del simulador para practicar.",
+        "fix": "camera"
+      },
+      "plan": {
+        "facts": [
+          {
+            "label": "Recorrido",
+            "value": "0 m"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "Duración",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "bearing": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [
+          [
+            0,
+            0
+          ]
+        ],
+        "ring": null,
+        "outline": null,
+        "mark": null,
+        "area": null,
+        "draw": null
+      },
+      "review": false
+    },
+    {
+      "source": "connected",
+      "observed": {
+        "picture": false,
+        "rows": [
+          {
+            "label": "Vídeo",
+            "text": "Sin vídeo",
+            "tone": "warn"
+          },
+          {
+            "label": "GPS",
+            "text": "Con posición",
+            "tone": "ok"
+          },
+          {
+            "label": "Visión",
+            "text": "Falta un modelo",
+            "tone": "warn"
+          }
+        ],
+        "seen": null,
+        "needsModel": true
+      },
+      "task": "follow",
+      "blocked": null,
+      "plan": null,
+      "review": false
+    },
+    {
+      "source": "connected",
+      "observed": {
+        "picture": false,
+        "rows": [
+          {
+            "label": "Vídeo",
+            "text": "Sin vídeo",
+            "tone": "warn"
+          },
+          {
+            "label": "GPS",
+            "text": "Sin posición",
+            "tone": "warn"
+          },
+          {
+            "label": "Visión",
+            "text": "Falta un modelo",
+            "tone": "warn"
+          }
+        ],
+        "seen": null,
+        "needsModel": true
+      },
+      "task": "follow",
+      "blocked": null,
+      "plan": null,
+      "review": false
+    },
+    {
+      "source": "offline",
+      "observed": null,
+      "task": "drill",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Tiempo",
+            "value": "0 s"
+          },
+          {
+            "label": "Última vez",
+            "value": "0/0"
+          }
+        ],
+        "warning": null,
+        "bearing": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [],
+        "ring": [
+          [
+            0,
+            0
+          ]
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "outline": null,
+        "mark": [
+          0,
+          0
+        ],
+        "area": null,
+        "draw": null
+      },
+      "review": false
+    },
+    {
+      "source": "offline",
+      "observed": null,
+      "task": "follow",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Recorrido",
+            "value": "0 m"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "Duración",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "bearing": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [
+          [
+            0,
+            0
+          ]
+        ],
+        "ring": null,
+        "outline": null,
+        "mark": null,
+        "area": null,
+        "draw": null
+      },
+      "review": false
+    },
+    {
+      "source": "offline",
+      "observed": null,
+      "task": "search",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Superficie",
+            "value": "0 m²"
+          },
+          {
+            "label": "Pasadas",
+            "value": "0"
+          },
+          {
+            "label": "Tarda unos",
+            "value": "0 s"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "bearing": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [],
+        "ring": null,
+        "outline": [
+          [
+            0,
+            0
+          ]
+        ],
+        "mark": null,
+        "area": {
+          "label": "0 × 0 m",
+          "sizes": [
+            {
+              "value": "0x0",
+              "label": "0 × 0"
+            },
+            {
+              "value": "0x0",
+              "label": "0 × 0"
+            },
+            {
+              "value": "0x0",
+              "label": "0 × 0"
+            }
+          ],
+          "size": "0x0",
+          "rect": {
+            "width": 0,
+            "depth": 0
+          },
+          "handles": [
+            {
+              "edge": "width",
+              "at": [
+                0,
+                0
+              ]
+            },
+            {
+              "edge": "depth",
+              "at": [
+                0,
+                0
+              ]
+            },
+            {
+              "edge": "corner",
+              "at": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        "draw": {
+          "grid": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          ],
+          "vertices": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "cursor": [
+            0,
+            0
+          ],
+          "at": [
+            0,
+            0
+          ],
+          "status": "Ahí ya está el vértice 0",
+          "tone": "warn",
+          "badEdges": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          ],
+          "badPoints": [
+            0
+          ],
+          "strips": [],
+          "valid": false
+        }
+      },
+      "review": false
+    },
+    {
+      "source": "offline",
+      "observed": null,
+      "task": "search",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Superficie",
+            "value": "0 m²"
+          },
+          {
+            "label": "Pasadas",
+            "value": "0"
+          },
+          {
+            "label": "Tarda unos",
+            "value": "0 s"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "bearing": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [],
+        "ring": null,
+        "outline": [
+          [
+            0,
+            0
+          ]
+        ],
+        "mark": null,
+        "area": {
+          "label": "0 × 0 m",
+          "sizes": [
+            {
+              "value": "0x0",
+              "label": "0 × 0"
+            },
+            {
+              "value": "0x0",
+              "label": "0 × 0"
+            },
+            {
+              "value": "0x0",
+              "label": "0 × 0"
+            }
+          ],
+          "size": "0x0",
+          "rect": {
+            "width": 0,
+            "depth": 0
+          },
+          "handles": [
+            {
+              "edge": "width",
+              "at": [
+                0,
+                0
+              ]
+            },
+            {
+              "edge": "depth",
+              "at": [
+                0,
+                0
+              ]
+            },
+            {
+              "edge": "corner",
+              "at": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        "draw": {
+          "grid": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          ],
+          "vertices": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "cursor": [
+            0,
+            0
+          ],
+          "at": [
+            0,
+            0
+          ],
+          "status": "0 m², pasadas: 0",
+          "tone": "ok",
+          "badEdges": [],
+          "badPoints": [],
+          "strips": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ]
+          ],
+          "valid": true
+        }
+      },
+      "review": false
+    },
+    {
+      "source": "offline",
+      "observed": null,
+      "task": "watch",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "El cruce empieza",
+            "value": "a los 0 s"
+          },
+          {
+            "label": "Duración",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "bearing": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "ring": [
+          [
+            0,
+            0
+          ]
+        ],
+        "outline": null,
+        "mark": null,
+        "area": null,
+        "draw": null
+      },
+      "review": false
+    },
+    {
+      "source": "simulator",
+      "observed": null,
+      "task": "follow",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Recorrido",
+            "value": "0 m"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "Duración",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "bearing": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [
+          [
+            0,
+            0
+          ]
+        ],
+        "ring": null,
+        "outline": null,
+        "mark": null,
+        "area": null,
+        "draw": null
+      },
+      "review": false
+    },
+    {
+      "source": "simulator",
+      "observed": null,
+      "task": "follow",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Recorrido",
+            "value": "0 m"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "Duración",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "bearing": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [
+          [
+            0,
+            0
+          ]
+        ],
+        "ring": null,
+        "outline": null,
+        "mark": null,
+        "area": null,
+        "draw": null
+      },
+      "review": true
+    },
+    {
+      "source": "simulator",
+      "observed": null,
+      "task": "search",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Superficie",
+            "value": "0 m²"
+          },
+          {
+            "label": "Pasadas",
+            "value": "0"
+          },
+          {
+            "label": "Tarda unos",
+            "value": "0 s"
+          },
+          {
+            "label": "Altura",
+            "value": "0 m"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "bearing": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [],
+        "ring": null,
+        "outline": [
+          [
+            0,
+            0
+          ]
+        ],
+        "mark": null,
+        "area": {
+          "label": "0 × 0 m",
+          "sizes": [
+            {
+              "value": "0x0",
+              "label": "0 × 0"
+            },
+            {
+              "value": "0x0",
+              "label": "0 × 0"
+            },
+            {
+              "value": "0x0",
+              "label": "0 × 0"
+            }
+          ],
+          "size": "0x0",
+          "rect": {
+            "width": 0,
+            "depth": 0
+          },
+          "handles": [
+            {
+              "edge": "width",
+              "at": [
+                0,
+                0
+              ]
+            },
+            {
+              "edge": "depth",
+              "at": [
+                0,
+                0
+              ]
+            },
+            {
+              "edge": "corner",
+              "at": [
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        "draw": null
+      },
+      "review": true
+    },
+    {
+      "source": "simulator",
+      "observed": null,
+      "task": "watch",
+      "blocked": null,
+      "plan": {
+        "facts": [
+          {
+            "label": "Altura",
+            "value": "0 m"
+          },
+          {
+            "label": "El cruce empieza",
+            "value": "a los 0 s"
+          },
+          {
+            "label": "Duración",
+            "value": "0 s"
+          }
+        ],
+        "extent": [
+          [
+            0,
+            0
+          ]
+        ],
+        "warning": null,
+        "bearing": 0,
+        "start": [
+          0,
+          0
+        ],
+        "path": [
+          [
+            0,
+            0
+          ]
+        ],
+        "reference": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "ring": [
+          [
+            0,
+            0
+          ]
+        ],
+        "outline": null,
+        "mark": null,
+        "area": null,
+        "draw": null
+      },
+      "review": true
     }
   ],
   "plan": [
@@ -6908,6 +8494,51 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "review": null
     }
   ],
+  "playhead": [
+    null,
+    {
+      "at": 0,
+      "playing": false,
+      "drone": [
+        0,
+        0
+      ],
+      "reference": [
+        0,
+        0
+      ],
+      "visitor": [
+        0,
+        0
+      ],
+      "now": "A 0 m del punto"
+    },
+    {
+      "at": 0,
+      "playing": false,
+      "drone": [
+        0,
+        0
+      ],
+      "reference": [
+        0,
+        0
+      ],
+      "visitor": null,
+      "now": "A 0 m del piloto virtual"
+    },
+    {
+      "at": 0,
+      "playing": false,
+      "drone": [
+        0,
+        0
+      ],
+      "reference": null,
+      "visitor": null,
+      "now": "0 de 0 pasadas"
+    }
+  ],
   "pose": [
     null,
     {
@@ -6997,6 +8628,51 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "progress": 0,
         "done": false
       },
+      "crashed": false
+    },
+    {
+      "paused": false,
+      "clip": null,
+      "scene": "El Encinar",
+      "lesson": {
+        "state": "ended",
+        "title": "Buscar",
+        "status": "Control manual",
+        "detail": "0 s, pasadas 0 de 0",
+        "tone": "info",
+        "start": null
+      },
+      "drill": null,
+      "crashed": false
+    },
+    {
+      "paused": false,
+      "clip": null,
+      "scene": "El Encinar",
+      "lesson": {
+        "state": "ended",
+        "title": "Sígueme",
+        "status": "Maniobra detenida",
+        "detail": "0 s",
+        "tone": "info",
+        "start": null
+      },
+      "drill": null,
+      "crashed": false
+    },
+    {
+      "paused": false,
+      "clip": null,
+      "scene": "El Encinar",
+      "lesson": {
+        "state": "ended",
+        "title": "Vigilar",
+        "status": "Referencia perdida",
+        "detail": "0 s",
+        "tone": "warn",
+        "start": null
+      },
+      "drill": null,
       "crashed": false
     },
     {
@@ -7298,6 +8974,44 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
       "meteor": null,
       "camera": null,
+      "quality": 0,
+      "resolution": null,
+      "video": null,
+      "external": false,
+      "guide": null
+    },
+    {
+      "running": true,
+      "start": {
+        "label": "Volar en el simulador",
+        "can": true,
+        "why": null
+      },
+      "craft": "angle",
+      "crafts": [
+        {
+          "id": "neo",
+          "name": "Neo, estable"
+        },
+        {
+          "id": "gas",
+          "name": "Meteor0, gas manual"
+        },
+        {
+          "id": "angle",
+          "name": "Meteor0, angle"
+        },
+        {
+          "id": "acro",
+          "name": "Meteor0, acro"
+        }
+      ],
+      "detail": "Gas asistido, con la inclinación limitada a 0°",
+      "meteor": null,
+      "camera": {
+        "tilt": 0,
+        "fov": 0
+      },
       "quality": 0,
       "resolution": null,
       "video": null,
@@ -8170,6 +9884,29 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     }
   ],
   "view": [
+    {
+      "page": "autopilot",
+      "at": null,
+      "lang": "es",
+      "viewer": false,
+      "hud": true,
+      "fullscreen": false,
+      "parts": [
+        "heading",
+        "horizon",
+        "speed",
+        "height",
+        "battery",
+        "summary",
+        "link",
+        "map"
+      ],
+      "still": false,
+      "unseen": 0,
+      "update": null,
+      "version": "0",
+      "os": "mac"
+    },
     {
       "page": "connect",
       "at": null,

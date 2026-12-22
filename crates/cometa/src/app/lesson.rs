@@ -189,8 +189,9 @@ pub(super) struct Lesson {
     run: Option<Guide>,
     banner: bool,
     review: bool,
+    /// The clock of the review: where it is and, while playing, when it last moved.
     cursor: Option<f64>,
-    delete_frame: Option<u64>,
+    playing: Option<Instant>,
 }
 
 impl Lesson {
@@ -217,11 +218,33 @@ impl Lesson {
             .as_ref()
             .is_some_and(|g| g.end().is_some() && !g.samples().is_empty())
     }
+    /// Moves the review on, and returns where it is and whether it goes on.
+    /// It stops by itself when the window loses focus or the page stops
+    /// looking: it never runs ahead unseen.
+    fn clock(&mut self, now: Instant, focused: bool) -> (f64, bool) {
+        let length = self.run.as_ref().map_or(0., Guide::elapsed);
+        let mut at = self.cursor.unwrap_or(length).clamp(0., length);
+        if let Some(last) = self.playing.take() {
+            let passed = now.saturating_duration_since(last);
+            if focused && passed < Duration::from_millis(500) {
+                at = (at + passed.as_secs_f64()).min(length);
+                self.playing = (at < length).then_some(now);
+            }
+        }
+        self.cursor = Some(at);
+        (at, self.playing.is_some())
+    }
     pub(super) fn finish(&mut self, reason: End) {
         self.pending = None;
         if let Some(run) = &mut self.run {
             run.finish(reason);
         }
+    }
+    pub(super) fn drill_score(&self) -> Option<u32> {
+        self.drill
+            .as_ref()
+            .filter(|d| d.finished())
+            .map(Drill::score)
     }
     pub(super) fn after_step(&mut self, sim: &Sim, manual_dt: f64) {
         if let Some(drill) = self.drill.as_mut().filter(|_| manual_dt > 0.) {
@@ -298,12 +321,7 @@ impl CometaApp {
             if let Some(msg) = d.reason() {
                 return Source::Blocked(msg);
             }
-            let pose = d.sim.pose();
-            return Source::Simulator {
-                recorded: d.lesson.recorded(),
-                start: [pose.e, pose.n],
-                rotation: (pose.yaw - cometa_core::demo_sim::START_YAW).to_radians(),
-            };
+            return Source::Simulator;
         }
         if self.capture.is_some()
             || self.banco.bench.active()
@@ -350,17 +368,6 @@ impl CometaApp {
             };
         }
         Source::Offline
-    }
-
-    pub(crate) fn can_draw_practice_area(&self) -> bool {
-        matches!(
-            self.lesson_source(),
-            Source::Offline
-                | Source::Simulator {
-                    recorded: false,
-                    ..
-                }
-        )
     }
 
     pub(crate) fn start_manual_practice(&mut self) {
@@ -468,7 +475,50 @@ impl CometaApp {
         if let Some(d) = &mut self.demo {
             d.lesson.review = open && d.lesson.recorded();
             d.lesson.cursor = None;
-            d.lesson.delete_frame = None;
+            d.lesson.playing = None;
+        }
+    }
+    /// The finished exercise, while its review is open.
+    pub(super) fn replaying(&self) -> Option<&Guide> {
+        let demo = self.demo.as_ref()?;
+        demo.lesson.run.as_ref().filter(|_| self.reviewing_lesson())
+    }
+    pub(super) fn replay_clock(&mut self, now: Instant) -> (f64, bool) {
+        let focused = self.window_focused;
+        match &mut self.demo {
+            Some(d) => d.lesson.clock(now, focused),
+            None => (0., false),
+        }
+    }
+    pub(super) fn replay_play(&mut self, on: bool, now: Instant) {
+        if !self.reviewing_lesson() {
+            return;
+        }
+        let focused = self.window_focused;
+        let Some(d) = &mut self.demo else { return };
+        let (at, _) = d.lesson.clock(now, focused);
+        if on && at >= d.lesson.run.as_ref().map_or(0., Guide::elapsed) {
+            d.lesson.cursor = Some(0.);
+        }
+        d.lesson.playing = on.then_some(now);
+    }
+    pub(super) fn replay_seek(&mut self, to: f64) {
+        if let Some(d) = &mut self.demo {
+            d.lesson.cursor = Some(to);
+            d.lesson.playing = None;
+        }
+    }
+    /// Forgets the recorded exercise. The page asks first.
+    pub(super) fn delete_lesson(&mut self) {
+        if !self.has_lesson() {
+            return;
+        }
+        if let Some(d) = &mut self.demo {
+            let drill = d.lesson.drill.take();
+            d.lesson = Lesson {
+                drill,
+                ..Default::default()
+            };
         }
     }
     pub(super) fn open_lesson_review(&mut self) {
@@ -476,7 +526,7 @@ impl CometaApp {
             return;
         }
         self.set_lesson_review(true);
-        self.show_tab(Tab::Replay);
+        self.show_tab(Tab::Autopilot);
     }
 
     /// A guided manoeuvre for the page: waiting for the pilot, flying or over.

@@ -3,7 +3,7 @@
 use cometa_core::demo_guide::Sample;
 
 /// Clamp at the last actual observation. Never extrapolate a lost reference.
-fn interpolate(samples: &[Sample], at: f64) -> Option<Sample> {
+pub(crate) fn interpolate(samples: &[Sample], at: f64) -> Option<Sample> {
     let i = samples.partition_point(|s| s.t <= at);
     if i == 0 {
         return samples.first().copied();
@@ -18,6 +18,7 @@ fn interpolate(samples: &[Sample], at: f64) -> Option<Sample> {
         t: at,
         drone: between(a.drone, b.drone),
         target: between(a.target, b.target),
+        height: a.height + u * (b.height - a.height),
     })
 }
 
@@ -31,11 +32,13 @@ mod tests {
             t: 0.,
             drone: [1., 2.],
             target: [2., 4.],
+            height: 3.,
         };
         let last = Sample {
             t: 1.,
             drone: [5., 6.],
             target: [6., 8.],
+            height: 7.,
         };
         assert_eq!(interpolate(&[], 3.), None);
         assert_eq!(interpolate(&[first], 0.), Some(first));
@@ -43,6 +46,7 @@ mod tests {
         let middle = interpolate(&samples, 0.25).unwrap();
         assert_eq!(middle.target, [3., 5.]);
         assert_eq!(middle.drone, [2., 3.]);
+        assert_eq!(middle.height, 4.);
         assert_eq!(interpolate(&samples, 3.), Some(last));
     }
 }

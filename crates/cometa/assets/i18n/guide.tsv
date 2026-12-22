@@ -2,20 +2,8 @@ Sígueme	Follow me	Suis-moi	Folge mir	Следуй за мной	Segueix-me	跟�
 Vigilar	Watch	Observer	Beobachten	Наблюдать	Vigilar	观察
 Piloto virtual	Virtual pilot	Pilote virtuel	Virtueller Pilot	Виртуальный пилот	Pilot virtual	虚拟飞手
 Repetición	Replay	Relecture	Wiedergabe	Повтор	Repetició	回放
-Ejemplo de recuento	Counting example	Exemple de comptage	Zählbeispiel	Пример подсчёта	Exemple de recompte	计数示例
-Volver a la misión	Back to mission	Retour à la mission	Zurück zur Mission	Назад к заданию	Torna a la missió	返回任务
-Vídeo disponible. Abre Visión para configurar avisos sin mover el dron.	Video available. Open Vision to set up alerts without moving the drone.	Vidéo disponible. Ouvrez Vision pour configurer des alertes sans déplacer le drone.	Video verfügbar. Unter Bildanalyse kannst du Hinweise einrichten, ohne die Drohne zu bewegen.	Есть видео. Откройте раздел «Анализ видео» для настройки оповещений без движения дрона.	Vídeo disponible. Obre Visió per configurar avisos sense moure el dron.	视频可用。打开视觉功能即可设置提示，无需移动无人机。
-La simulación requiere desconectar el equipo.	Disconnect your equipment to use the simulator.	Déconnectez le matériel pour utiliser le simulateur.	Trenne das Gerät, um den Simulator zu nutzen.	Для запуска симулятора отключите оборудование.	Desconnecta l'equip per fer servir el simulador.	请先断开设备连接再使用模拟器。
-Elige una maniobra y confírmala en el visor. No hace falta conectar un dron.	Choose a maneuver and confirm it in the viewer. No drone required.	Choisissez une manœuvre et confirmez-la dans le viseur. Aucun drone requis.	Wähle ein Manöver und bestätige es in der Videoansicht. Keine Drohne erforderlich.	Выберите манёвр и подтвердите его в окне видео. Дрон не нужен.	Tria una maniobra i confirma-la al visor. No cal connectar cap dron.	选择动作并在画面中确认，无需连接无人机。
-Sigue la posición de un piloto virtual.	Follow a virtual pilot’s position.	Suivre la position d’un pilote virtuel.	Der Position eines virtuellen Piloten folgen.	Следовать за виртуальным пилотом.	Segueix la posició d'un pilot virtual.	跟随虚拟飞手的位置。
-Mantén un punto fijo a la vista.	Keep a fixed point in view.	Garder un point fixe en vue.	Einen festen Punkt im Blick behalten.	Удерживать точку в поле зрения.	Mantén un punt fix a la vista.	保持固定点在视野中。
-Recorre una zona por franjas.	Sweep an area in strips.	Parcourir une zone par bandes.	Ein Gebiet in Bahnen abfliegen.	Облететь участок полосами.	Recorre una zona per franges.	分段飞过区域。
 Abrir Visión	Open Vision	Ouvrir Vision	Bildanalyse öffnen	Открыть анализ видео	Obre Visió	打开视觉
 Preparar simulación	Prepare simulation	Préparer la simulation	Simulation vorbereiten	Подготовить симуляцию	Prepara la simulació	准备模拟
-Si se pierde la referencia, el seguimiento se interrumpe.	Tracking stops if the reference is lost.	Le suivi s’arrête si le repère est perdu.	Bei Verlust des Bezugspunkts endet die Verfolgung.	При потере ориентира слежение прекращается.	Si es perd la referència, el seguiment s'atura.	失去参考点时停止跟随。
-El punto de observación es simulado. No se identifica a personas.	The observation point is simulated. People are not identified.	Le point d’observation est simulé. Aucune personne n’est identifiée.	Der Beobachtungspunkt ist simuliert. Personen werden nicht identifiziert.	Точка наблюдения виртуальная. Люди не распознаются.	El punt d'observació és simulat. No s'identifiquen persones.	观察点为模拟数据，不识别个人。
-Se mide el recorrido. La simulación no detecta objetos.	Only the route is measured. The simulation does not detect objects.	Seul le trajet est mesuré. La simulation ne détecte pas d’objets.	Es wird nur der Flugweg gemessen. Die Simulation erkennt keine Objekte.	Измеряется только маршрут. Симуляция не обнаруживает объекты.	Es mesura el recorregut. La simulació no detecta objectes.	仅测量路线。模拟器不检测物体。
-Recorrido previsto	Planned route	Trajet prévu	Geplante Route	План маршрута	Recorregut previst	计划路线
 Vuelve a la cámara del simulador para practicar.	Return to the simulator camera to practice.	Revenez à la caméra du simulateur pour vous entraîner.	Wechsle zum Üben zur Simulatorkamera.	Для тренировки вернитесь к камере симулятора.	Torna a la càmera del simulador per practicar.	返回模拟器相机进行试飞。
 Selecciona el perfil asistido en Práctica.	Select Assisted in Practice.	Sélectionnez le profil assisté dans Pratique.	Wähle in der Übung das assistierte Profil.	В разделе «Практика» выберите «Стабилизация».	Selecciona el perfil assistit a Pràctica.	请在试飞中选择自稳模式。
 Reinicia la demo en el aire desde Pausa.	Open Pause and restart the demo in flight.	Depuis Pause, redémarrez la démo en vol.	Starte die Demo im Pausenmenü in der Luft neu.	В меню паузы перезапустите демо в воздухе.	Des de Pausa, reinicia la demo en vol.	在暂停菜单中重新开始空中演示。
@@ -26,32 +14,8 @@ Maniobra detenida	Maneuver stopped	Manœuvre arrêtée	Manöver gestoppt	Ман�
 Simulación interrumpida	Simulation interrupted	Simulation interrompue	Simulation unterbrochen	Симуляция прервана	Simulació interrompuda	模拟中断
 Iniciar simulación	Start simulation	Démarrer la simulation	Simulation starten	Начать симуляцию	Inicia la simulació	开始模拟
 Simular pérdida	Simulate loss	Simuler une perte	Verlust simulieren	Потерять ориентир	Simula una pèrdua	模拟丢失
-Tomar control	Take control	Reprendre la main	Übernehmen	Взять управление	Pren el control	接管控制
-Ver qué pasó	Review event	Revoir l’événement	Ablauf ansehen	Смотреть событие	Revisa què ha passat	查看事件
-Posición disponible	Position available	Position disponible	Position verfügbar	Позиция известна	Posició disponible	位置可用
 Autopilot no envía órdenes al equipo conectado.	Autopilot sends no commands to the connected device.	Autopilot n’envoie aucune commande à l’appareil connecté.	Autopilot sendet keine Befehle an das verbundene Gerät.	Autopilot не отправляет команды подключённому устройству.	Autopilot no envia ordres a l'equip connectat.	Autopilot 不向已连接的设备发送指令。
-Zona de búsqueda	Search area	Zone de recherche	Suchgebiet	Зона поиска	Zona de cerca	搜索区域
-Franjas pendientes	Unfinished strips	Bandes à terminer	Offene Bahnen	Осталось полос	Franges pendents	待完成的条带
-Borrar repetición	Delete replay	Effacer la relecture	Wiedergabe löschen	Удалить повтор	Esborra la repetició	删除回放
-¿Borrar esta repetición?	Delete this replay?	Effacer cette relecture ?	Diese Wiedergabe löschen?	Удалить этот повтор?	Vols esborrar aquesta repetició?	删除这次回放？
-Se borrará el recorrido del simulador guardado en memoria. Tus vuelos se conservarán.	This clears the simulator route from memory. Your flights will be kept.	Le trajet du simulateur sera effacé de la mémoire. Vos vols seront conservés.	Die simulierte Route wird aus dem Speicher gelöscht. Deine Flüge bleiben erhalten.	Из памяти будет удалён маршрут симуляции. Ваши полёты сохранятся.	S’esborrarà el recorregut del simulador desat a la memòria. Es conservaran els teus vols.	只删除内存中的模拟飞行轨迹。飞行记录将保留。
 Cruce simulado	Simulated crossing	Passage simulé	Simulierter Durchgang	Симуляция прохода	Pas simulat	模拟穿越
-Ver cruce	View crossing	Voir le passage	Durchgang ansehen	Показать проход	Mostra el pas	查看穿越
-Ajustar zona	Resize area	Redimensionner	Größe ändern	Изменить зону	Ajusta la zona	调整区域
-Ancho de zona	Area width	Largeur de la zone	Gebietsbreite	Ширина зоны	Amplada de la zona	区域宽度
-Fondo de zona	Area depth	Profondeur de la zone	Gebietstiefe	Глубина зоны	Fondària de la zona	区域纵深
-Arrastra el punto blanco o usa los botones. La zona empieza delante del dron virtual.	Drag the white handle or use the buttons. The area starts ahead of the virtual drone.	Déplacez le point blanc ou utilisez les boutons. La zone commence devant le drone virtuel.	Zieh den weißen Punkt oder nutze die Tasten. Das Gebiet beginnt vor der virtuellen Drohne.	Перетащите белую точку или нажмите кнопки. Зона начинается перед виртуальным дроном.	Arrossega el punt blanc o fes servir els botons. La zona comença davant del dron virtual.	拖动白点或使用按钮。区域从虚拟无人机前方开始。
-Franjas previstas	Planned strips	Bandes prévues	Geplante Bahnen	Планируемые полосы	Franges previstes	计划条带
-Rectángulo	Rectangle	Rectangle	Rechteck	Прямоугольник	Rectangle	矩形
 Polígono	Polygon	Polygone	Polygon	Многоугольник	Polígon	多边形
 Vértices	Vertices	Sommets	Eckpunkte	Вершины	Vèrtexs	顶点
 Deshacer	Undo	Retirer le point	Rückgängig	Убрать точку	Desfés	撤销
-Marca de 3 a 8 vértices en orden. Arrástralos para ajustar la zona.	Place 3 to 8 vertices in order. Drag them to reshape the area.	Placez 3 à 8 sommets dans l’ordre. Déplacez-les pour ajuster la zone.	Setze der Reihe nach 3 bis 8 Punkte. Ziehe sie, um die Fläche anzupassen.	Отметьте по порядку от 3 до 8 вершин. Перетащите их, чтобы изменить зону.	Marca de 3 a 8 vèrtexs en ordre. Arrossega’ls per ajustar la zona.	依次标出 3 到 8 个顶点，拖动顶点可调整区域。
-Flechas para mover el cursor. Intro para añadir.	Move with the arrow keys. Press Enter to add a point.	Flèches pour déplacer le curseur. Entrée pour ajouter.	Mit Pfeiltasten bewegen. Mit Enter einen Punkt setzen.	Стрелки перемещают курсор. Enter добавляет точку.	Mou el cursor amb les fletxes. Prem Retorn per afegir un punt.	方向键移动光标，回车键添加顶点。
-La línea discontinua une franjas. No cuenta como barrido.	Dashed lines connect strips and do not count as sweeps.	Les pointillés relient les bandes et ne comptent pas dans le balayage.	Gestrichelte Verbindungen zählen nicht als Suchbahnen.	Пунктир соединяет полосы и не входит в подсчёт.	La línia discontínua uneix franges i no compta com a escombratge.	虚线连接各条带，不计入扫描。
-Marca al menos tres vértices.	Place at least three vertices.	Placez au moins trois sommets.	Setze mindestens drei Eckpunkte.	Отметьте минимум три вершины.	Marca almenys tres vèrtexs.	请标出至少三个顶点。
-Hay vértices repetidos. Mueve uno o deshaz el último.	Duplicate vertices. Move one or undo the last point.	Sommets superposés. Déplacez-en un ou retirez le dernier.	Doppelte Punkte. Verschiebe einen oder entferne den letzten.	Вершины совпадают. Сдвиньте одну или удалите последнюю.	Hi ha vèrtexs repetits. Mou-ne un o desfés l’últim.	顶点重叠。请移动一个或撤销最后一个。
-Los lados se cruzan. Mueve un vértice.	Edges cross. Move a vertex.	Les côtés se croisent. Déplacez un sommet.	Kanten kreuzen sich. Verschiebe einen Punkt.	Стороны пересекаются. Сдвиньте вершину.	Els costats es creuen. Mou un vèrtex.	边线相交，请移动顶点。
-Marca los vértices dentro de la cuadrícula.	Place vertices inside the grid.	Placez les sommets dans la grille.	Setze die Punkte innerhalb des Rasters.	Поставьте вершины внутри сетки.	Marca els vèrtexs dins la quadrícula.	请在网格内标出顶点。
-Zona demasiado estrecha. Separa los vértices.	Area too narrow. Move the vertices apart.	Zone trop étroite. Écartez les sommets.	Fläche zu schmal. Vergrößere die Abstände.	Зона слишком узкая. Раздвиньте вершины.	Zona massa estreta. Separa els vèrtexs.	区域太窄，请增大顶点间距。
-Zona de práctica	Practice area	Zone d’exercice	Übungsfläche	Учебная зона	Zona de pràctica	练习区域

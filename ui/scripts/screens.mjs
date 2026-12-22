@@ -134,6 +134,22 @@ const SCREENS = [
   'ground,stop,rehearsal&page=settings&at=stream',
   'ground,done&page=settings&at=stream',
   'airborne,noimage,bad&page=settings&at=stream',
+  'flying,maps&page=autopilot',
+  'flying,maps,offline&page=autopilot',
+  'flying,maps,search&page=autopilot',
+  'flying,maps,search,warning&page=autopilot',
+  'flying,maps,shape&page=autopilot',
+  'flying,maps,draw&page=autopilot',
+  'flying,maps,bad&page=autopilot',
+  'flying,maps,watch&page=autopilot',
+  'flying,maps,drill,kept&page=autopilot',
+  'flying,maps,blocked&page=autopilot',
+  'flying,maps,connected&page=autopilot',
+  'flying,maps,nomodel,novideo&page=autopilot',
+  'flying,maps,review&page=autopilot',
+  'flying,maps,review,search&page=autopilot',
+  'flying,maps,review,watch&page=autopilot',
+  'flying,maps,review,refloss&page=autopilot',
 ]
 
 const asked = process.argv.slice(2)

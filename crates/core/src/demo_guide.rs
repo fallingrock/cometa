@@ -43,6 +43,8 @@ pub struct Sample {
     pub drone: [f64; 2],
     /// The walker, fixed observation point or centre of the virtual swath.
     pub target: [f64; 2],
+    /// Metres of the drone above the ground of the scene.
+    pub height: f64,
 }
 
 // The path passes through the opening between the two oaks near the clearing.
@@ -122,6 +124,11 @@ impl Guide {
 
     pub fn task(&self) -> Task {
         self.task
+    }
+
+    /// Radians: how the exercise was laid out, whatever the drone faces now.
+    pub fn heading(&self) -> f64 {
+        self.heading
     }
 
     pub fn elapsed(&self) -> f64 {
@@ -235,6 +242,7 @@ impl Guide {
             t: self.elapsed,
             drone: [p.e, p.n],
             target,
+            height: p.up - p.ground,
         };
         // At most ten archived samples per second, plus the latest observation.
         // Keep the actual pose, never extrapolate across a stop or a lost signal.

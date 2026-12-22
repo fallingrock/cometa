@@ -69,21 +69,8 @@ impl SearchArea {
                 return Err(AreaError::Repeated);
             }
         }
-        for i in 0..n {
-            let a = vertices[i];
-            let b = vertices[(i + 1) % n];
-            let c = vertices[(i + 2) % n];
-            if side(a, b, c) == 0 && !between(a, c, b) {
-                return Err(AreaError::Crossing);
-            }
-            for j in i + 2..n {
-                if i == 0 && j + 1 == n {
-                    continue;
-                }
-                if intersects(a, b, vertices[j], vertices[(j + 1) % n]) {
-                    return Err(AreaError::Crossing);
-                }
-            }
+        if Self::crossing(vertices).is_some() {
+            return Err(AreaError::Crossing);
         }
         let mut points = [[0, 0]; Self::MAX_VERTICES];
         points[..n].copy_from_slice(vertices);
@@ -95,6 +82,29 @@ impl SearchArea {
         // a rectangle or omit a narrow band while reporting completion.
         area.plan()?;
         Ok(area)
+    }
+
+    /// The first two edges of the closed ring that cross or fold back, each
+    /// named by the vertex it starts at, so the editor can point at them.
+    pub fn crossing(vertices: &[Vertex]) -> Option<[usize; 2]> {
+        let n = vertices.len();
+        for i in 0..n {
+            let a = vertices[i];
+            let b = vertices[(i + 1) % n];
+            let c = vertices[(i + 2) % n];
+            if side(a, b, c) == 0 && !between(a, c, b) {
+                return Some([i, (i + 1) % n]);
+            }
+            for j in i + 2..n {
+                if i == 0 && j + 1 == n {
+                    continue;
+                }
+                if intersects(a, b, vertices[j], vertices[(j + 1) % n]) {
+                    return Some([i, j]);
+                }
+            }
+        }
+        None
     }
 
     pub fn vertices(&self) -> Option<&[Vertex]> {
@@ -272,6 +282,9 @@ mod tests {
         ] {
             assert_eq!(SearchArea::polygon(ring), Err(error), "{ring:?}");
         }
+        let tie = [[0, 0], [0, 8], [9, 0], [9, 8]];
+        assert_eq!(SearchArea::crossing(&tie), Some([1, 3]));
+        assert_eq!(SearchArea::crossing(&[[0, 0], [9, 0], [9, 8]]), None);
     }
 
     #[test]

@@ -219,6 +219,11 @@ fn guide_planning_observation_and_replay_have_no_transmitter() {
     ] {
         check_module(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(module));
     }
+    // The page that prepares an exercise: its own source, not its tests.
+    check(
+        "planner page",
+        &tokens(include_str!("../src/app/training.rs")),
+    );
 }
 
 #[test]

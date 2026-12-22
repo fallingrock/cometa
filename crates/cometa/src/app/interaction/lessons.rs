@@ -41,7 +41,7 @@ fn rehearsal_requires_two_distinct_actions_and_never_uses_a_live_session() {
     app.stop_lesson(LessonEnd::Lost);
     assert!(app.demo.as_ref().unwrap().reference_lost());
     key(&mut app, &ctx, Key::F4);
-    assert!(app.reviewing_lesson() && app.menu_open && app.menu_tab == Tab::Replay);
+    assert!(app.reviewing_lesson() && app.menu_open && app.menu_tab == Tab::Autopilot);
     let at = app.demo.as_ref().unwrap().sim.pose().time;
     advance(&mut app);
     assert_eq!(at, app.demo.as_ref().unwrap().sim.pose().time);
@@ -132,7 +132,6 @@ fn connected_equipment_is_only_observed_and_never_starts_an_exercise() {
             ..
         }
     ));
-    assert!(!app.can_draw_practice_area());
     app.prepare_lesson(&ctx, Task::Follow);
     assert!(app.demo.is_none() && app.dry && !app.has_lesson());
 }
