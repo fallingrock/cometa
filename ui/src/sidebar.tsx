@@ -1,0 +1,114 @@
+import { ask, slice } from './bridge/client'
+import type { Page } from './bridge/types'
+import { MAIN } from './bridge/video'
+import { Video } from './cockpit/Stage'
+import { Icon, type IconName, Mark } from './kit/Icon'
+import { FILL, TEXT } from './kit/layout'
+import { clock, cx, figure } from './lib/format'
+import { t } from './lib/t'
+
+const PAGES: { to: Page; label: string; icon: IconName; key: string }[] = [
+  { to: 'connect', label: 'Conexión', icon: 'link', key: 'F1' },
+  { to: 'maps', label: 'Mapas', icon: 'map', key: '⇧M' },
+  { to: 'flights', label: 'Vuelos', icon: 'history', key: 'F4' },
+  { to: 'vision', label: 'Visión', icon: 'scan-eye', key: 'F2' },
+  { to: 'autopilot', label: 'Autopilot', icon: 'route', key: 'F10' },
+  { to: 'assistant', label: 'Asistente', icon: 'message-square', key: 'F6' },
+  { to: 'settings', label: 'Ajustes', icon: 'settings-2', key: 'F7' },
+]
+
+/**
+ * The flight goes on while the menu is open: the picture, the time, the
+ * battery and the way down never leave the screen.
+ */
+function SmallCockpit() {
+  const flight = slice('flight').value
+  const { main } = slice('deck').value
+  const alert = slice('alerts').value.main
+  if (flight.source === 'none') return null
+  const { battery, link } = flight
+  const lands = main?.does === 'land'
+  return (
+    <section aria-label={t('Vuelo en curso')} class="grid gap-2 p-3 compact:p-2">
+      <button
+        type="button"
+        onClick={() => ask('menu')}
+        aria-label={t('Volver a la cabina')}
+        title={t('Volver a la cabina')}
+        class="group cut cut-8 edge relative block aspect-video w-full bg-plate"
+      >
+        <Video channel={MAIN} fill />
+        <span class="absolute inset-0 flex items-center justify-center bg-night/60 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+          <Icon name="maximize" size={22} />
+        </span>
+        {alert && <span class={cx('absolute inset-x-0 bottom-0 h-1', FILL[alert.tone])} />}
+      </button>
+      <p class="flex items-baseline justify-between px-0.5 font-medium text-sm tabular-nums compact:grid compact:justify-center compact:text-center compact:text-xs">
+        <span class={link.tone === 'ok' ? undefined : TEXT[link.tone]}>
+          {link.text || (flight.airborne != null ? clock(flight.airborne) : flight.name)}
+        </span>
+        {battery?.percent != null && (
+          <span class={battery.tone === 'ok' ? 'text-paper-2' : TEXT[battery.tone]}>
+            {figure(battery.percent)} %
+          </span>
+        )}
+      </p>
+      {main && lands && (
+        <button
+          type="button"
+          onClick={() => ask('main')}
+          aria-disabled={!main.can}
+          title={main.why ?? undefined}
+          class="cut cut-8 flex h-11 w-full items-center justify-center gap-2.5 bg-paper font-semibold text-ink hover:bg-paper-2"
+        >
+          <Icon name="plane-landing" />
+          <span class="compact:sr-only">{main.label}</span>
+        </button>
+      )}
+    </section>
+  )
+}
+
+export function Sidebar({ page }: { page: Page }) {
+  const { unseen } = slice('view').value
+  return (
+    <aside class="flex w-53 shrink-0 flex-col border-line border-r bg-plate compact:w-22">
+      <div class="flex h-22 shrink-0 items-center gap-3 px-5 compact:h-16 compact:justify-center compact:px-0">
+        <Mark size={26} />
+        <span class="display text-d1 compact:sr-only">Cometa</span>
+      </div>
+      <nav aria-label={t('Menú')} class="no-scrollbar min-h-0 flex-1 overflow-y-auto">
+        {PAGES.map(({ to, label, icon, key }) => {
+          const here = to === page
+          return (
+            <button
+              key={to}
+              type="button"
+              aria-current={here ? 'page' : undefined}
+              title={`${t(label)} (${key})`}
+              onClick={() => ask('page', { to })}
+              class={cx(
+                'relative flex h-12 w-full items-center gap-3.5 px-5 font-medium transition-colors',
+                'compact:h-14 compact:flex-col compact:justify-center compact:gap-1 compact:px-1 compact:text-xs',
+                here
+                  ? 'bg-plate-3 text-paper before:absolute before:inset-y-0 before:left-0 before:w-0.75 before:bg-flare'
+                  : 'text-paper-2 hover:bg-plate-2 hover:text-paper',
+              )}
+            >
+              <Icon name={icon} />
+              <span class="truncate">{t(label)}</span>
+              {to === 'settings' && !!unseen && (
+                <span
+                  role="img"
+                  aria-label={t('~ avisos sin ver', unseen)}
+                  class="ml-auto size-1.75 rotate-45 bg-amber compact:absolute compact:top-2.5 compact:right-6 compact:ml-0"
+                />
+              )}
+            </button>
+          )
+        })}
+      </nav>
+      <SmallCockpit />
+    </aside>
+  )
+}

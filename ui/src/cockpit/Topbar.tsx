@@ -1,0 +1,118 @@
+import { useState } from 'preact/hooks'
+import { ask, slice, useSlice } from '../bridge/client'
+import { Icon } from '../kit/Icon'
+import { FILL, TEXT } from '../kit/layout'
+import { Popover } from '../kit/overlay'
+import { clock, cx, NONE } from '../lib/format'
+import { t } from '../lib/t'
+import { Heading } from './Heading'
+
+const PLATE = 'cut cut-8 edge flex h-11 items-center bg-plate font-medium transition-colors'
+
+function Pair({ label, children, tone }: { label: string; children: string; tone?: string }) {
+  return (
+    <span class="flex items-baseline gap-1.5 whitespace-nowrap">
+      <span class="font-normal text-paper-2 text-sm">{label}</span>
+      <span class={cx('font-semibold tabular-nums', tone)}>{children}</span>
+    </span>
+  )
+}
+
+function Diagnosis({ onClose }: { onClose: () => void }) {
+  const found = useSlice('diagnosis')
+  return (
+    <Popover onClose={onClose} label={t('Estado del enlace')} class="top-13 right-0 w-84 px-5 py-3">
+      <dl>
+        {found?.rows.map((row) => (
+          <div
+            key={row.label}
+            class="flex items-baseline justify-between gap-4 border-line border-b py-2 last:border-0"
+          >
+            <dt class="text-paper-2 text-sm">{row.label}</dt>
+            <dd class={cx('text-right font-medium text-sm tabular-nums', TEXT[row.tone])}>{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <button
+        type="button"
+        onClick={() => ask('page', { to: 'settings', at: 'log' })}
+        class="mt-1 h-11 w-full text-left font-medium text-paper-2 text-sm hover:text-paper"
+      >
+        {t('Abrir el registro')}
+      </button>
+    </Popover>
+  )
+}
+
+function Status() {
+  const flight = slice('flight').value
+  const [open, setOpen] = useState(false)
+  if (flight.source === 'none') return <span />
+  const { gps, link } = flight
+  return (
+    <div class="relative flex justify-end">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={t('Estado del enlace')}
+        onClick={() => setOpen(!open)}
+        class={cx(PLATE, 'gap-4 px-3.5 hover:bg-plate-2 compact:gap-3 compact:px-3')}
+      >
+        {gps && (
+          <Pair label={t('GPS')} tone={gps.tone === 'ok' ? undefined : TEXT[gps.tone]}>
+            {gps.satellites == null ? NONE : String(gps.satellites)}
+          </Pair>
+        )}
+        <Pair label={t('Enlace')} tone={link.tone === 'ok' ? undefined : TEXT[link.tone]}>
+          {link.age || NONE}
+        </Pair>
+        {flight.airborne != null && <Pair label={t('En vuelo')}>{clock(flight.airborne)}</Pair>}
+      </button>
+      {open && <Diagnosis onClose={() => setOpen(false)} />}
+    </div>
+  )
+}
+
+export function Topbar() {
+  const { name, link, source } = slice('flight').value
+  const { mode } = slice('deck').value
+  const unseen = slice('view').value.unseen
+  const dot = source === 'sim' || source === 'clip' ? 'info' : link.tone
+  return (
+    <header class="absolute inset-x-3 top-3 z-20 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
+      <div class="flex min-w-0 gap-2">
+        <button
+          type="button"
+          aria-label={unseen ? t('Menú: ~ avisos sin ver', unseen) : t('Menú')}
+          title={t('Menú')}
+          onClick={() => ask('menu')}
+          class={cx(PLATE, 'w-12 shrink-0 justify-center hover:bg-plate-2')}
+        >
+          <Icon name="menu" size={22} />
+          {!!unseen && <span class="absolute top-2 right-2 size-1.75 rotate-45 bg-amber" />}
+        </button>
+        <div class={cx(PLATE, 'min-w-0 gap-2.5 pr-1.5 pl-3.5', !mode && 'pr-3.5')}>
+          <span class={cx('size-1.75 shrink-0 rotate-45', FILL[dot])} aria-hidden="true" />
+          <span class="truncate">{link.text || name}</span>
+          {mode && (
+            <button
+              type="button"
+              aria-pressed={mode.sport}
+              aria-disabled={!mode.can}
+              title={mode.why ?? undefined}
+              onClick={() => ask('mode')}
+              class={cx(
+                'h-8 whitespace-nowrap px-2.5 text-sm hover:bg-plate-3',
+                mode.sport ? 'font-semibold text-amber' : 'font-normal text-paper-2',
+              )}
+            >
+              {mode.label}
+            </button>
+          )}
+        </div>
+      </div>
+      <Heading />
+      <Status />
+    </header>
+  )
+}

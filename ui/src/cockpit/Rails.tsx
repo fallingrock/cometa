@@ -1,0 +1,250 @@
+import { useSignal } from '@preact/signals'
+import type { ComponentChildren } from 'preact'
+import { useRef } from 'preact/hooks'
+import { ask, slice } from '../bridge/client'
+import { holding } from '../bridge/keys'
+import type { Act } from '../bridge/types'
+import { Icon, type IconName } from '../kit/Icon'
+import { Num } from '../kit/Num'
+import { clamp, clock, cx, figure } from '../lib/format'
+import { t } from '../lib/t'
+
+const RAIL = 'cut edge absolute top-30 w-26 bg-plate compact:top-19 compact:w-23'
+const CELL =
+  'group relative flex h-17 w-full flex-col items-center justify-center gap-1.5 px-2 text-center font-medium text-sm leading-[1.15] transition-colors compact:h-14 compact:gap-1 compact:text-xs'
+/** Thin line between two cells that share the plate. */
+const RULE = 'before:absolute before:inset-x-3.5 before:top-0 before:h-px before:bg-line'
+
+/**
+ * A control of the aircraft. A blocked one stays pressable: the core answers
+ * with the reason, which is what the pilot needs to know.
+ */
+function Cell({
+  act,
+  icon,
+  glyph,
+  order,
+  look = 'plain',
+  rule = true,
+  pressed,
+}: {
+  act: Act
+  icon?: IconName
+  glyph?: ComponentChildren
+  order: string
+  look?: 'plain' | 'primary' | 'warn' | 'danger'
+  rule?: boolean
+  pressed?: boolean
+}) {
+  const looks = {
+    plain: cx('text-paper hover:bg-plate-2 active:bg-plate-3', rule && RULE),
+    primary: 'bg-paper font-semibold text-ink hover:bg-paper-2',
+    warn: 'bg-amber font-semibold text-ink hover:brightness-110',
+    danger: 'bg-red-solid font-semibold text-paper hover:brightness-110',
+  }
+  return (
+    <button
+      type="button"
+      aria-disabled={!act.can}
+      aria-pressed={pressed}
+      title={act.why ?? undefined}
+      onClick={() => ask(order)}
+      class={cx(
+        CELL,
+        act.can ? looks[look] : cx('text-paper-3 hover:bg-plate-2', look === 'plain' && rule && RULE),
+        !act.can && look !== 'plain' && 'bg-plate-2',
+      )}
+    >
+      {glyph ?? (icon && <Icon name={icon} size={22} class="compact:size-4.5" />)}
+      <span class="max-w-full text-balance">{act.label}</span>
+    </button>
+  )
+}
+
+/** «Aterrizar ya»: only a held press counts, and letting go cancels. */
+function ForceCell({ act }: { act: Act }) {
+  const progress = slice('hold').value
+  const grab = (event: PointerEvent) => {
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    holding.value = true
+  }
+  const drop = () => {
+    holding.value = false
+  }
+  return (
+    <button
+      type="button"
+      aria-disabled={!act.can}
+      title={act.why ?? undefined}
+      onPointerDown={grab}
+      onPointerUp={drop}
+      onPointerCancel={drop}
+      onLostPointerCapture={drop}
+      onContextMenu={(event) => event.preventDefault()}
+      class={cx(
+        CELL,
+        RULE,
+        'touch-none overflow-hidden',
+        act.can ? 'text-red hover:bg-plate-2' : 'text-paper-3',
+      )}
+    >
+      <span
+        class="absolute inset-x-0 bottom-0 bg-red-solid"
+        style={{ height: `${progress * 100}%` }}
+        aria-hidden="true"
+      />
+      <Icon
+        name="octagon-alert"
+        size={22}
+        class={cx('relative compact:size-4.5', progress > 0 && 'text-paper')}
+      />
+      <span class={cx('relative text-balance', progress > 0 && 'text-paper')}>
+        {progress > 0 ? t('Sigue pulsando') : act.label}
+      </span>
+    </button>
+  )
+}
+
+export function LeftRail() {
+  const deck = slice('deck').value
+  const { safe, main, home, force, input } = deck
+  if (!safe && !main && !home && !force && !input) return null
+  const icons = {
+    takeoff: 'plane-takeoff',
+    land: 'plane-landing',
+    arm: 'power',
+    disarm: 'power',
+  } as const
+  return (
+    <div class="absolute top-0 left-3">
+      <div class={cx(RAIL, 'left-0')} role="toolbar" aria-label={t('Vuelo')}>
+        {safe && (
+          <Cell
+            act={safe}
+            order="safe"
+            icon={safe.on ? 'lock' : 'lock-open'}
+            pressed={safe.on}
+            rule={false}
+          />
+        )}
+        {main && <Cell act={main} order="main" icon={icons[main.does]} look={main.kind} />}
+        {home && <Cell act={home} order="home" icon="house" rule={!main} />}
+        {input && <Cell act={input} order="input" icon={input.now === 'pad' ? 'gamepad-2' : 'keyboard'} />}
+        {force && <ForceCell act={force} />}
+      </div>
+      {main && !main.can && main.why && (
+        <p
+          class={cx(
+            'cut cut-8 absolute left-28 flex w-60 items-center bg-plate px-4 py-2.5 text-paper-2 text-sm compact:left-25 compact:w-52',
+            safe ? 'top-48 compact:top-33' : 'top-31 compact:top-20',
+          )}
+        >
+          {main.why}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function Record({ on }: { on: boolean }) {
+  return (
+    <span
+      class={cx(
+        'my-0.5 flex h-5.5 w-5.5 items-center justify-center rounded-full border-2 border-paper',
+        on && 'bg-red-solid',
+      )}
+      aria-hidden="true"
+    >
+      <span class={on ? 'h-2 w-2 bg-paper' : 'h-3.5 w-3.5 rounded-full bg-red-solid'} />
+    </span>
+  )
+}
+
+const LOW = 0
+const HIGH = 118
+/** Camera angle. Press or drag on the ruler. */
+function Gimbal({ can, target }: { can: boolean; target: number }) {
+  const angle = slice('motion').value.gimbal
+  const draft = useSignal<number | null>(null)
+  const ruler = useRef<HTMLDivElement>(null)
+  const sent = useRef(0)
+  const wanted = draft.value ?? target
+  const shown = draft.value ?? angle ?? target
+  const y = (degrees: number) => LOW + (clamp(-degrees, 0, 90) / 90) * (HIGH - LOW)
+  const move = (event: PointerEvent) => {
+    const box = ruler.current?.getBoundingClientRect()
+    if (!box) return
+    draft.value = -Math.round(clamp((event.clientY - box.top - 8) / (box.height - 16), 0, 1) * 90)
+    // Half-way angles are welcome here, but not at the rate of the mouse.
+    if (event.timeStamp - sent.current > 60) {
+      sent.current = event.timeStamp
+      ask('gimbal', { target: draft.value })
+    }
+  }
+  return (
+    <div class="flex flex-col items-center gap-1 border-line border-t pt-3 pb-2">
+      <Num value={`${figure(shown)}°`} class="text-d1" />
+      <div
+        ref={ruler}
+        class={cx('h-33 w-full touch-none compact:h-24', !can && 'opacity-40')}
+        role="slider"
+        aria-label={t('Cámara')}
+        aria-valuemin={-90}
+        aria-valuemax={0}
+        aria-valuenow={Math.round(shown)}
+        aria-disabled={!can}
+        tabIndex={-1}
+        onPointerDown={(event) => {
+          if (!can) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          move(event)
+        }}
+        onPointerMove={(event) => draft.value != null && move(event)}
+        onLostPointerCapture={() => {
+          if (draft.value != null) ask('gimbal', { target: draft.value })
+          draft.value = null
+        }}
+      >
+        <svg class="h-full w-full" viewBox={`0 -8 104 ${HIGH + 16}`} aria-hidden="true">
+          <path d={`M44 ${LOW}V${HIGH}`} stroke="var(--color-line-2)" stroke-width="2" />
+          <path d={`M44 ${LOW}V${y(shown)}`} stroke="var(--color-paper)" stroke-width="2" />
+          {[0, 30, 60, 90].map((mark) => (
+            <g key={mark}>
+              <path d={`M54 ${y(-mark)}h8`} stroke="var(--color-paper-3)" />
+              <text x="67" y={y(-mark) + 4} class="fill-paper-3 text-xs">
+                {mark}
+              </text>
+            </g>
+          ))}
+          {Math.abs(wanted - shown) > 2 && <path d={`M34 ${y(wanted)}h20`} stroke="var(--color-paper-2)" />}
+          <rect x="32" y={y(shown) - 7} width="24" height="14" fill="var(--color-paper)" />
+        </svg>
+      </div>
+    </div>
+  )
+}
+
+export function RightRail() {
+  const { photo, record, capture, stream, vision, gimbal } = slice('deck').value
+  if (!photo && !record && !capture && !stream && !vision && !gimbal) return null
+  return (
+    <div class={cx(RAIL, 'right-3')} role="toolbar" aria-label={t('Cámara')}>
+      {record && (
+        <Cell
+          act={record.on ? { ...record, label: clock(record.since) } : record}
+          order="record"
+          glyph={<Record on={record.on} />}
+          pressed={record.on}
+          rule={false}
+        />
+      )}
+      {photo && <Cell act={photo} order="photo" icon="camera" rule={!!record} />}
+      {vision && (
+        <Cell act={vision} order="vision" icon={vision.on ? 'scan-eye' : 'scan'} pressed={vision.on} />
+      )}
+      {capture && <Cell act={capture} order="capture" icon="video" pressed={capture.on} />}
+      {stream && <Cell act={stream} order="stream" icon="radio" pressed={stream.on} />}
+      {gimbal && <Gimbal {...gimbal} />}
+    </div>
+  )
+}

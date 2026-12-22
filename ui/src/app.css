@@ -1,0 +1,313 @@
+@import "tailwindcss" source(none);
+@source "./";
+
+@font-face {
+  font-family: "Big Shoulders";
+  src: url(/fonts/BigShouldersDisplay.woff2) format("woff2");
+  font-weight: 100 900;
+}
+@font-face {
+  font-family: Geist;
+  src: url(/fonts/Geist-Regular.ttf);
+  font-weight: 400;
+}
+@font-face {
+  font-family: Geist;
+  src: url(/fonts/Geist-Medium.ttf);
+  font-weight: 500;
+}
+@font-face {
+  font-family: Geist;
+  src: url(/fonts/Geist-SemiBold.ttf);
+  font-weight: 600;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url(/fonts/GeistMono-Regular.ttf);
+}
+
+/* The only values the interface may use: every Tailwind default is dropped. */
+@theme {
+  --*: initial;
+  --spacing: 4px;
+
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  /* Surfaces: pure black, then raised plates. */
+  --color-night: #000;
+  --color-plate: #0b0b0b;
+  --color-plate-2: #151514;
+  --color-plate-3: #201f1e;
+  --color-line: #262523;
+  --color-line-2: #3a3835;
+  /* Text: warm white in three roles. */
+  --color-paper: #f7f6f2;
+  --color-paper-2: #c5c3bd;
+  --color-paper-3: #918f88;
+  --color-ink: #0b0a08;
+  /* The brand and the route. Never a state. */
+  --color-flare: #ff5a2a;
+  --color-flare-hi: #ff7b55;
+  /* States. */
+  --color-mint: #8fe3b0;
+  --color-ice: #9ccbff;
+  --color-amber: #ffb45c;
+  --color-red: #ff6b5e;
+  --color-red-solid: #d92d20;
+  --color-red-deep: #3a0f0b;
+
+  --font-sans: Geist, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: "Big Shoulders", Geist, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-base: 15px;
+  --text-base--line-height: 22px;
+  --text-md: 17px;
+  --text-md--line-height: 24px;
+  --text-lg: 20px;
+  --text-lg--line-height: 26px;
+  /* Display sizes, for Big Shoulders. */
+  --text-d1: 24px;
+  --text-d1--line-height: 26px;
+  --text-d2: 32px;
+  --text-d2--line-height: 34px;
+  --text-d3: 44px;
+  --text-d3--line-height: 44px;
+  --text-d4: 60px;
+  --text-d4--line-height: 58px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --default-transition-duration: 140ms;
+  --default-transition-timing-function: var(--ease-out);
+
+  --breakpoint-wide: 1120px;
+  --container-prose: 640px;
+}
+
+/* Small windows (960×600) and 200 % zoom. */
+@custom-variant compact (@media (max-width: 1119px), (max-height: 699px));
+@custom-variant tight (@media (max-width: 859px), (max-height: 519px));
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+  html {
+    background: var(--color-night);
+    color: var(--color-paper);
+    color-scheme: dark;
+    accent-color: var(--color-paper);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    font: 400 15px / 22px var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    user-select: none;
+    cursor: default;
+  }
+  /* Big Shoulders has no Cyrillic or Chinese; at the same size the fallback reads too large. */
+  :lang(ru),
+  :lang(zh) {
+    --font-display: Geist, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+  button {
+    cursor: default;
+    touch-action: manipulation;
+  }
+  input,
+  textarea,
+  .selectable {
+    user-select: text;
+    cursor: text;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-flare);
+    outline-offset: -2px;
+  }
+  ::selection {
+    background: var(--color-flare);
+    color: var(--color-ink);
+  }
+  ::placeholder {
+    color: var(--color-paper-3);
+    opacity: 1;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-2) transparent;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
+  .still * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+@layer components {
+  /* The plate: two corners cut on the diagonal, like the kite in the logo. */
+  .cut {
+    --cut: 10px;
+    position: relative;
+    clip-path: polygon(
+      var(--cut) 0,
+      100% 0,
+      100% calc(100% - var(--cut)),
+      calc(100% - var(--cut)) 100%,
+      0 100%,
+      0 var(--cut)
+    );
+  }
+  .cut-6 {
+    --cut: 6px;
+  }
+  .cut-8 {
+    --cut: 8px;
+  }
+  .cut-16 {
+    --cut: 16px;
+  }
+  /* A 1px edge that follows the cut. */
+  .edge::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: var(--edge, var(--color-line-2));
+    --i: calc(var(--cut) + 0.4142px);
+    clip-path: polygon(
+      evenodd,
+      var(--cut) 0,
+      100% 0,
+      100% calc(100% - var(--cut)),
+      calc(100% - var(--cut)) 100%,
+      0 100%,
+      0 var(--cut),
+      var(--cut) 0,
+      var(--i) 1px,
+      calc(100% - 1px) 1px,
+      calc(100% - 1px) calc(100% - var(--i)),
+      calc(100% - var(--i)) calc(100% - 1px),
+      1px calc(100% - 1px),
+      1px var(--i),
+      var(--i) 1px
+    );
+  }
+
+  /* Big Shoulders has no tabular figures: each one gets a cell of its own. */
+  .num {
+    font-family: "Big Shoulders", var(--font-display);
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    white-space: pre;
+  }
+  .num i {
+    font-style: normal;
+    width: 0.505em;
+    text-align: center;
+  }
+  .num .p {
+    width: 0.235em;
+  }
+  .num .s {
+    width: 0.47em;
+  }
+  .num .w {
+    width: auto;
+  }
+
+  .display {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: 0;
+  }
+  :lang(ru) .display,
+  :lang(zh) .display {
+    font-weight: 600;
+    zoom: 0.8;
+  }
+
+  /* Text over the picture, without a plate. */
+  .on-video {
+    text-shadow:
+      0 0 3px #000,
+      0 0 3px #000;
+  }
+
+  /* Range input drawn as an instrument: a ruler and a square slider. */
+  .range {
+    appearance: none;
+    height: 44px;
+    background: none;
+    width: 100%;
+    cursor: default;
+    --fill: 0%;
+  }
+  .range::-webkit-slider-runnable-track {
+    height: 2px;
+    background: linear-gradient(to right, var(--color-paper) var(--fill), var(--color-line-2) var(--fill));
+  }
+  .range::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 24px;
+    margin-top: -11px;
+    background: var(--color-paper);
+  }
+  .range:disabled {
+    opacity: 0.4;
+  }
+
+  dialog {
+    color: inherit;
+    background: none;
+    max-width: none;
+    max-height: none;
+    margin: auto;
+    border: 0;
+    padding: 0;
+    outline: none;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.72);
+  }
+  @starting-style {
+    dialog[open] {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+  dialog[open] {
+    transition:
+      opacity 160ms var(--ease-out),
+      transform 160ms var(--ease-out);
+  }
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+}

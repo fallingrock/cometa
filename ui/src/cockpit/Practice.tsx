@@ -1,0 +1,153 @@
+import { ask, slice } from '../bridge/client'
+import { Button } from '../kit/controls'
+import { TEXT } from '../kit/layout'
+import { clock, cx } from '../lib/format'
+import { t } from '../lib/t'
+
+/** The simulator, paused. */
+export function Pause() {
+  const practice = slice('practice').value
+  if (!practice?.paused || practice.clip) return null
+  return (
+    <div class="absolute inset-0 z-20 flex items-center justify-center bg-night/60">
+      <section class="cut cut-16 edge w-90 bg-plate p-7" aria-label={t('Simulador en pausa')}>
+        <h2 class="display text-d2">{t('En pausa')}</h2>
+        <p class="pt-1 pb-5 text-paper-2">{practice.scene}</p>
+        <div class="grid gap-2">
+          <Button kind="primary" icon="play" autofocus onClick={() => ask('sim.resume')}>
+            {t('Seguir volando')}
+          </Button>
+          <Button icon="rotate-ccw" onClick={() => ask('sim.restart')}>
+            {t('Empezar de nuevo')}
+          </Button>
+          <Button icon="locate" onClick={() => ask('sim.clearing')}>
+            {t('Volver al claro')}
+          </Button>
+          <Button icon="settings-2" onClick={() => ask('page', { to: 'connect', at: 'sim' })}>
+            {t('Escena y ajustes')}
+          </Button>
+          <Button kind="quiet" icon="log-out" onClick={() => ask('sim.exit')}>
+            {t('Salir del simulador')}
+          </Button>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+/** The bar of a recorded clip, a guided manoeuvre or a manual exercise. */
+export function PracticeBar() {
+  const practice = slice('practice').value
+  if (!practice) return null
+  const { clip, lesson, drill } = practice
+  if (clip)
+    return (
+      <Plate label={t('Vídeo de ejemplo')}>
+        <Button
+          kind="quiet"
+          icon={practice.paused ? 'play' : 'pause'}
+          label={practice.paused ? t('Seguir') : t('Pausar')}
+          onClick={() => ask('sim.resume')}
+        />
+        <div class="flex gap-1">
+          {clip.chapters.map((chapter, i) => (
+            <button
+              key={chapter}
+              type="button"
+              aria-current={i === clip.chapter ? 'true' : undefined}
+              onClick={() => ask('sim.chapter', { to: i })}
+              class={cx(
+                'h-11 border-b-2 px-3 font-medium text-sm',
+                i === clip.chapter
+                  ? 'border-flare text-paper'
+                  : 'border-transparent text-paper-2 hover:text-paper',
+              )}
+            >
+              {chapter}
+            </button>
+          ))}
+        </div>
+        <span class="pr-2 text-paper-2 text-sm tabular-nums">
+          {clock(clip.at)} / {clock(clip.length)}
+        </span>
+      </Plate>
+    )
+  if (lesson)
+    return (
+      <Plate label={lesson.title}>
+        <p class="min-w-0 flex-1 pl-3">
+          <strong class="block truncate font-semibold">{lesson.title}</strong>
+          <span class="block truncate text-paper-2 text-sm">
+            <span class={TEXT[lesson.tone]}>{lesson.status}</span> {lesson.detail}
+          </span>
+        </p>
+        {lesson.state === 'ready' && (
+          <Button kind="quiet" onClick={() => ask('lesson.cancel')}>
+            {t('Cancelar')}
+          </Button>
+        )}
+        {lesson.state === 'ready' && lesson.start && (
+          <Button
+            kind="primary"
+            icon="play"
+            aria-disabled={!lesson.start.can}
+            title={lesson.start.why ?? undefined}
+            onClick={() => ask('lesson.start')}
+          >
+            {lesson.start.label}
+          </Button>
+        )}
+        {lesson.state === 'running' && (
+          <Button icon="hand" onClick={() => ask('lesson.stop')}>
+            {t('Tomar el mando')}
+          </Button>
+        )}
+        {lesson.state === 'ended' && (
+          <>
+            <Button kind="quiet" onClick={() => ask('lesson.close')}>
+              {t('Cerrar')}
+            </Button>
+            <Button icon="play" onClick={() => ask('lesson.review')}>
+              {t('Repasar')}
+            </Button>
+          </>
+        )}
+      </Plate>
+    )
+  if (drill)
+    return (
+      <Plate label={drill.label}>
+        <div class="grid min-w-0 flex-1 gap-2 px-3 py-1">
+          <p class="flex items-baseline justify-between gap-4">
+            <strong class="truncate font-semibold">{drill.label}</strong>
+            <span class="whitespace-nowrap text-paper-2 text-sm tabular-nums">{drill.detail}</span>
+          </p>
+          <div class="grid grid-cols-3 gap-1" aria-hidden="true">
+            {[0, 1, 2].map((step) => (
+              <span key={step} class="h-1 bg-plate-3">
+                <span
+                  class={cx('block h-full', step < drill.step ? 'bg-mint' : 'bg-paper')}
+                  style={{ width: `${Math.min(1, Math.max(0, drill.progress * 3 - step)) * 100}%` }}
+                />
+              </span>
+            ))}
+          </div>
+        </div>
+        <Button kind="quiet" onClick={() => ask('drill.close')}>
+          {drill.done ? t('Cerrar') : t('Cancelar')}
+        </Button>
+      </Plate>
+    )
+  return null
+}
+
+function Plate({ label, children }: { label: string; children: preact.ComponentChildren }) {
+  return (
+    <section
+      aria-label={label}
+      class="cut edge absolute bottom-14 left-1/2 z-10 flex w-[min(620px,calc(100vw-440px))] min-w-100 -translate-x-1/2 items-center gap-2 bg-plate p-2 compact:bottom-11"
+    >
+      {children}
+    </section>
+  )
+}
