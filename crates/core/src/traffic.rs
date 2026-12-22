@@ -5,7 +5,10 @@
 //! Informativo: no es permiso de vuelo ni sustituye al piloto. Sin receptor la
 //! respuesta es «ausente». Sin QNH la altura barométrica no se compara con AMSL;
 //! sin ondulación del geoide la altura elipsoide no se compara con MSL. Si no
-//! hay comparación, la marca es «?» y no hay pitido ni banda de altura.
+//! hay comparación, la marca es «?» y el aviso usa solo la distancia horizontal
+//! («altura desconocida»), salvo que el blanco esté claramente muy por encima o
+//! por debajo: más de 1.000 m fuera de la altura propia o, si no se conoce, por
+//! encima de 5.500 m (se supone el suelo entre −500 y 4.500 m).
 //!
 //! El pitido es global (como mucho uno cada 15 s) y de rango inferior a «sin
 //! enlace»: con el enlace perdido no suena. Tierra, MLAT y TIS-B se muestran
@@ -90,6 +93,12 @@ const QNH_MIN_HPA: f64 = 800.0;
 const QNH_MAX_HPA: f64 = 1100.0;
 const ISA_QNH_HPA: f64 = 1013.25;
 const FT_PER_HPA: f64 = 27.0;
+/// With no comparable height, a target this far above or below every height the
+/// drone could have (QNH and geoid errors included) is not alerted.
+const CLEAR_M: f64 = 1_000.0;
+const GROUND_MIN_M: f64 = -500.0;
+const GROUND_MAX_M: f64 = 4_500.0;
+const GEOID_MARGIN_M: f64 = 120.0;
 
 /// Rango del aviso. El tráfico queda siempre por debajo de la pérdida de enlace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -756,20 +765,44 @@ fn source_datum(raw: &Raw) -> AltitudeDatum {
     }
 }
 
+/// Own height bounds above sea level. A small drone flies close to the ground,
+/// so there is always a bound even when its height is not reported.
+fn own_bounds_m(own: &Ownship) -> (f64, f64) {
+    let alt = own.alt_m;
+    match own.datum {
+        AltitudeDatum::Msl | AltitudeDatum::Baro if alt.is_finite() => (alt, alt),
+        AltitudeDatum::Geom if alt.is_finite() => (alt - GEOID_MARGIN_M, alt + GEOID_MARGIN_M),
+        _ => (GROUND_MIN_M, GROUND_MAX_M),
+    }
+}
+
+/// True when the target is surely far above or below the drone even though the
+/// two heights cannot be compared exactly. Without a target height: false.
+fn clearly_apart(raw: &Raw, own: &Ownship) -> bool {
+    let Some(alt) = raw.baro_m.or(raw.geom_m) else {
+        return false;
+    };
+    let (lo, hi) = own_bounds_m(own);
+    alt - hi > CLEAR_M || lo - alt > CLEAR_M
+}
+
+/// `horizontal_only`: the height is unknown, so only the horizontal distance counts.
 fn band_for(
     dist_m: f64,
     vertical_m: Option<f64>,
+    horizontal_only: bool,
     closing: bool,
     prev: Option<Band>,
 ) -> Option<Band> {
-    let near_v = vertical_m.is_some_and(|delta| delta.abs() <= NEAR_VERT_M);
-    let attention_v = vertical_m.is_some_and(|delta| delta.abs() <= ATTENTION_VERT_M);
+    let near_v = horizontal_only || vertical_m.is_some_and(|delta| delta.abs() <= NEAR_VERT_M);
+    let attention_v =
+        horizontal_only || vertical_m.is_some_and(|delta| delta.abs() <= ATTENTION_VERT_M);
     let hold_near = prev == Some(Band::Near) && dist_m <= NEAR_HOLD_M && near_v;
     if (dist_m <= NEAR_ENTER_M && near_v) || hold_near {
         return Some(Band::Near);
     }
-    let enter_attention =
-        attention_v && (dist_m <= ATTENTION_ENTER_M || (closing && dist_m <= INFO_M));
+    let enter_attention = attention_v
+        && (dist_m <= ATTENTION_ENTER_M || (closing && !horizontal_only && dist_m <= INFO_M));
     let hold_attention = matches!(prev, Some(Band::Attention | Band::Near))
         && dist_m <= ATTENTION_HOLD_M
         && attention_v;
@@ -1078,7 +1111,10 @@ impl Engine {
                 raw.track_deg,
             ))
         });
-        let band = distance_m.and_then(|dist| band_for(dist, band_vertical, closing, track.band));
+        let horizontal_only =
+            !raw.on_ground && compared.is_none() && !clearly_apart(&raw, &input.own);
+        let band = distance_m
+            .and_then(|dist| band_for(dist, band_vertical, horizontal_only, closing, track.band));
         track.band = band;
         let age = FixAge::from_seen_pos(seen_pos_s).unwrap_or(FixAge::Old);
         let datum = compared
@@ -1090,7 +1126,6 @@ impl Engine {
             "?"
         };
         let audible = matches!(band, Some(Band::Attention | Band::Near))
-            && compared.is_some()
             && !raw.on_ground
             && !raw.mlat
             && !raw.tisb;
@@ -1517,8 +1552,9 @@ mod tests {
     }
 
     #[test]
-    fn incomparable_heights_have_no_altitude_band_and_no_beep() {
+    fn incomparable_heights_alert_by_horizontal_distance_only() {
         let (lat, lon) = shift(MADRID.0, MADRID.1, 100.0, 0.0);
+        // 2133 ft = 650 m: the same height as the drone, but the frames differ.
         let body = feed(&ac(
             "cc0001",
             lat,
@@ -1531,8 +1567,49 @@ mod tests {
         assert_eq!(contact.datum, AltitudeDatum::Baro);
         assert_eq!(contact.datum_mark, "?");
         assert_eq!(contact.vertical_m, None);
-        assert_eq!(contact.band, Some(Band::Info));
-        assert!(!contact.audible && !snap.beep);
+        assert_eq!(contact.band, Some(Band::Near));
+        assert!(contact.audible && snap.beep);
+    }
+
+    #[test]
+    fn unknown_height_far_above_or_below_stays_silent() {
+        let (lat, lon) = shift(MADRID.0, MADRID.1, 100.0, 0.0);
+        let jet = feed(&ac(
+            "cc0010",
+            lat,
+            lon,
+            r#""alt_baro":32808,"seen_pos":1,"type":"adsb_icao","mlat":[]"#,
+        ));
+        let msl = own_at(MADRID.0, MADRID.1, AltitudeDatum::Msl, 650.0);
+        let snap = Engine::new().ingest(&live(Some(&jet), 0.0, msl, Picture::Live, LinkState::Up));
+        assert_eq!(snap.contacts[0].band, Some(Band::Info));
+        assert!(!snap.beep);
+        // The drone height is not reported (CRSF, Neo): the ground still bounds it.
+        let blind = own_at(MADRID.0, MADRID.1, AltitudeDatum::Unknown, 80.0);
+        let snap =
+            Engine::new().ingest(&live(Some(&jet), 0.0, blind, Picture::Live, LinkState::Up));
+        assert_eq!(snap.contacts[0].band, Some(Band::Info));
+        assert!(!snap.beep);
+        // A low aircraft near that drone warns.
+        let low = feed(&ac(
+            "cc0011",
+            lat,
+            lon,
+            r#""alt_baro":3000,"seen_pos":1,"type":"adsb_icao","mlat":[]"#,
+        ));
+        let snap =
+            Engine::new().ingest(&live(Some(&low), 0.0, blind, Picture::Live, LinkState::Up));
+        assert_eq!(snap.contacts[0].band, Some(Band::Near));
+        assert!(snap.beep);
+        // No altitude from the aircraft at all: warn.
+        let none = feed(&ac(
+            "cc0012",
+            lat,
+            lon,
+            r#""seen_pos":1,"type":"adsb_icao","mlat":[]"#,
+        ));
+        let snap = Engine::new().ingest(&live(Some(&none), 0.0, msl, Picture::Live, LinkState::Up));
+        assert_eq!(snap.contacts[0].band, Some(Band::Near));
     }
 
     #[test]
@@ -1578,7 +1655,8 @@ mod tests {
         let hidden =
             Engine::new().ingest(&live(Some(&body), 0.0, own, Picture::Live, LinkState::Up));
         assert_eq!(hidden.contacts[0].datum_mark, "?");
-        assert!(!hidden.beep);
+        assert_eq!(hidden.contacts[0].band, Some(Band::Near));
+        assert!(hidden.beep);
         let mut input = live(Some(&body), 0.0, own, Picture::Live, LinkState::Up);
         input.geoid_m = Some(50.0);
         let shown = Engine::new().ingest(&input);

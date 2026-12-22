@@ -1963,6 +1963,7 @@ SITL · udpin	SITL · udpin	SITL · udpin	SITL · udpin	SITL · udpin	SITL · ud
 Telemetría. El mando no está validado en banco.	Telemetry. Stick control is not bench-validated.	Télémétrie. La commande n'est pas validée au banc.	Telemetrie. Die Steuerung ist nicht auf der Bank geprüft.	Телеметрия. Управление не проверено на стенде.	Telemetria. El comandament no està validat al banc.	遥测。摇杆控制未经台架验证。
 udpin queda para SITL y uso avanzado.	udpin stays for SITL and advanced use.	udpin reste pour le SITL et l'usage avancé.	udpin bleibt für SITL und den erweiterten Betrieb.	udpin остаётся для SITL и расширенного режима.	udpin queda per a SITL i ús avançat.	udpin 仍用于 SITL 和高级用途。
 Tráfico aéreo	Air traffic	Trafic aérien	Luftverkehr	Воздушное движение	Trànsit aeri	ADS-B
+altura desconocida	height unknown	altitude inconnue	Höhe unbekannt	высота неизвестна	altura desconeguda	高度未知
 Activar tráfico ADS-B	Enable ADS-B traffic	Activer le trafic ADS-B	ADS-B-Verkehr aktivieren	Включить трафик ADS-B	Activa el trànsit ADS-B	启用 ADS-B
 Apagado por defecto. No hay consultas hasta que lo actives.	Off by default. There are no queries until you turn it on.	Désactivé par défaut. Aucune requête tant que vous ne l'activez pas.	Standardmäßig aus. Keine Abfragen, bis du es aktivierst.	По умолчанию выключено. Запросов нет, пока вы это не включите.	Apagat per defecte. No hi ha consultes fins que ho activis.	已关闭。仅在启用时查询。
 Receptor local	Local receiver	Récepteur local	Lokaler Empfänger	Локальный приёмник	Receptor local	本地接收器

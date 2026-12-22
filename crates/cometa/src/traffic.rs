@@ -1,10 +1,8 @@
 //! ADS-B opt-in para el mapa. Apagado no abre sockets. La demo tampoco.
 //!
-//! El pitido queda armado en [`Traffic::beep_ready`] y no se reproduce: hace
-//! falta un `AlertCue::Traffic` en `crates/core/src/audio.rs` (fuera de este
-//! cambio), con prioridad por debajo de `AlertCue::LinkLost`. El hueco de 15 s
-//! y el silencio con el enlace perdido ya los aplica `Engine::take_beep`.
-//! Este módulo no reproduce otro aviso sonoro.
+//! El núcleo decide cuándo pitar (uno cada 15 s como mucho, callado sin enlace)
+//! y [`tick`] pide el aviso a `app.alerts`. Sin altura comparable el aviso va
+//! por distancia horizontal y dice «altura desconocida».
 
 use crate::app::CometaApp;
 use crate::i18n::{t, text};
@@ -135,6 +133,23 @@ pub fn band_color(band: Option<Band>) -> Color32 {
         Some(Band::Attention) => RED,
         Some(Band::Info) | None => ICE,
     }
+}
+
+/// Height text for a contact; the frames of both heights must be comparable.
+fn height_label(contact: &Contact) -> String {
+    match contact.alt_m {
+        Some(m) if contact.datum_mark != "?" => format!("{m:.0} m · {}", contact.datum_mark),
+        _ => t("altura desconocida").to_string(),
+    }
+}
+
+/// True when every aircraft behind the warning is there by horizontal distance only.
+fn warns_without_height(snapshot: &Snapshot) -> bool {
+    snapshot
+        .contacts
+        .iter()
+        .filter(|c| c.audible)
+        .all(|c| c.vertical_m.is_none())
 }
 
 pub fn read_key(path: &std::path::Path) -> Option<String> {
@@ -500,7 +515,9 @@ pub fn tick(app: &mut CometaApp) {
     traffic.tick_inner(app);
     if traffic.beep_ready {
         traffic.beep_ready = false;
-        app.alerts.traffic(Instant::now(), &app.settings);
+        let no_height = warns_without_height(&traffic.snapshot);
+        let now = Instant::now();
+        app.alerts.traffic(now, &app.settings, no_height);
     }
     app.traffic = traffic;
 }
@@ -828,15 +845,7 @@ fn draw_tip(painter: &egui::Painter, rect: Rect, at: Pos2, contact: &Contact) {
         .distance_m
         .map(crate::minimap::distance)
         .unwrap_or_else(|| "—".into());
-    let alt = if contact.datum_mark == "?" {
-        "?".to_string()
-    } else {
-        contact
-            .alt_m
-            .map(|m| format!("{m:.0} m"))
-            .unwrap_or_else(|| "?".into())
-    };
-    let line = format!("{name}\n{range} · {alt} · {}", contact.datum_mark);
+    let line = format!("{name}\n{range} · {}", height_label(contact));
     let galley = painter.layout_no_wrap(line, proportional(FONT_SMALL), TXT);
     let mut origin = at + Vec2::new(SPACE_3, SPACE_3);
     if origin.x + galley.size().x + SPACE_2 > rect.right() {
@@ -1080,6 +1089,23 @@ mod tests {
         app.settings.traffic_enabled = true;
         tick(&mut app);
         assert_eq!(app.traffic.snapshot.status, ReceiverStatus::Absent);
+    }
+
+    #[test]
+    fn a_height_that_cannot_be_compared_is_said_in_words() {
+        let mut unknown = contact("abc123", 1.0, Some(Band::Near));
+        unknown.audible = true;
+        assert_eq!(height_label(&unknown), t("altura desconocida"));
+        let mut snapshot = demo_snapshot(0.0);
+        snapshot.contacts = vec![unknown.clone()];
+        assert!(warns_without_height(&snapshot));
+        let mut known = unknown;
+        known.datum_mark = "msl";
+        known.alt_m = Some(700.0);
+        known.vertical_m = Some(50.0);
+        assert_eq!(height_label(&known), "700 m · msl");
+        snapshot.contacts.push(known);
+        assert!(!warns_without_height(&snapshot));
     }
 
     #[test]
