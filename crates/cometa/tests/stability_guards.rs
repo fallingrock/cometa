@@ -6,9 +6,6 @@
 //!    en producción se usa `sync::lock`, nunca `.lock().unwrap()`.
 //! 2. Un hilo que no arranca (falta de recursos, nombre inválido) no puede
 //!    abortar: `.spawn(...)` se maneja, no se hace `.expect(...)`.
-//! 3. Los botones de egui viven en `widgets.rs`, donde están los tokens; los
-//!    `ui.button(`/`ui.small_button(`/`egui::Button::` sueltos son los que se
-//!    saltaron la densidad y el tema.
 
 use std::path::{Path, PathBuf};
 
@@ -86,18 +83,6 @@ fn rel(path: &Path) -> String {
         .unwrap_or(path)
         .to_string_lossy()
         .replace('\\', "/")
-}
-
-fn offenders(files: &[(PathBuf, String)], find: impl Fn(&str) -> bool) -> Vec<String> {
-    let mut out = Vec::new();
-    for (path, src) in files {
-        for (line, text) in production_lines(src) {
-            if find(text) {
-                out.push(format!("{}:{}: {}", rel(path), line, text.trim()));
-            }
-        }
-    }
-    out
 }
 
 /// Detecta `.lock().unwrap()` y `.lock().expect(` incluso repartidos en varias líneas.
@@ -178,20 +163,6 @@ fn spawn_expect(lines: &[(usize, &str)]) -> Vec<String> {
     out
 }
 
-fn raw_button(line: &str) -> bool {
-    ["ui.button(", "ui.small_button(", "egui::Button::"]
-        .iter()
-        .any(|needle| line.contains(needle))
-}
-
-/// `crates/cometa/src/**/*.rs` salvo `widgets.rs`: ahí viven los botones.
-fn ui_sources() -> Vec<(PathBuf, String)> {
-    sources(&root().join(COMETA_SRC))
-        .into_iter()
-        .filter(|(p, _)| p.file_name().is_some_and(|n| n != "widgets.rs"))
-        .collect()
-}
-
 #[test]
 fn no_production_mutex_lock_unwrap() {
     let mut files = sources(&root().join(CORE_SRC));
@@ -224,17 +195,6 @@ fn no_production_spawn_expect() {
         bad.is_empty(),
         "un hilo que no arranca no puede abortar la app: maneja el Err de \
          .spawn(...) (Stage::Error / banner) en vez de .expect(...):\n{}",
-        bad.join("\n")
-    );
-}
-
-#[test]
-fn no_raw_egui_buttons_outside_widgets() {
-    let bad = offenders(&ui_sources(), raw_button);
-    assert!(
-        bad.is_empty(),
-        "los botones pasan por widgets.rs (tokens de tema y densidad); \
-         ui.button/ui.small_button/egui::Button:: sueltos en:\n{}",
         bad.join("\n")
     );
 }
@@ -276,17 +236,4 @@ fn detector_catches_spawn_expect() {
     // Un `.expect` a más de 5 líneas del spawn no cuenta.
     let far = vec![(1, ".spawn(run)"), (7, "y.expect(\"lejos\");")];
     assert!(spawn_expect(&far).is_empty());
-}
-
-#[test]
-fn detector_catches_raw_egui_button() {
-    assert!(raw_button("if ui.button(t(\"OK\")).clicked() {"));
-    assert!(raw_button("ui.small_button(\"x\")"));
-    assert!(raw_button("let b = egui::Button::new(t(\"x\"));"));
-    assert!(!raw_button("if widgets::button(ui, t(\"OK\")).clicked() {"));
-    let src = "fn ui(ui: &mut Ui) { ui.button(\"x\"); }\n#[cfg(test)]\nmod t { ui.button(\"y\"); }";
-    assert_eq!(
-        offenders(&[("f.rs".into(), src.to_string())], raw_button).len(),
-        1
-    );
 }

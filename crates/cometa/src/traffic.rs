@@ -5,16 +5,12 @@
 //! por distancia horizontal y dice «altura desconocida».
 
 use crate::app::CometaApp;
-use crate::i18n::{t, text};
-use crate::theme::*;
-use crate::widgets;
+use crate::i18n::t;
 use cometa_core::flight::AltitudeReference;
 use cometa_core::traffic::{
-    self, demo_snapshot, validate_source, AltitudeDatum, Band, Contact, Engine, FixAge, LinkState,
-    Ownship, Picture, PullError, ReceiverStatus, Snapshot, Source as FeedSource, SourceError,
-    POLL_INTERVAL,
+    self, demo_snapshot, validate_source, AltitudeDatum, Band, Contact, Engine, LinkState, Ownship,
+    Picture, PullError, ReceiverStatus, Snapshot, Source as FeedSource, SourceError, POLL_INTERVAL,
 };
-use egui::{Color32, CornerRadius, Pos2, Rect, RichText, Shape, Stroke, Ui, Vec2};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -124,14 +120,6 @@ pub fn mark_kind(band: Option<Band>) -> &'static str {
         Some(Band::Near) => "triangle",
         Some(Band::Attention) => "diamond",
         Some(Band::Info) | None => "circle",
-    }
-}
-
-pub fn band_color(band: Option<Band>) -> Color32 {
-    match band {
-        Some(Band::Near) => RED_DEEP,
-        Some(Band::Attention) => RED,
-        Some(Band::Info) | None => ICE,
     }
 }
 
@@ -602,123 +590,6 @@ fn link_state(app: &CometaApp) -> LinkState {
     }
 }
 
-pub fn settings(app: &mut CometaApp, ui: &mut Ui) {
-    let demo = app.demo.is_some();
-    let enabled = app.settings.traffic_enabled;
-    let cloud = app.settings.traffic_cloud;
-    if app.traffic.url_draft.is_none() {
-        app.traffic.url_draft = Some(app.settings.traffic_url.clone());
-    }
-    let mut draft = app.traffic.url_draft.clone().unwrap_or_default();
-    let rejected = app.traffic.url_rejected;
-    let fault = app.traffic.fault;
-    let status = app.traffic.snapshot.status;
-    let count = app.traffic.snapshot.contacts.len();
-    widgets::section(ui, "Tráfico aéreo", |ui| {
-        ui.label(
-            RichText::new(t(
-                "ADS-B es informativo: no es permiso de vuelo ni sustituye al piloto.",
-            ))
-            .font(proportional(FONT_SMALL))
-            .color(MUT),
-        );
-        if demo {
-            ui.label(
-                RichText::new(t("Demo · sin red"))
-                    .font(medium(FONT_SMALL))
-                    .color(ICE),
-            );
-        } else if let Some(value) = widgets::switch(
-            ui,
-            "Activar tráfico ADS-B",
-            "Apagado por defecto. No hay consultas hasta que lo actives.",
-            enabled,
-        ) {
-            if value != enabled {
-                app.edit_settings(|s| s.traffic_enabled = value);
-            }
-        }
-        if !demo && enabled {
-            ui.label(
-                RichText::new(t("Receptor local"))
-                    .font(medium(FONT_BODY))
-                    .color(TXT),
-            );
-            ui.label(
-                RichText::new(t("Solo loopback o LAN, sin clave en la URL."))
-                    .font(proportional(FONT_SMALL))
-                    .color(MUT),
-            );
-            let response = widgets::text_field(
-                ui,
-                &mut draft,
-                "http://127.0.0.1:8080/data/aircraft.json",
-                ui.available_width(),
-            );
-            if response.lost_focus() {
-                let next = draft.trim().to_string();
-                if url_forbidden(&next) {
-                    app.traffic.url_rejected = true;
-                    draft = app.settings.traffic_url.clone();
-                } else if next != app.settings.traffic_url {
-                    app.traffic.url_rejected = false;
-                    app.edit_settings(|s| s.traffic_url = next);
-                }
-            }
-            app.traffic.url_draft = Some(draft);
-            if rejected {
-                ui.label(
-                    RichText::new(t("URL no admitida"))
-                        .font(proportional(FONT_SMALL))
-                        .color(RED),
-                );
-            }
-            if let Some(value) = widgets::switch(
-                ui,
-                "Nube adsb.lol",
-                "Opcional. La clave se lee de traffic.key en la carpeta de datos y no se guarda aquí.",
-                cloud,
-            ) {
-                if value != cloud {
-                    app.edit_settings(|s| s.traffic_cloud = value);
-                }
-            }
-            ui.label(
-                RichText::new(t(
-                    "La clave no está en el programa. Colócala en traffic.key dentro de la carpeta de datos.",
-                ))
-                .font(proportional(FONT_SMALL))
-                .color(MUT),
-            );
-        }
-        ui.label(
-            RichText::new(format!(
-                "{} · {}",
-                t("Tráfico aéreo"),
-                text(status_text(demo, enabled, status, fault))
-            ))
-            .font(mono(FONT_SMALL))
-            .color(if matches!(status, ReceiverStatus::Live) {
-                ICE
-            } else {
-                MUT
-            }),
-        );
-        if overlay_visible(&app.traffic.snapshot) {
-            ui.label(
-                RichText::new(format!("{count}"))
-                    .font(mono(FONT_SMALL))
-                    .color(TXT),
-            );
-        }
-        ui.label(
-            RichText::new(t(NOTICE))
-                .font(proportional(FONT_SMALL))
-                .color(MUT),
-        );
-    });
-}
-
 fn url_forbidden(url: &str) -> bool {
     let url = url.trim();
     if url.is_empty() {
@@ -752,130 +623,10 @@ fn status_text(
     }
 }
 
-/// Superposición del mapa y del minimapa. Oculta si está apagado, ausente o en el cursor histórico.
-pub fn paint(
-    app: &CometaApp,
-    ui: &Ui,
-    painter: &egui::Painter,
-    rect: Rect,
-    project: impl Fn(f64, f64) -> Pos2,
-) {
-    let snapshot = &app.traffic.snapshot;
-    if !overlay_visible(snapshot) || rect.width() < SPACE_6 || rect.height() < SPACE_6 {
-        return;
-    }
-    let painter = painter.with_clip_rect(rect);
-    let shown = ranked(&snapshot.contacts);
-    let mut nearest: Option<(f32, &Contact, Pos2)> = None;
-    let hover = ui.input(|i| i.pointer.hover_pos());
-    for contact in &shown {
-        let at = project(contact.lat, contact.lon);
-        if !rect.contains(at) {
-            continue;
-        }
-        draw_mark(&painter, at, contact);
-        if let Some(pointer) = hover {
-            let dist = pointer.distance(at);
-            if dist <= SPACE_2 + SPACE_3 && nearest.as_ref().is_none_or(|best| dist < best.0) {
-                nearest = Some((dist, contact, at));
-            }
-        }
-    }
-    let count = snapshot.contacts.len().to_string();
-    let font = mono(FONT_SMALL);
-    let galley = painter.layout_no_wrap(count.clone(), font.clone(), TXT);
-    let chip = Rect::from_min_size(
-        rect.left_top() + Vec2::splat(SPACE_2),
-        galley.size() + Vec2::splat(SPACE_2),
-    );
-    painter.rect_filled(chip, CornerRadius::same(RADIUS), HUD_PANEL);
-    painter.galley(chip.left_top() + Vec2::splat(SPACE_1), galley, TXT);
-    let notice = t(NOTICE);
-    let note = painter.layout_no_wrap(notice.to_string(), proportional(FONT_SMALL), MUT);
-    let note_at = rect.left_bottom() + Vec2::new(SPACE_2, -note.size().y - SPACE_2);
-    painter.rect_filled(
-        Rect::from_min_size(note_at, note.size() + Vec2::splat(SPACE_1)),
-        CornerRadius::same(RADIUS_SM),
-        HUD_PANEL,
-    );
-    painter.galley(note_at + Vec2::splat(SPACE_1 / 2.0), note, MUT);
-    if let Some((_, contact, at)) = nearest {
-        draw_tip(&painter, rect, at, contact);
-    }
-}
-
-fn draw_mark(painter: &egui::Painter, at: Pos2, contact: &Contact) {
-    let color = band_color(contact.band);
-    let radius = SPACE_2;
-    let fresh = contact.age == FixAge::Fresh;
-    match mark_kind(contact.band) {
-        "triangle" => {
-            let pts = vec![
-                at + Vec2::new(0.0, -radius),
-                at + Vec2::new(radius, radius * 0.8),
-                at + Vec2::new(-radius, radius * 0.8),
-            ];
-            painter.add(Shape::convex_polygon(
-                pts,
-                if fresh { color } else { HUD_PANEL },
-                Stroke::new(1.0, color),
-            ));
-        }
-        "diamond" => {
-            let pts = vec![
-                at + Vec2::new(0.0, -radius),
-                at + Vec2::new(radius, 0.0),
-                at + Vec2::new(0.0, radius),
-                at + Vec2::new(-radius, 0.0),
-            ];
-            painter.add(Shape::convex_polygon(
-                pts,
-                if fresh { color } else { HUD_PANEL },
-                Stroke::new(1.0, color),
-            ));
-        }
-        _ => {
-            if fresh {
-                painter.circle_filled(at, radius, color);
-            } else {
-                painter.circle_stroke(at, radius, Stroke::new(1.5, color));
-            }
-        }
-    }
-}
-
-fn draw_tip(painter: &egui::Painter, rect: Rect, at: Pos2, contact: &Contact) {
-    let name = contact
-        .flight
-        .clone()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| contact.hex.clone());
-    let range = contact
-        .distance_m
-        .map(crate::minimap::distance)
-        .unwrap_or_else(|| "—".into());
-    let line = format!("{name}\n{range} · {}", height_label(contact));
-    let galley = painter.layout_no_wrap(line, proportional(FONT_SMALL), TXT);
-    let mut origin = at + Vec2::new(SPACE_3, SPACE_3);
-    if origin.x + galley.size().x + SPACE_2 > rect.right() {
-        origin.x = at.x - galley.size().x - SPACE_3;
-    }
-    if origin.y + galley.size().y + SPACE_2 > rect.bottom() {
-        origin.y = at.y - galley.size().y - SPACE_3;
-    }
-    origin.x = origin.x.max(rect.left());
-    origin.y = origin.y.max(rect.top());
-    painter.rect_filled(
-        Rect::from_min_size(origin, galley.size() + Vec2::splat(SPACE_2)),
-        CornerRadius::same(RADIUS),
-        HUD_PANEL,
-    );
-    painter.galley(origin + Vec2::splat(SPACE_1), galley, TXT);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cometa_core::traffic::FixAge;
     use cometa_core::traffic::SourceError;
 
     fn contact(hex: &str, index: f64, band: Option<Band>) -> Contact {
@@ -1043,10 +794,6 @@ mod tests {
         assert_eq!(mark_kind(Some(Band::Info)), "circle");
         assert_eq!(mark_kind(Some(Band::Attention)), "diamond");
         assert_eq!(mark_kind(Some(Band::Near)), "triangle");
-        assert_eq!(band_color(Some(Band::Info)), ICE);
-        assert_eq!(band_color(Some(Band::Attention)), RED);
-        assert_eq!(band_color(Some(Band::Near)), RED_DEEP);
-        assert_ne!(band_color(Some(Band::Near)), GRN);
         let mut historical = blank(ReceiverStatus::Live);
         historical.historical = true;
         historical.contacts = rows.clone();
@@ -1191,113 +938,5 @@ mod tests {
         assert!(app.traffic.cancel.is_none());
         drop(app);
         let _ = server.join();
-    }
-
-    fn paint_scene(
-        width: f32,
-        height: f32,
-        historical: bool,
-        settings_too: bool,
-    ) -> (Vec<String>, usize) {
-        let (mut app, ctx) = crate::app::interaction::isolated_app();
-        app.settings.traffic_enabled = true;
-        app.traffic.snapshot = blank(ReceiverStatus::Live);
-        app.traffic.snapshot.historical = historical;
-        app.traffic.snapshot.contacts = (0..45)
-            .map(|i| contact(&format!("bb{i:04x}"), i as f64, Some(Band::Info)))
-            .collect();
-        let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(area),
-                ..Default::default()
-            },
-            |ui| {
-                if settings_too {
-                    settings(&mut app, ui);
-                }
-                let painter = ui.painter_at(area);
-                paint(&app, ui, &painter, area, |lat, lon| {
-                    Pos2::new(
-                        area.center().x + lon as f32 * 4.0,
-                        area.center().y + lat as f32 * 4.0,
-                    )
-                });
-            },
-        );
-        output.textures_delta.clear();
-        let texts = output
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                Shape::Text(text) => Some(text.galley.text().to_string()),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        let circles = output
-            .shapes
-            .iter()
-            .filter(|shape| matches!(shape.shape, Shape::Circle(_)))
-            .count();
-        (texts, circles)
-    }
-
-    #[test]
-    fn map_overlay_renders_at_both_sizes_in_seven_languages() {
-        for (width, height) in [(960.0, 600.0), (1280.0, 800.0)] {
-            let (texts, circles) = paint_scene(width, height, false, false);
-            let joined = texts.join("\n");
-            assert!(joined.contains(NOTICE), "{width}x{height}\n{joined}");
-            assert!(joined.contains("45"), "{joined}");
-            assert_eq!(circles, MAX_SYMBOLS, "{width}x{height}");
-            assert!(!joined.to_lowercase().contains("seguro"));
-            assert!(!joined.to_lowercase().contains("libre"));
-            let (hidden, hidden_circles) = paint_scene(width, height, true, false);
-            assert_eq!(hidden_circles, 0);
-            assert!(!hidden.iter().any(|line| line == "45"));
-            let (panel, _) = paint_scene(width, height, false, true);
-            let panel_text = panel.join("\n");
-            assert!(panel_text.contains(NOTICE), "{panel_text}");
-            assert!(panel_text.contains("Activar tráfico ADS-B"), "{panel_text}");
-        }
-        let tsv = include_str!("../assets/i18n/ui.tsv");
-        let row = tsv
-            .lines()
-            .find(|line| line.starts_with(&format!("{NOTICE}\t")))
-            .expect("notice row");
-        let cells: Vec<&str> = row.split('\t').collect();
-        assert_eq!(cells.len(), 7);
-        let (app, ctx) = crate::app::interaction::isolated_app();
-        let _ = app;
-        for (width, height) in [(960.0, 600.0), (1280.0, 800.0)] {
-            let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
-            let mut output = ctx.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(area),
-                    ..Default::default()
-                },
-                |ui| {
-                    for (index, cell) in cells.iter().enumerate() {
-                        assert!(!cell.trim().is_empty(), "{index}");
-                        if index > 0 {
-                            assert_ne!(*cell, cells[0]);
-                        }
-                        ui.label(RichText::new(*cell).font(proportional(FONT_SMALL)));
-                    }
-                },
-            );
-            output.textures_delta.clear();
-            let painted = output
-                .shapes
-                .iter()
-                .filter_map(|shape| match &shape.shape {
-                    Shape::Text(text) => Some(text.galley.text().to_string()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            for cell in &cells {
-                assert!(painted.iter().any(|line| line.contains(cell)), "{cell}");
-            }
-        }
     }
 }

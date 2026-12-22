@@ -115,7 +115,7 @@ fn forbidden<'a>(scope: &str, code: &[&'a str]) -> Option<&'a str> {
                 ("F2" | "store", "app") => Some(VISION_METHODS),
                 (
                     "request_vision" | "set_vision_models" | "reload_vision" | "tick_detection"
-                    | "process_sightings" | "current_detection" | "paint_detections",
+                    | "process_sightings" | "current_detection",
                     "self",
                 ) => Some(VISION_METHODS),
                 _ => None,
@@ -134,9 +134,6 @@ fn forbidden<'a>(scope: &str, code: &[&'a str]) -> Option<&'a str> {
             }
             ("process_sightings", "gamepad") => {
                 tail.starts_with(&["gamepad", ".", "rumble_pattern", "("])
-            }
-            ("paint_detections", "shared") => {
-                i >= 3 && code[i - 3..i] == ["DetectorClasses", ":", ":"]
             }
             _ => false,
         };
@@ -222,28 +219,6 @@ fn guide_planning_observation_and_replay_have_no_transmitter() {
     ] {
         check_module(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(module));
     }
-    let planner = tokens(include_str!("../src/autopilot/planner.rs"));
-    assert!(
-        has(
-            &planner,
-            "enum Action { Prepare(Task), Example, Vision, Store, Review, }"
-        ),
-        "review new F10 actions"
-    );
-    let observe = function(&planner, "observe");
-    for action in ["Prepare", "Example", "Review"] {
-        assert!(!observe.contains(&action), "connected action {action}");
-    }
-    assert!(has(
-        function(&planner, "show"),
-        "return observe(ui, frame, vision, position)"
-    ));
-    let shell = tokens(include_str!("../src/menu/shell.rs"));
-    assert!(has(&shell, "Tab::Autopilot => app.lesson_menu(ui),"));
-    assert!(has(
-        &shell,
-        "Tab::Autopilot => return app.autopilot.tabs(ui),"
-    ));
 }
 
 #[test]
@@ -291,14 +266,11 @@ fn vision_stays_informational_and_demo_settings_are_local() {
         "tick_detection",
         "process_sightings",
         "current_detection",
-        "paint_detections",
     ] {
         check(name, function(&app, name));
     }
-    check(
-        "F2",
-        function(&tokens(include_str!("../src/menu.rs")), "fauna"),
-    );
+    check("F2", &tokens(include_str!("../src/app/vision.rs")));
+    check("store", &tokens(include_str!("../src/app/models.rs")));
     check("store", &tokens(include_str!("../src/models.rs")));
     let edit = function(&app, "edit_settings");
     assert!(has(edit, "if self.demo.is_some() { return; }"));

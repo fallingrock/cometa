@@ -47,7 +47,7 @@ fn frame(
         },
         |ui| {
             app.handle_keys(ui.ctx());
-            let button = widgets::pill_button(ui, "Registro", Kind::Normal, true);
+            let button = ui.button("Registro");
             let text = ui.text_edit_singleline(&mut String::new());
             match focus {
                 Some(true) => text.request_focus(),
@@ -281,43 +281,6 @@ fn footer_and_visor_never_display_old_axes_as_a_fresh_send() {
                 assert_eq!(app.control_warning().unwrap().0, label);
             }
         }
-    }
-}
-
-#[test]
-fn opening_f3_keeps_the_send_failure_and_the_menu_gate_visible_together() {
-    use crate::{i18n::t, studio::checks::Canvas};
-    use cometa_core::session::{ControlTx, StickSend};
-    let (mut app, ctx) = manual();
-    app.menu_open = true;
-    app.snapshot.control_tx = Some(ControlTx {
-        attempts: 7,
-        sent: 6,
-        dropped: 1,
-        last: StickSend::WindowFull,
-        ..Default::default()
-    });
-    frame(&mut app, &ctx, &[], None);
-    for width in [732., 998.] {
-        let canvas = Canvas::new(width);
-        canvas.click("Control y avisos", |ui| {
-            app.draw_control_history(ui);
-        });
-        let rows = canvas.render(vec![], |ui| {
-            assert!(app.draw_control_history(ui));
-        });
-        assert!(rows
-            .iter()
-            .any(|(s, _)| s.contains(t("Cola de envío llena")) && s.contains(t("Menú abierto"))));
-        assert!(rows
-            .iter()
-            .any(|(s, _)| s.contains(t("El envío local no confirma la respuesta del dron."))));
-        canvas.click("Volver al registro", |ui| {
-            app.draw_control_history(ui);
-        });
-        canvas.render(vec![], |ui| {
-            assert!(!app.draw_control_history(ui));
-        });
     }
 }
 

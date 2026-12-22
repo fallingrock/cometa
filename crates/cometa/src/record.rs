@@ -697,13 +697,11 @@ struct Painter<'a> {
     h: i32,
     font: &'a FontRef<'static>,
 }
-const fn rgb([r, g, b, _]: [u8; 4]) -> [u8; 3] {
-    [r, g, b]
-}
-const MINT: [u8; 3] = rgb(crate::grafito::role::SUCCESS);
-const ICE: [u8; 3] = rgb(crate::grafito::role::INFO);
-const TEXT: [u8; 3] = rgb(crate::grafito::role::TEXT);
-const INK: [u8; 3] = rgb(crate::grafito::role::CHROME);
+// The same tokens as `ui/src/app.css`.
+const MINT: [u8; 3] = [0x8f, 0xe3, 0xb0];
+const ICE: [u8; 3] = [0x9c, 0xcb, 0xff];
+const TEXT: [u8; 3] = [0xf7, 0xf6, 0xf2];
+const INK: [u8; 3] = [0x0b, 0x0b, 0x0b];
 impl Painter<'_> {
     fn dot(&mut self, x: i32, y: i32, color: [u8; 3]) {
         if x >= 0 && y >= 0 && x < self.w && y < self.h {

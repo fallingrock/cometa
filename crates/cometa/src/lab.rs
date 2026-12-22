@@ -1,7 +1,6 @@
 //! Passive USB inventory. Only the explicit controls on the equipment page open devices.
-use crate::{app::CometaApp, devices::DeviceKind, i18n::t, theme::*, widgets};
+use crate::{app::CometaApp, devices::DeviceKind};
 use cometa_core::session::Stage;
-use egui::{RichText, Ui, Vec2};
 use std::time::Instant;
 
 #[derive(Default)]
@@ -16,7 +15,7 @@ pub struct Lab {
 impl Lab {
     pub fn new() -> Self {
         Self {
-            open: crate::preview_panel("lab"),
+            open: false,
             ..Default::default()
         }
     }
@@ -98,124 +97,6 @@ pub fn discover(app: &mut CometaApp) {
                 || (cfg!(windows) && showing)),
         4,
     );
-}
-pub fn show(app: &CometaApp, ui: &mut Ui) {
-    let s = &app.snapshot;
-    let crsf = app.is_elrs();
-    let live = crsf && s.stage == Stage::Live;
-    let video = app.capture.is_some() && app.video_live;
-    let lab = &app.lab;
-    let ports = app.crsf_ports.devices();
-    let device = |filter: fn(&str) -> bool| {
-        ports
-            .iter()
-            .find(|(_, l)| filter(l))
-            .map(|(id, l)| format!("{id} · {l}"))
-    };
-    let ms = |m: Option<u128>| m.map_or("—".into(), |v| format!("{v} ms"));
-    let pending = || t("Sin confirmar").to_owned();
-    let row = |ui: &mut Ui, name: &str, value: String, ok: bool| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = 18.0;
-            ui.add_sized(
-                [144., 25.],
-                egui::Label::new(RichText::new(t(name)).font(medium(FONT_BODY)).color(MUT))
-                    .halign(egui::Align::Min),
-            );
-            ui.colored_label(if ok { GRN } else { AMB }, if ok { "●" } else { "○" });
-            ui.label(RichText::new(value).font(mono(FONT_CAPTION)).color(TXT));
-        });
-    };
-    ui.spacing_mut().item_spacing.y = 5.;
-    widgets::section(ui, "Enlace y telemetría", |ui| {
-        row(
-            ui,
-            "Dron",
-            if live {
-                t("Telemetría CRSF recibida").into()
-            } else {
-                device(flight_controller).unwrap_or_else(pending)
-            },
-            live,
-        );
-        row(
-            ui,
-            "Micro TX",
-            if crsf {
-                crate::i18n::text(&s.status_text)
-            } else {
-                device(radio).unwrap_or_else(pending)
-            },
-            live && s.link_health.is_some(),
-        );
-        row(
-            ui,
-            "Último paquete",
-            if crsf {
-                format!(
-                    "{}  ·  RX {}   TX {}",
-                    ms(s.link_age_s.map(|age| (age * 1000.) as u128)),
-                    s.rx_packets,
-                    s.tx_packets
-                )
-            } else {
-                "—".into()
-            },
-            live,
-        );
-        row(
-            ui,
-            "Mando",
-            app.pad_reading.map_or_else(pending, |p| {
-                format!(
-                    "L  {:+.2}  {:+.2}    R  {:+.2}  {:+.2}    LT {:.2}   RT {:.2}",
-                    p.lx, p.ly, p.rx, p.ry, p.lt, p.rt
-                )
-            }),
-            app.pad_reading.is_some(),
-        );
-        ui.colored_label(MUT,t("USB solo sugiere el equipo. La telemetría confirma un enlace, no el modelo del dron."));
-    });
-    ui.add_space(SPACE_2);
-    widgets::section(ui, "Vídeo y tiempos", |ui| {
-        let source = app.capture_devices.selected_video_text();
-        let status = if video {
-            app.last_rgb
-                .as_ref()
-                .map(|f| format!("{} × {}  ·  {:.1} fps", f.width, f.height, app.fps))
-        } else {
-            app.capture.as_ref().map(|_| t("Sin señal").to_owned())
-        };
-        row(
-            ui,
-            "HDMI / USB",
-            match (source, status) {
-                (Some(name), Some(status)) => format!("{name}  ·  {status}"),
-                (Some(text), None) | (None, Some(text)) => text,
-                (None, None) => pending(),
-            },
-            video,
-        );
-        row(ui, "Primer fotograma", ms(lab.first), lab.first.is_some());
-        row(
-            ui,
-            "Último fotograma",
-            ms(lab.last.map(|at| at.elapsed().as_millis())),
-            video,
-        );
-        row(
-            ui,
-            "Intervalo P95",
-            ms(lab.p95()),
-            video && !lab.intervals.is_empty(),
-        );
-        ui.colored_label(MUT,t("Tiempos locales de visualización. El retardo de cámara a pantalla requiere una medición externa."));
-        if video {
-            if let Some(texture) = app.video_tex.as_ref() {
-                ui.add(egui::Image::new(texture).max_size(Vec2::new(360., 196.)));
-            }
-        }
-    });
 }
 
 #[cfg(test)]

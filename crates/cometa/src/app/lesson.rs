@@ -2,7 +2,7 @@
 //! SimInput consumed by Sim::step. No controller, device or flight recorder.
 use super::*;
 use crate::{
-    autopilot::{Action, Observation, Source},
+    autopilot::{Observation, Source},
     bridge::{act, tone},
     format::quantity,
     i18n::{fill, t},
@@ -184,8 +184,6 @@ fn the_exercise_points_the_way_the_pilot_flies_it() {
 
 #[derive(Default)]
 pub(super) struct Lesson {
-    #[cfg(debug_assertions)]
-    pub(super) still: bool,
     drill: Option<Drill>,
     pending: Option<(Task, SearchArea)>,
     run: Option<Guide>,
@@ -288,7 +286,7 @@ impl DemoState {
 }
 
 impl CometaApp {
-    fn lesson_source(&self) -> Source {
+    pub(super) fn lesson_source(&self) -> Source {
         if let Some(d) = &self.demo {
             if let Some(msg) = d.reason() {
                 return Source::Blocked(msg);
@@ -310,9 +308,7 @@ impl CometaApp {
             )
             || !matches!(self.banner_stage.as_str(), "idle" | "error")
         {
-            let frame = self.video_image().filter(|_| {
-                self.video_live && self.recent_frame() && !self.snapshot.video_recovering
-            });
+            let frame = self.video_live && self.recent_frame() && !self.snapshot.video_recovering;
             let vision = if !self
                 .library
                 .catalog
@@ -330,7 +326,7 @@ impl CometaApp {
                     .is_some_and(|d| !d.unavailable_reason().is_empty())
             {
                 Observation::Error
-            } else if frame.is_none() {
+            } else if !frame {
                 Observation::NoFrame
             } else if let Some(result) = self.current_detection() {
                 Observation::Live(result.confirmed.len())
@@ -360,52 +356,6 @@ impl CometaApp {
         )
     }
 
-    pub(crate) fn draw_practice_area(&mut self, ui: &mut Ui) {
-        let source = self.lesson_source();
-        if self.autopilot.missions_editor(ui, source) {
-            self.show_tab(Tab::Autopilot);
-        }
-    }
-
-    pub(crate) fn manual_practice(&mut self, ui: &mut Ui) -> bool {
-        let Some(d) = &mut self.demo else {
-            return false;
-        };
-        if let Some(drill) = &d.lesson.drill {
-            ui.label(egui::RichText::new(drill.status()).font(medium(FONT_BODY)));
-            ui.add(egui::ProgressBar::new(drill.progress()).desired_height(SPACE_2));
-            if widgets::pill_button(
-                ui,
-                if drill.finished() {
-                    "Cerrar"
-                } else {
-                    "Cancelar"
-                },
-                Kind::Ghost,
-                true,
-            )
-            .clicked()
-            {
-                d.lesson.drill = None;
-                return false;
-            }
-        }
-        ui.label(t(
-            "Mantén cada posición 3 s. Cada colisión o salida de la zona resta 5 puntos.",
-        ));
-        widgets::pill_button(
-            ui,
-            if d.lesson.drill.is_none() {
-                "Iniciar ejercicio"
-            } else {
-                "Repetir ejercicio"
-            },
-            widgets::Kind::Normal,
-            self.bench.is_none() && !d.sim.profile().is_whoop() && !self.dry,
-        )
-        .clicked()
-    }
-
     pub(crate) fn start_manual_practice(&mut self) {
         if let Some(d) = &mut self.demo {
             let p = d.sim.pose();
@@ -414,60 +364,11 @@ impl CometaApp {
         }
     }
 
-    pub(crate) fn manual_banner(&self, ui: &Ui, rect: Rect) -> bool {
-        let Some(drill) = self.demo.as_ref().and_then(|d| d.lesson.drill.as_ref()) else {
-            return false;
-        };
-        let p = ui.painter_at(rect);
-        let width = (rect.width() - 2. * SPACE_5).clamp(1., 560.);
-        let galley = p.layout(drill.status(), medium(FONT_SMALL), TXT, width);
-        let bounds =
-            Rect::from_center_size(Pos2::new(rect.center().x, rect.top() + 102.), galley.size());
-        let panel = bounds
-            .expand2(Vec2::new(SPACE_3, SPACE_2))
-            .with_max_y(bounds.bottom() + 14.);
-        p.rect_filled(panel, RADIUS, HUD_PANEL);
-        p.galley(bounds.min, galley, TXT);
-        let segment = (bounds.width() - 2. * SPACE_1) / 3.;
-        for i in 0..3 {
-            let at = bounds.left_bottom() + Vec2::new(i as f32 * (segment + SPACE_1), SPACE_1);
-            let rail = Rect::from_min_size(at, Vec2::new(segment.max(0.), 3.));
-            p.rect_filled(rail, RADIUS_SM, G4);
-            let part = (drill.progress() * 3. - i as f32).clamp(0., 1.);
-            if part > 0. {
-                p.rect_filled(
-                    rail.with_max_x(rail.left() + rail.width() * part),
-                    RADIUS_SM,
-                    if i < drill.stage { GRN } else { ICE },
-                );
-            }
-        }
-        true
-    }
-
-    pub(crate) fn lesson_menu(&mut self, ui: &mut Ui) {
-        let source = self.lesson_source();
-        match self.autopilot.workspace(ui, source) {
-            Some(Action::Prepare(task)) => self.prepare_lesson(ui.ctx(), task),
-            Some(Action::Review) => self.open_lesson_review(),
-            Some(Action::Store) => {
-                self.library.open_live_store();
-                self.show_tab(Tab::Fauna);
-            }
-            Some(Action::Vision) => {
-                self.library.open = false;
-                self.library.examples_open = false;
-                self.show_tab(Tab::Fauna);
-            }
-            _ => {}
-        }
-    }
-
     pub(super) fn prepare_lesson(&mut self, ctx: &egui::Context, task: Task) {
         if self.confirm.is_some() || self.bench.is_some() || !self.window_focused {
             return;
         }
-        let area = self.autopilot.search_area();
+        let area = self.autopilot.area;
         if matches!(self.lesson_source(), Source::Offline) {
             self.toggle_demo(ctx);
         }
@@ -569,147 +470,6 @@ impl CometaApp {
         }
         self.set_lesson_review(true);
         self.show_tab(Tab::Replay);
-    }
-    pub(crate) fn draw_lesson_review(&mut self, ui: &mut Ui) {
-        use crate::guide_replay::{self, ReviewAction};
-        self.autopilot.preload_map(ui);
-        let Some(lesson) = self.demo.as_mut().map(|d| &mut d.lesson) else {
-            return;
-        };
-        if !lesson.review || !lesson.recorded() {
-            return;
-        }
-        let frame = ui.ctx().cumulative_frame_nr();
-        // A confirmation cannot carry over to another tab or another recording.
-        let confirm = lesson
-            .delete_frame
-            .take()
-            .is_some_and(|last| frame.abs_diff(last) <= 1 && ui.input(|i| i.focused));
-        if let Some(run) = &lesson.run {
-            match guide_replay::show(ui, run, &mut lesson.cursor, confirm) {
-                ReviewAction::Stay => return,
-                ReviewAction::Confirm => {
-                    lesson.delete_frame = Some(frame);
-                    return;
-                }
-                ReviewAction::Resize => {
-                    if let Some(area) = run.search_area() {
-                        self.autopilot.resize_area(area);
-                        self.set_lesson_review(false);
-                        self.show_tab(Tab::Autopilot);
-                    }
-                    return;
-                }
-                ReviewAction::Delete => {
-                    *lesson = Lesson::default();
-                }
-                ReviewAction::Back => {
-                    lesson.cursor = None;
-                }
-            }
-            self.menu_open = false;
-        }
-    }
-
-    // The target marker comes from the same world pose and projection as the
-    // simulated camera. It is never a vision detection or a real-world location.
-    fn draw_reference(ui: &Ui, video: Rect, d: &DemoState, g: &Guide) {
-        let pose = d.sim.pose();
-        let cam = View::new(&pose);
-        let [e, n] = g.target();
-        let h = cometa_core::demo_world::World::bundled().ground_h(e, n);
-        let v = [
-            e - cam.pos[0],
-            n - cam.pos[1],
-            h + if g.task() == Task::Follow { 1.2 } else { 0. } - cam.pos[2],
-        ];
-        let dot = |a: [f64; 3]| a[0] * v[0] + a[1] * v[1] + a[2] * v[2];
-        let depth = dot(cam.f);
-        if depth < 0.2 {
-            return;
-        }
-        let scale = video.width() * 0.5 / (depth * pose.hfov_tan()) as f32;
-        let c = video.center() + Vec2::new(dot(cam.r) as f32, -dot(cam.u) as f32) * scale;
-        let on_screen = video.contains(c);
-        let p = ui.painter_at(video);
-        let follow = g.task() == Task::Follow;
-        let watching = g.task() == Task::Watch;
-        if watching {
-            // Project the zone on the same terrain as the simulated walker.
-            let ring = (0..48)
-                .filter_map(|i| {
-                    let a = std::f64::consts::TAU * f64::from(i) / 48.;
-                    let east = e + a.cos() * cometa_core::demo_guide::WATCH_RADIUS;
-                    let north = n + a.sin() * cometa_core::demo_guide::WATCH_RADIUS;
-                    let up = cometa_core::demo_world::World::bundled().ground_h(east, north);
-                    let offset = [east - cam.pos[0], north - cam.pos[1], up - cam.pos[2]];
-                    let project =
-                        |axis: [f64; 3]| axis.iter().zip(offset).map(|(a, b)| a * b).sum::<f64>();
-                    let depth = project(cam.f);
-                    if depth < 0.2 {
-                        return None;
-                    }
-                    let scale = video.width() * 0.5 / (depth * pose.hfov_tan()) as f32;
-                    Some(
-                        video.center()
-                            + Vec2::new(project(cam.r) as f32, -project(cam.u) as f32) * scale,
-                    )
-                })
-                .collect::<Vec<_>>();
-            if ring.len() == 48 {
-                p.add(egui::Shape::closed_line(ring.clone(), Stroke::new(4., INK)));
-                p.add(egui::Shape::closed_line(
-                    ring,
-                    Stroke::new(
-                        2.,
-                        if g.visitor_inside(g.elapsed()) {
-                            AMB
-                        } else {
-                            ICE
-                        },
-                    ),
-                ));
-            }
-        }
-        if follow || watching {
-            super::walker::draw(ui, video, &pose, g);
-        } else if on_screen {
-            for (w, color) in [(4., INK), (2., ICE)] {
-                p.circle_stroke(c, 13., Stroke::new(w, color));
-            }
-            p.circle_filled(c, 3., ICE);
-        }
-        if !on_screen {
-            return;
-        }
-        let what = match g.task() {
-            Task::Follow => "Piloto virtual",
-            Task::Watch if g.visitor_inside(g.elapsed()) => "Cruce simulado",
-            Task::Watch => "Punto de observación",
-            Task::Search => "Centro del barrido",
-        };
-        let dist = (pose.e - e).hypot(pose.n - n);
-        let label = p.layout_no_wrap(
-            format!("{}  ·  {}", t(what), quantity(Some(dist), 1, "m")),
-            medium(FONT_BADGE),
-            ICE,
-        );
-        let size = label.size() + Vec2::new(16., 8.);
-        let at = Rect::from_center_size(
-            c - Vec2::new(
-                0.,
-                if follow {
-                    0.72 * scale + 24.
-                } else if watching {
-                    1.9 * scale + 18.
-                } else {
-                    35.
-                },
-            ),
-            size,
-        );
-        p.rect_filled(at, 5., HUD_PANEL);
-        p.galley(at.min + Vec2::new(8., 4.), label, ICE);
     }
 
     /// A guided manoeuvre for the page: waiting for the pilot, flying or over.
@@ -830,236 +590,5 @@ impl CometaApp {
         self.demo
             .as_ref()
             .is_some_and(|d| d.video.is_none() && (d.lesson.pending.is_some() || d.lesson.banner))
-    }
-
-    pub(super) fn lesson_hud(&mut self, ui: &mut Ui, area: Rect, video: Rect) {
-        use deck::Surface::{Glass, Light};
-        let Some(d) = &self.demo else { return };
-        let pending = d.lesson.pending;
-        let running = d.lesson.active();
-        let run = d.lesson.run.as_ref();
-        let ended = run.and_then(Guide::end);
-        let Some(task) = pending
-            .map(|(task, _)| task)
-            .or_else(|| run.map(Guide::task))
-        else {
-            return;
-        };
-        if running {
-            if let Some(g) = run {
-                Self::draw_reference(ui, video, d, g);
-            }
-        }
-        let status = if pending.is_some() {
-            if self.sticks_hold {
-                "Centra los mandos"
-            } else {
-                "Simulación local"
-            }
-        } else {
-            match ended {
-                Some(End::Lost) => "Referencia perdida",
-                Some(End::Manual) => "Control manual",
-                Some(End::Stopped) => "Maniobra detenida",
-                Some(End::Complete) => "Maniobra completada.",
-                Some(End::Unavailable) => "Simulación interrumpida",
-                None => "Simulación local",
-            }
-        };
-        let detail = if let Some((Task::Search, area)) = pending {
-            format!("{} · {area}", t(name(task)))
-        } else if pending.is_some() {
-            t(name(task)).to_owned()
-        } else {
-            let at = run.map_or(0., Guide::elapsed);
-            let coverage = run
-                .and_then(Guide::coverage)
-                .map(|(a, b)| format!("  {a}/{b}"))
-                .unwrap_or_default();
-            format!(
-                "{} · {}{coverage}",
-                t(name(task)),
-                quantity(Some(at), 1, "s")
-            )
-        };
-        let w = (area.width() - 32.).min(if area.width() >= 850. { 600. } else { 650. });
-        let rect = Rect::from_center_size(
-            Pos2::new(
-                area.center().x,
-                area.bottom() - if self.immersive { 188. } else { 128. },
-            ),
-            Vec2::new(w, 60.),
-        );
-        let p = ui.painter_at(rect);
-        p.rect(
-            rect,
-            9.,
-            HUD_PANEL,
-            Stroke::new(1., HUD_LINE),
-            StrokeKind::Inside,
-        );
-        let place = |right: f32, width: f32| {
-            Rect::from_min_size(
-                Pos2::new(rect.right() - right - width, rect.top() + 6.),
-                Vec2::new(width, 48.),
-            )
-        };
-        let bw = ((w - 180.) * 0.5).clamp(125., 194.);
-        let second = place(6., bw);
-        let first = place(bw + 14., bw);
-        let text = ui.painter_at(rect.with_max_x(first.left() - 2.));
-        text.text(
-            rect.left_top() + Vec2::new(14., 10.),
-            Align2::LEFT_TOP,
-            t(status),
-            medium(FONT_BADGE),
-            if ended == Some(End::Lost) && pending.is_none() {
-                AMB
-            } else {
-                ICE
-            },
-        );
-        text.text(
-            rect.left_top() + Vec2::new(14., 30.),
-            Align2::LEFT_TOP,
-            detail,
-            head(FONT_SUB),
-            TXT,
-        );
-        if pending.is_some() {
-            if deck::action(ui, first, "close", "Cancelar", "", Glass, 14.).clicked() {
-                self.stop_lesson(End::Stopped);
-                return;
-            }
-            let start = deck::action(
-                ui,
-                second,
-                "play",
-                "Iniciar simulación",
-                if self.pad_reading.is_some() {
-                    "A"
-                } else {
-                    "Enter"
-                },
-                Light,
-                14.,
-            );
-            // A second, distinct click, not a timer or a repeating key.
-            let repeat = ui.input(|i| {
-                i.events
-                    .iter()
-                    .any(|e| matches!(e, egui::Event::Key { repeat: true, .. }))
-            });
-            if start.clicked() && !repeat && !self.sticks_hold {
-                self.start_lesson();
-            }
-        } else if running {
-            if deck::action(ui, first, "", "Simular pérdida", "", Glass, 14.).clicked() {
-                self.stop_lesson(End::Lost);
-            } else if deck::action(
-                ui,
-                second,
-                "pad",
-                "Tomar control",
-                if self.pad_reading.is_some() {
-                    "A"
-                } else {
-                    "Space"
-                },
-                Light,
-                14.,
-            )
-            .clicked()
-            {
-                self.stop_lesson(End::Manual);
-            }
-        } else if deck::action(ui, first, "close", "Cerrar", "", Glass, 14.).clicked() {
-            if let Some(d) = &mut self.demo {
-                d.lesson.banner = false;
-            }
-        } else if deck::action(ui, second, "replay", "Ver qué pasó", "F4", Light, 14.).clicked() {
-            self.open_lesson_review();
-        }
-    }
-
-    #[cfg(debug_assertions)]
-    pub(super) fn preview_lesson(&mut self, panel: &str) {
-        if !matches!(
-            panel,
-            "guided"
-                | "guided-wide"
-                | "guided-ready"
-                | "guided-end"
-                | "guided-replay"
-                | "guided-search"
-                | "guided-search-replay"
-                | "guided-polygon-replay"
-                | "guided-watch"
-                | "guided-watch-replay"
-        ) {
-            return;
-        }
-        let Some(d) = &mut self.demo else { return };
-        if d.reason().is_some() {
-            return;
-        }
-        let task = if matches!(
-            panel,
-            "guided-search" | "guided-search-replay" | "guided-polygon-replay"
-        ) {
-            Task::Search
-        } else if panel.starts_with("guided-watch") {
-            Task::Watch
-        } else {
-            Task::Follow
-        };
-        let area = if panel == "guided-polygon-replay" {
-            crate::autopilot::example_ring()
-        } else {
-            SearchArea::default()
-        };
-        d.lesson.pending = Some((task, area));
-        d.lesson.still = true;
-        if panel == "guided-ready" {
-            return;
-        }
-        let mut g = Guide::with_area(task, &d.sim, area);
-        let cfg = DemoState::sim_config(&self.settings);
-        let frames = if matches!(panel, "guided-search-replay" | "guided-polygon-replay") {
-            820
-        } else if panel.starts_with("guided-watch") {
-            245
-        } else {
-            400
-        };
-        for _ in 0..frames {
-            let input = g.step(&d.sim, 0.025);
-            d.sim.step(0.025, &input, &cfg);
-            g.after_step(&d.sim);
-        }
-        *lock(&d.pose) = d.sim.pose();
-        if matches!(panel, "guided-end" | "guided-replay") {
-            g.finish(End::Lost);
-        } else if matches!(
-            panel,
-            "guided-search-replay" | "guided-polygon-replay" | "guided-watch-replay"
-        ) {
-            g.finish(End::Manual);
-        }
-        d.lesson = Lesson {
-            run: Some(g),
-            banner: true,
-            still: true,
-            ..Default::default()
-        };
-        if matches!(
-            panel,
-            "guided-replay"
-                | "guided-search-replay"
-                | "guided-polygon-replay"
-                | "guided-watch-replay"
-        ) {
-            self.open_lesson_review();
-        }
     }
 }

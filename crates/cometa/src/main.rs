@@ -1,4 +1,4 @@
-//! Cometa: estación de tierra para drones con UI egui. Port de ally-neo 1.7.2.
+//! Cometa: estación de tierra para drones. Port de ally-neo 1.7.2.
 //!
 //! Arranque: CLI → (selftest/demo) → instancia única → recuperación de perfiles Wi-Fi →
 //! ajustes → ventana (o modo headless). Nunca se vuelca argv al registro: lleva la PSK.
@@ -7,33 +7,26 @@
 //! `--selftest` y `--headless` escriben en stdout solo si se redirige, y PowerShell no los
 //! espera con `&` (usar `Start-Process -Wait` o un .bat).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// The egui screens stay compiled only as the reference for the web ones.
+// Logic whose web screen is still being written. Goes away with the last one.
 #![allow(dead_code)]
 
 mod app;
 mod autopilot;
-mod brand;
-mod bridge;
-mod guide_replay;
-#[allow(dead_code)]
-#[rustfmt::skip]
-#[path = "../assets/grafito/cometa.rs"]
-mod grafito;
 mod banco;
 mod basemap;
+mod bridge;
 mod capture;
 mod chat;
 mod cli;
 mod clipboard;
 mod controller;
-mod deck;
 mod devices;
 mod enaire;
 mod field;
 mod forest_cli;
 mod format;
 mod gpu_world;
-mod hud;
+mod guide_replay;
 mod i18n;
 mod lab;
 mod layout;
@@ -42,12 +35,7 @@ mod minimap;
 mod pad_nav;
 mod pad_wizard;
 mod stream;
-mod studio;
 
-fn preview_panel(panel: &str) -> bool {
-    std::env::var_os("COMETA_SCREENSHOT").is_some()
-        && std::env::var("COMETA_PANEL").as_deref() == Ok(panel)
-}
 mod atlas_ui;
 mod map_studio;
 mod mission;
@@ -65,7 +53,6 @@ mod traffic;
 mod voice;
 mod weather;
 mod web_panel;
-mod widgets;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -371,7 +358,6 @@ fn run_gui(
     // Resolve the process-wide language once, before building any windows.
     // Constructing a view must not reset other views to the host's locale.
     i18n::init();
-    let screenshot = std::env::var_os("COMETA_SCREENSHOT").map(PathBuf::from);
     let start_menu = std::env::var("COMETA_MENU")
         .ok()
         .and_then(|v| match v.as_str() {
@@ -389,8 +375,7 @@ fn run_gui(
     let demo_close_s = std::env::var("COMETA_DEMO_CLOSE")
         .ok()
         .and_then(|v| v.trim().parse::<f64>().ok());
-    // COMETA_SIZE=960x600 permite comprobar la UI en la ventana mínima sin
-    // tocar el ratón (mismo truco que COMETA_SCREENSHOT para verificar diseño).
+    // COMETA_SIZE=960x600 opens the smallest window, to check the layout.
     let inner_size = std::env::var("COMETA_SIZE")
         .ok()
         .and_then(|v| {
@@ -403,7 +388,6 @@ fn run_gui(
             args,
             settings,
             controller,
-            screenshot,
             demo_close_s,
             settings_path,
             start_menu,

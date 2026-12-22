@@ -81,7 +81,7 @@ USO: cometa [opciones]
   --help                esta ayuda
 
 Variables: COMETA_RENDERER=gpu|cpu elige el motor 3D de la demo; COMETA_DEMO_CLOSE=<s>
-cierra la demo sola; COMETA_SCREENSHOT=<ruta.png> guarda una captura a los ~2 s.";
+cierra la demo sola.";
 
 /// Parsea argv (sin el nombre del programa). Devuelve Err con un mensaje en español.
 pub fn parse(args: Vec<String>) -> Result<Args, String> {

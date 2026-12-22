@@ -1,29 +1,21 @@
 //! Mission archive and manually downloaded, pan/zoomable WMS sheets.
 use crate::offline::{self, Offline};
 use crate::{
-    app::{open_path, CometaApp},
     i18n::t,
     mission::{self, Mission},
     player::Review,
-    report,
-    theme::*,
-    widgets::{self, Kind},
 };
-use cometa_core::atlas::{
-    cartography::View,
-    packs::{Area, WORLD},
-};
+use cometa_core::atlas::packs::Area;
 use cometa_core::{
     atlas::{self, Layer, Point, Sheet, SheetFormat},
     cred,
     transfer::Transfer,
 };
-use egui::{Align2, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, Ui, Vec2};
+use egui::TextureHandle;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
     thread::JoinHandle,
-    time::{SystemTime, UNIX_EPOCH},
 };
 const MIN_SPAN: f64 = 40.;
 
@@ -64,42 +56,6 @@ pub(crate) struct ReplayCursor {
     elapsed: f64,
 }
 
-impl ReplayCursor {
-    fn center_button(self, ui: &mut Ui) -> bool {
-        let label = format!("{} · {}", t("Centrar"), mission::dt_text_ms(self.elapsed));
-        widgets::pill_button(ui, &label, Kind::Normal, true).clicked()
-    }
-    pub(crate) fn paint(self, painter: &egui::Painter, rect: Rect, center: Point, span: f64) {
-        let scale = rect.width() as f64 / span.max(1.);
-        let p = rect.center()
-            + Vec2::new(
-                ((self.projected[0] - center[0]) * scale) as f32,
-                ((center[1] - self.projected[1]) * scale) as f32,
-            );
-        if !rect.contains(p) {
-            return;
-        }
-        painter.circle_stroke(p, 9., Stroke::new(5., G0));
-        painter.circle_stroke(p, 9., Stroke::new(2., ACCENT));
-        let clock = painter.layout_no_wrap(mission::dt_text(self.elapsed), mono(FONT_LABEL), G0);
-        let size = clock.size() + Vec2::new(12., 8.);
-        if rect.width() < size.x + 8. || rect.height() < size.y * 2. + 36. {
-            return;
-        }
-        // Keep clear of the map credit and coordinate strips at either edge.
-        let x = (p.x - size.x / 2.).clamp(rect.left() + 4., rect.right() - size.x - 4.);
-        let y = if p.y - size.y - 16. < rect.top() + 35. {
-            p.y + 16.
-        } else {
-            p.y - size.y - 16.
-        };
-        let label = Rect::from_min_size(Pos2::new(x, y), size);
-        painter.rect_filled(label.expand(1.), 5., G0);
-        painter.rect_filled(label, 4., ACCENT);
-        painter.galley(label.min + Vec2::new(6., 4.), clock, G0);
-    }
-}
-
 #[derive(Default)]
 pub struct Center {
     pub page: Page,
@@ -129,13 +85,6 @@ impl Center {
     pub fn new() -> Self {
         Self {
             refresh: true,
-            page: if crate::preview_panel("map") || crate::preview_panel("wms") {
-                Page::Map
-            } else if crate::preview_panel("player") {
-                Page::Player
-            } else {
-                Page::History
-            },
             map: Map::new(),
             ..Default::default()
         }
@@ -173,17 +122,6 @@ impl Center {
         true
     }
 
-    /// The map is read-only with respect to the review clock. Only offer
-    /// centering when the selected instant has an actual location.
-    pub(crate) fn center_button(&mut self, ui: &mut Ui) {
-        let Some(cursor) = self.replay_cursor() else {
-            return;
-        };
-        if cursor.center_button(ui) {
-            self.center_replay_cursor();
-        }
-    }
-
     /// Reopen the studio over the layer and viewport selected in Missions.
     pub(crate) fn open_studio(&self, studio: &mut crate::map_studio::MapStudio) {
         use crate::map_studio::{BaseStyle, StudioMode};
@@ -191,7 +129,6 @@ impl Center {
             Some(Layer::Satellite) => BaseStyle::Satellite,
             Some(Layer::Aerial) => BaseStyle::Aerial,
             Some(Layer::Topo) => BaseStyle::Topo,
-            None if self.map.bundled_aerial => BaseStyle::Aerial,
             _ => BaseStyle::Vector,
         };
         studio.show_mosaic = true;
@@ -236,10 +173,6 @@ impl Center {
     pub fn select_csv(&mut self, path: &Path) {
         self.page = Page::Charts;
         self.read_csv(path.to_owned(), None);
-        if crate::preview_panel("samples") {
-            self.charts.table = true;
-            self.charts.reveal = true;
-        }
     }
     pub fn choose(&mut self, m: Arc<Mission>) {
         if let Some(path) = &m.csv_path {
@@ -424,7 +357,6 @@ impl Center {
                     }
                 }
                 self.cleared = false;
-                self.map.fit(&m);
                 self.photos = thumbs
                     .into_iter()
                     .flatten()
@@ -456,78 +388,11 @@ impl Center {
     }
 }
 
-pub fn show(app: &mut CometaApp, ui: &mut Ui) -> bool {
-    // Descargas/borrados de extractos en otras páginas refrescan el visor de
-    // packs solo cuando la revisión de mapas avanza (sin re-escanear disco).
-    let revisions = app.revisions.clone();
-    let marks = crate::minimap::marks(app);
-    let enaire_settings = app.settings.clone();
-    let my_location = crate::minimap::app_location(app);
-    let center = &mut app.missions;
-    center.map.sync_enaire(&enaire_settings);
-    center.map.my_location = my_location;
-    center
-        .map
-        .offline
-        .refresh_packs(&center.map.root, &revisions);
-    center.poll(ui.ctx());
-    center.map.marks = if center.hide_demo_marks(app.demo.is_some()) {
-        Vec::new()
-    } else {
-        marks
-    };
-    ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-    if center.stale_recording.is_some() {
-        ui.horizontal_wrapped(|ui| {
-            ui.colored_label(
-                AMB,
-                t("El vídeo cambió o ya no está disponible. Actualiza el historial."),
-            );
-            if center.page != Page::History
-                && widgets::pill_button(ui, "Actualizar", Kind::Normal, true).clicked()
-            {
-                center.page = Page::History;
-                center.refresh_history();
-            }
-        });
-    }
-    match center.page {
-        Page::Charts => false,
-        Page::Map => {
-            let cursor = center.replay_cursor();
-            let selected = if center.following {
-                app.journal.live.as_ref()
-            } else {
-                center.chosen.as_deref()
-            };
-            let (revised, open_studio) = center.map.show(ui, selected, cursor);
-            if revised {
-                app.revisions.bump_maps();
-                crate::minimap::revisions().bump_maps();
-            }
-            if open_studio {
-                center.open_studio(&mut app.map_studio);
-            }
-            true
-        }
-        Page::Player => {
-            crate::player::show(app, ui);
-            true
-        }
-        Page::History => {
-            crate::missions_ui::history(app, ui);
-            true
-        }
-    }
-}
-
 #[derive(Default)]
 pub struct Map {
     pub center: Point,
     pub frame_track: bool,
     pub span: f64,
-    pub(crate) ortho: crate::map_studio::bundled::Ortho,
-    bundled_aerial: bool,
     sheet: Option<(Sheet, TextureHandle)>,
     cache: Vec<Sheet>,
     layer: Layer,
@@ -572,8 +437,6 @@ impl Map {
             center: offline::spain().center(),
             frame_track: false,
             span: 2_350_000.,
-            ortho: Default::default(),
-            bundled_aerial: false,
             sheet: None,
             cache,
             layer,
@@ -644,28 +507,7 @@ impl Map {
             tx.cancel();
         }
         self.sheet = None;
-        self.bundled_aerial = false;
         self.error.clear();
-    }
-    pub fn fit(&mut self, m: &Mission) {
-        self.clear_sheet();
-        self.frame_area = None;
-        self.frame_track = true;
-        if let Some((lo, hi)) = report::bounds(m) {
-            self.center = [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.];
-            self.span = track_span(lo, hi, Vec2::new(960., 600.));
-            self.bundled_aerial = crate::map_studio::bundled::covers(self.center);
-            self.location = None;
-            if let Some(s) = self
-                .cache
-                .iter()
-                .filter(|s| s.inside(lo) && s.inside(hi))
-                .min_by(|a, b| a.resolution_m_per_px().total_cmp(&b.resolution_m_per_px()))
-                .cloned()
-            {
-                self.load(s, false);
-            }
-        }
     }
     fn load(&mut self, sheet: Sheet, online: bool) {
         self.clear_sheet();
@@ -722,368 +564,7 @@ impl Map {
         }
         Some(result)
     }
-    fn poll(&mut self, ui: &Ui) -> bool {
-        self.preview_limit = preview_limit(ui.ctx());
-        let mut revised = matches!(self.poll_export(ui.ctx()), Some(Ok(_)));
-        if self
-            .loading
-            .as_ref()
-            .is_some_and(|(_, _, t)| t.is_finished())
-        {
-            let (_, tx, handle) = self.loading.take().unwrap();
-            if tx.check().is_err() {
-                return revised;
-            }
-            match handle
-                .join()
-                .unwrap_or_else(|_| Err("Error de mapa".into()))
-            {
-                Ok((s, img)) => {
-                    let options = egui::TextureOptions::LINEAR
-                        .with_mipmap_mode(Some(egui::TextureFilter::Linear));
-                    self.sheet = Some((s, ui.ctx().load_texture("cached-map", img, options)));
-                    self.cache = atlas::list(&self.root);
-                    revised = true;
-                }
-                Err(e) => self.error = e,
-            }
-        }
-        if self.loading.is_some() {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(80));
-        }
-        revised
-    }
-    fn show(
-        &mut self,
-        ui: &mut Ui,
-        m: Option<&Mission>,
-        cursor: Option<ReplayCursor>,
-    ) -> (bool, bool) {
-        let revised = self.poll(ui);
-        let open_studio = self.toolbar(ui, m, cursor);
-        let height = responsive_map_height(
-            ui.available_width(),
-            ui.clip_rect().bottom() - ui.next_widget_position().y,
-            self.wms_open,
-        );
-        let map = self.draw(ui, m, height, true);
-        if let Some(cursor) = cursor {
-            cursor.paint(&ui.painter_at(map.rect), map.rect, self.center, self.span);
-        }
-        let area = Area::from_view(
-            self.center,
-            self.span,
-            self.span * height as f64 / ui.available_width().max(1.) as f64,
-        );
-        if let Some(target) = self.offline.controls(ui, &self.root, area) {
-            self.go(target);
-        }
-        if let Some([a, b]) = self.location {
-            ui.label(RichText::new(format!("WGS84    {a:.7}    {b:.7}")).font(mono(FONT_CAPTION)));
-        }
-        let header = egui::CollapsingHeader::new(t("Ortofotos, capas y coordenadas"))
-            .default_open(crate::preview_panel("wms"))
-            .show(ui, |ui| {
-                self.wms_section(ui);
-            });
-        self.wms_open = header.openness > 0.0;
-        if !self.error.is_empty() {
-            ui.colored_label(AMB, crate::i18n::text(&self.error));
-        }
-        (revised, open_studio)
-    }
-    /// Zoom, encuadre y acciones rápidas sobre el mapa activo.
-    fn toolbar(&mut self, ui: &mut Ui, m: Option<&Mission>, cursor: Option<ReplayCursor>) -> bool {
-        let mut open_studio = false;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-            if let Some(area) = self.offline.toolbar(ui) {
-                self.go(area);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::toolbar_button(ui, "Pantalla completa", Kind::Primary, true).clicked() {
-                    open_studio = true;
-                }
-            });
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = TOUCH_MIN;
-            ui.spacing_mut().item_spacing.x = SPACE_1;
-            // Selector directo de vista sin salir del mapa (Cartografía / Regional / Ortofoto / Topo).
-            let vector_active = self.sheet.is_none() && !self.bundled_aerial;
-            if widgets::pill_button(
-                ui,
-                "Mapa",
-                if vector_active {
-                    Kind::Selected
-                } else {
-                    Kind::Ghost
-                },
-                true,
-            )
-            .clicked()
-            {
-                self.clear_sheet();
-            }
-            for (lbl, layer) in [
-                (Layer::Satellite.label(), Layer::Satellite),
-                ("Ortofoto", Layer::Aerial),
-                ("Topo", Layer::Topo),
-            ] {
-                let active = self.sheet.as_ref().is_some_and(|(s, _)| s.layer == layer)
-                    || (self.bundled_aerial && layer == Layer::Aerial);
-                if widgets::pill_button(
-                    ui,
-                    lbl,
-                    if active { Kind::Selected } else { Kind::Ghost },
-                    true,
-                )
-                .clicked()
-                {
-                    self.select_layer(layer);
-                    if let Some(hit) = self
-                        .cache
-                        .iter()
-                        .filter(|s| s.layer == layer && s.inside(self.center))
-                        .min_by(|a, b| a.resolution_m_per_px().total_cmp(&b.resolution_m_per_px()))
-                        .cloned()
-                    {
-                        self.load(hit, false);
-                    } else if layer == Layer::Aerial
-                        && crate::map_studio::bundled::covers(self.center)
-                    {
-                        self.clear_sheet();
-                        self.bundled_aerial = true;
-                        self.frame_area = None;
-                        self.span = self.span.min(980.);
-                    } else {
-                        if self.span > layer.max_span() {
-                            self.span = layer.span();
-                        }
-                        let s = Sheet::from_center(
-                            layer,
-                            self.center,
-                            self.span.clamp(layer.min_span(), layer.max_span()),
-                            layer.default_px(),
-                            layer.default_format(),
-                        );
-                        self.load(s, true);
-                    }
-                }
-            }
-            ui.separator();
-            for (name, factor) in [("−", 1.65), ("+", 1. / 1.65)] {
-                if widgets::toolbar_button(ui, name, Kind::Ghost, true).clicked() {
-                    self.frame_track = false;
-                    self.frame_area = None;
-                    self.span *= factor;
-                }
-            }
-            if let Some(m) = m.filter(|m| report::bounds(m).is_some()) {
-                if widgets::toolbar_button(ui, "Encuadrar ruta", Kind::Ghost, true).clicked() {
-                    self.fit(m);
-                }
-            }
-            if let Some(loc) = self.my_location.clone() {
-                if widgets::toolbar_button(ui, "Mi ubicación", Kind::Normal, true)
-                    .on_hover_text(loc.label)
-                    .clicked()
-                {
-                    self.frame_track = false;
-                    self.frame_area = None;
-                    self.location = None;
-                    self.center = atlas::project([loc.lat, loc.lon]);
-                    self.span = (loc.accuracy_m * 4.).clamp(400., 40_000.);
-                }
-            }
-            if let Some(cursor) = cursor {
-                if cursor.center_button(ui) {
-                    self.center_on(cursor);
-                }
-            }
-            if !self.marks.is_empty()
-                && widgets::toolbar_button(ui, "Ir al dron", Kind::Normal, true).clicked()
-            {
-                let pts: Vec<Point> = self.marks.iter().map(|m| atlas::project(m.0)).collect();
-                let lo = pts
-                    .iter()
-                    .fold([f64::MAX; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
-                let hi = pts
-                    .iter()
-                    .fold([f64::MIN; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]);
-                let side = ((hi[0] - lo[0]).max(hi[1] - lo[1]) * 1.6).max(800.);
-                self.go(Area::from_view(
-                    [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.],
-                    side,
-                    side,
-                ));
-            }
-        });
-        open_studio
-    }
 
-    fn wms_section(&mut self, ui: &mut Ui) {
-        if let Some((_, tx, _)) = &self.loading {
-            let tx = tx.clone();
-            offline::progress(ui, &tx);
-        }
-        widgets::card(ui, G3, G2, |ui| {
-            ui.spacing_mut().item_spacing.y = SPACE_2;
-            ui.label(RichText::new(t("Descargar zona")).font(head(FONT_SUB)));
-            let px_label = |px: u32| match px {
-                atlas::PX => "Estándar · 1K (1280 px)",
-                atlas::PX_2K => "Alta · 2K (2048 px)",
-                atlas::PX_4K => "Ultra · 4K (4096 px)",
-                _ => "Mosaico · 8K cosido (8192 px)",
-            };
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                egui::ComboBox::from_id_salt("atlas-layer")
-                    .selected_text(RichText::new(t(self.layer.label())).font(medium(FONT_SMALL)))
-                    .width(180.0)
-                    .show_ui(ui, |ui| {
-                        for layer in Layer::ALL {
-                            if ui
-                                .selectable_label(self.layer == layer, t(layer.label()))
-                                .clicked()
-                            {
-                                self.select_layer(layer);
-                            }
-                        }
-                    });
-                egui::ComboBox::from_id_salt("atlas-res")
-                    .selected_text(RichText::new(t(px_label(self.px))).font(mono(FONT_SMALL)))
-                    .width(205.0)
-                    .show_ui(ui, |ui| {
-                        for px in [atlas::PX, atlas::PX_2K, atlas::PX_4K, atlas::PX_8K] {
-                            if ui
-                                .selectable_label(self.px == px, t(px_label(px)))
-                                .clicked()
-                            {
-                                self.px = px;
-                            }
-                        }
-                    });
-                egui::ComboBox::from_id_salt("atlas-fmt")
-                    .selected_text(RichText::new(self.format.label()).font(mono(FONT_SMALL)))
-                    .width(84.0)
-                    .show_ui(ui, |ui| {
-                        for fmt in [SheetFormat::Jpeg, SheetFormat::Png] {
-                            if ui
-                                .selectable_label(self.format == fmt, fmt.label())
-                                .clicked()
-                            {
-                                self.format = fmt;
-                            }
-                        }
-                    });
-                ui.selectable_value(&mut self.visible_zone, false, t("Área estándar"));
-                ui.selectable_value(&mut self.visible_zone, true, t("Zona visible"));
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                self.download_controls(ui)
-            });
-            ui.label(
-                RichText::new(self.layer.credit())
-                    .font(medium(FONT_SMALL))
-                    .color(TXT),
-            );
-            let note = t("Al descargar, el proveedor recibe el área centrada en el mapa. El resto funciona sin conexión.");
-            ui.colored_label(MUT, note);
-        });
-        self.saved_sheets_ui(ui);
-    }
-    fn saved_sheets_ui(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = 18.0;
-            ui.label(
-                RichText::new(format!("{} · {}", t("Mapas guardados"), self.cache.len()))
-                    .font(medium(FONT_CAPTION))
-                    .color(if self.cache.is_empty() { MUT } else { TXT }),
-            );
-            if !self.export_note.is_empty() {
-                ui.colored_label(HUD_MINT, crate::i18n::text(&self.export_note));
-                if widgets::pill_button(ui, "Abrir carpeta", Kind::Ghost, true).clicked() {
-                    open_path(&atlas::default_exports_dir(&self.root));
-                }
-            }
-        });
-        if self.cache.is_empty() {
-            return;
-        }
-        let can_export = !self.is_exporting();
-        let mut open_sheet = None;
-        let mut export_req: Option<(Sheet, SheetFormat)> = None;
-        let mut delete_req: Option<Sheet> = None;
-        let now_s = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        // Lista acotada a su contenido dentro del scroll exterior (CLIP-5): sin
-        // ScrollArea propia que atrape el dedo; las hojas caben y el hueco sobra.
-        ui.spacing_mut().item_spacing.y = SPACE_2;
-        for sheet in &self.cache {
-            let key = sheet.cache_key();
-            let w = sheet.width.max(atlas::PX);
-            let meta = sheet_summary(sheet, now_s);
-            widgets::card(ui, G2, G2, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().interact_size.y = 18.0;
-                    ui.label(
-                        RichText::new(format!("{} · {}×{}", t(sheet.layer.label()), w, w))
-                            .font(medium(FONT_CAPTION))
-                            .color(TXT),
-                    );
-                    ui.label(RichText::new(meta).font(mono(FONT_LABEL)).color(MUT));
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-                    if widgets::toolbar_button(ui, "Abrir", Kind::Normal, true).clicked() {
-                        open_sheet = Some(sheet.clone());
-                    }
-                    if widgets::toolbar_button(ui, "Exportar PNG", Kind::Normal, can_export)
-                        .clicked()
-                    {
-                        export_req = Some((sheet.clone(), SheetFormat::Png));
-                    }
-                    if widgets::toolbar_button(ui, "Exportar JPEG", Kind::Normal, can_export)
-                        .clicked()
-                    {
-                        export_req = Some((sheet.clone(), SheetFormat::Jpeg));
-                    }
-                    if self.confirm_delete.as_deref() == Some(&key) {
-                        if widgets::pill_button(ui, "Confirmar", Kind::Warn, true).clicked() {
-                            delete_req = Some(sheet.clone());
-                            self.confirm_delete = None;
-                        }
-                        if widgets::pill_button(ui, "Cancelar", Kind::Ghost, true).clicked() {
-                            self.confirm_delete = None;
-                        }
-                    } else if widgets::toolbar_button(ui, "Eliminar", Kind::Danger, true).clicked()
-                    {
-                        self.confirm_delete = Some(key.clone());
-                    }
-                });
-            });
-        }
-        if let Some(sheet) = open_sheet {
-            self.confirm_delete = None;
-            self.frame_track = false;
-            self.center = sheet.center;
-            self.span = sheet.span;
-            self.load(sheet, false);
-        }
-        if let Some((sheet, fmt)) = export_req {
-            self.export_sheet_to_disk(&sheet, fmt);
-        }
-        if let Some(sheet) = delete_req {
-            if let Err(e) = self.remove_saved_sheet(&sheet) {
-                self.error = e;
-            }
-        }
-    }
     pub(crate) fn export_sheet_to_disk(&mut self, sheet: &Sheet, fmt: SheetFormat) {
         // 8K PNG en hilo de fondo: la UI no se congela (antes, bloqueo de frames).
         if self.exporting.is_some() {
@@ -1135,314 +616,9 @@ impl Map {
             self.format,
         )
     }
-    fn download_controls(&mut self, ui: &mut Ui) {
-        for (title, v) in [("Latitud", &mut self.lat), ("Longitud", &mut self.lon)] {
-            ui.add(
-                egui::TextEdit::singleline(v)
-                    .desired_width(96.)
-                    .hint_text(t(title)),
-            );
-        }
-        if widgets::pill_button(ui, "Centrar", Kind::Normal, true).clicked() {
-            let number = |s: &str| s.trim().replace(',', ".").parse::<f64>().ok();
-            let pair = number(&self.lat).zip(number(&self.lon));
-            if let Some((a, b)) =
-                pair.filter(|(a, b)| (-85.0..=85.0).contains(a) && (-180.0..=180.0).contains(b))
-            {
-                self.frame_track = false;
-                self.center = atlas::project([a, b]);
-                self.error.clear();
-            } else {
-                self.error = t("Coordenadas no válidas").into();
-            }
-        }
-        let location = atlas::unproject(self.center);
-        let sheet = self.planned_sheet();
-        let available = sheet.layer.covers(location);
-        let km = sheet.span * self.center_lat_cos() / 1000.;
-        let m_per_px = sheet.resolution_m_per_px();
-        let label = format!(
-            "{} · {}×{} · {:.1} km · {:.2} m/px · {}",
-            t("Descargar"),
-            sheet.width,
-            sheet.width,
-            km,
-            m_per_px,
-            sheet.effective_format().label(),
-        );
-        let enabled = available && self.loading.is_none();
-        if widgets::pill_button(ui, &label, Kind::Primary, ui.is_enabled() && enabled).clicked() {
-            self.frame_track = false;
-            self.span = sheet.span;
-            self.load(sheet, true);
-        }
-        if !available {
-            ui.colored_label(AMB, t("Fuera de cobertura"));
-        }
-    }
 
     fn center_lat_cos(&self) -> f64 {
         atlas::unproject(self.center)[0].to_radians().cos()
-    }
-    /// Fitting a thumbnail must not change the pan/zoom the user left in Map.
-    pub(crate) fn thumbnail(
-        &mut self,
-        ui: &mut Ui,
-        m: &Mission,
-        height: f32,
-        at: Option<f64>,
-    ) -> egui::Response {
-        let before = (self.center, self.span);
-        let response = self.draw(ui, Some(m), height, false);
-        if let Some(elapsed) = at {
-            let mut reading = m.reading_at(elapsed).unwrap_or_default();
-            reading.sanitize();
-            if let Some(point) = reading.gps {
-                ReplayCursor {
-                    projected: atlas::project(point),
-                    elapsed,
-                }
-                .paint(
-                    &ui.painter_at(response.rect),
-                    response.rect,
-                    self.center,
-                    self.span,
-                );
-            }
-        }
-        (self.center, self.span) = before;
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, t("Abrir en Mapa"))
-        });
-        response
-    }
-    pub fn draw(
-        &mut self,
-        ui: &mut Ui,
-        m: Option<&Mission>,
-        height: f32,
-        interactive: bool,
-    ) -> egui::Response {
-        let (r, response) = ui.allocate_exact_size(
-            Vec2::new(ui.available_width(), height),
-            if interactive {
-                Sense::click_and_drag()
-            } else {
-                Sense::click()
-            },
-        );
-        if interactive {
-            if let Some(area) = self.frame_area.take() {
-                self.center = area.center();
-                self.span = area.fit(r.aspect_ratio() as f64);
-            }
-        }
-        if self.frame_track || !interactive {
-            if let Some((lo, hi)) = m.and_then(report::bounds) {
-                self.center = [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.];
-                self.span = track_span(lo, hi, r.size());
-            }
-        }
-        self.span = self.span.clamp(MIN_SPAN, WORLD);
-        let mut suppress_click = false;
-        if interactive {
-            let navigation = crate::map_studio::gestures::navigate(
-                ui,
-                &response,
-                &mut self.center,
-                &mut self.span,
-                MIN_SPAN,
-            );
-            suppress_click = navigation.suppress_click;
-            if navigation.changed {
-                self.frame_track = false;
-                self.frame_area = None;
-            }
-            if let Some(p) = response
-                .interact_pointer_pos()
-                .filter(|_| !suppress_click && (response.clicked() || response.double_clicked()))
-            {
-                let delta = (p - r.center()) * (self.span as f32 / r.width());
-                let point = [
-                    self.center[0] + delta.x as f64,
-                    self.center[1] - delta.y as f64,
-                ];
-                self.location = Some(atlas::unproject(point));
-                if response.double_clicked() {
-                    self.frame_track = false;
-                    self.center = point;
-                    self.span = (self.span * 0.5).max(MIN_SPAN);
-                }
-            }
-        }
-        let painter = ui.painter_at(r);
-        painter.rect_filled(r, 5., G0);
-        self.center[0] = self.center[0].clamp(-WORLD / 2., WORLD / 2.);
-        self.center[1] = self.center[1].clamp(-WORLD / 2., WORLD / 2.);
-        let scale = r.width() as f64 / self.span;
-        let screen = |[x, y]: Point| {
-            r.center()
-                + Vec2::new(
-                    ((x - self.center[0]) * scale) as f32,
-                    ((self.center[1] - y) * scale) as f32,
-                )
-        };
-        let view = View {
-            center: self.center,
-            span: self.span,
-            width: r.width().round().clamp(1., 4096.) as u32,
-            height: r.height().round().max(1.) as u32,
-        };
-        let bundled = self.sheet.is_none()
-            && (!interactive || self.bundled_aerial)
-            && crate::map_studio::bundled::covers(self.center);
-        self.offline
-            .paint(ui, r, view, &screen, self.sheet.is_none() && !bundled);
-        let ortho = bundled && self.ortho.paint(&painter, r, self.center, self.span);
-        if let Some((sheet, tex)) = &self.sheet {
-            let area = Rect::from_center_size(
-                screen(sheet.center),
-                Vec2::splat((sheet.span * scale) as f32),
-            );
-            painter.image(
-                tex.id(),
-                area,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1., 1.)),
-                egui::Color32::WHITE,
-            );
-        }
-        self.enaire.paint(ui, &painter, r, self.center, self.span);
-        if interactive {
-            let visible = Area::from_view(
-                self.center,
-                self.span,
-                self.span * r.height() as f64 / r.width().max(1.) as f64,
-            );
-            if let Some(area) = self.offline.preview_area(visible) {
-                let rect = area_screen_rect(area, &screen);
-                draw_dashed_rect(&painter, rect, Stroke::new(1.5, HUD_MINT), 8., 5.);
-            }
-            if self.wms_open {
-                let planned = self.planned_sheet();
-                let bbox = Area::from_view(planned.center, planned.span, planned.span);
-                let rect = area_screen_rect(bbox, &screen);
-                let (visible_rect, dash, gap) = if rect.width() < 28. || rect.height() < 28. {
-                    (
-                        Rect::from_center_size(screen(planned.center), Vec2::splat(28.)),
-                        6.,
-                        4.,
-                    )
-                } else {
-                    (rect, 10., 6.)
-                };
-                draw_dashed_rect(&painter, visible_rect, Stroke::new(1.75, AMB), dash, gap);
-            }
-        }
-        if let Some(m) = m {
-            for segment in m.segments() {
-                let pts: Vec<_> = segment
-                    .into_iter()
-                    .map(|p| screen(atlas::project(p)))
-                    .collect();
-                if let Some(start) = pts.first() {
-                    painter.add(egui::Shape::line(pts.clone(), Stroke::new(5., G0)));
-                    painter.add(egui::Shape::line(pts.clone(), Stroke::new(2.5, HUD_MINT)));
-                    painter.circle(*start, 4., TXT, Stroke::new(2., G0));
-                    painter.circle(*pts.last().unwrap(), 5., HUD_MINT, Stroke::new(2., G0));
-                }
-            }
-            for photo in &m.photos {
-                if let Some(loc) = photo.gps {
-                    let p = screen(atlas::project(loc));
-                    painter.circle(p, 6., AMB, Stroke::new(2., G0));
-                    if interactive
-                        && r.contains(p)
-                        && ui
-                            .interact(
-                                Rect::from_center_size(p, Vec2::splat(TOUCH_MIN)),
-                                ui.scope_id().with(&photo.path),
-                                Sense::click(),
-                            )
-                            .on_hover_text(&photo.model)
-                            .clicked()
-                        && !suppress_click
-                    {
-                        open_path(&photo.path);
-                    }
-                }
-            }
-        }
-        if interactive {
-            paint_marks(ui, &painter, r, &self.marks, screen);
-            let c = r.center();
-            for color in [G0, TXT] {
-                painter.circle_stroke(
-                    c,
-                    6.,
-                    Stroke::new(if color == G0 { 4. } else { 1.5 }, color),
-                );
-            }
-            if let Some(loc) = self.location {
-                painter.circle(screen(atlas::project(loc)), 5., TXT, Stroke::new(2., G0));
-            }
-            if response.hovered() && !response.dragged() {
-                if let Some(pos) = response.hover_pos().filter(|p| r.contains(*p)) {
-                    let delta = pos - r.center();
-                    let world = [
-                        self.center[0] + delta.x as f64 * self.span / r.width().max(1.) as f64,
-                        self.center[1] - delta.y as f64 * self.span / r.width().max(1.) as f64,
-                    ];
-                    let [lat, lon] = atlas::unproject(world);
-                    self.enaire.paint_info(&painter, r, lat, lon);
-                }
-            }
-        }
-        let [lat, lon] = atlas::unproject(self.center);
-        let width = self.span * self.center_lat_cos();
-        let scale = if width >= 10000. {
-            format!("{:.0} km", width * 0.001)
-        } else {
-            format!("{width:.0} m")
-        };
-        let caption = format!("N ↑   {lat:.5}   {lon:.5}    /   {scale}");
-        for (pt, align, text) in [
-            (
-                r.left_top() + Vec2::new(8., 8.),
-                Align2::LEFT_TOP,
-                caption.as_str(),
-            ),
-            (
-                r.left_bottom() + Vec2::new(8., -8.),
-                Align2::LEFT_BOTTOM,
-                if ortho {
-                    Layer::Aerial.credit()
-                } else {
-                    self.sheet
-                        .as_ref()
-                        .map(|(s, _)| s.layer.credit())
-                        .unwrap_or_else(|| self.offline.credit())
-                },
-            ),
-        ] {
-            if !interactive && align == Align2::LEFT_TOP {
-                continue;
-            }
-            let galley = painter.layout_no_wrap(text.into(), mono(FONT_LABEL), TXT);
-            let area = align.anchor_size(pt, galley.size() + Vec2::new(16., 10.));
-            painter.rect_filled(area, 4., egui::Color32::from_black_alpha(205));
-            painter.galley(area.min + Vec2::new(8., 5.), galley, TXT);
-        }
-        if interactive {
-            if response.has_focus() {
-                crate::map_studio::controls::focus(&painter, r);
-            }
-            response
-        } else {
-            if response.has_focus() {
-                painter.rect_stroke(r, 0., Stroke::new(2., ICE), egui::StrokeKind::Inside);
-            }
-            response.on_hover_cursor(egui::CursorIcon::PointingHand)
-        }
     }
 }
 
@@ -1546,98 +722,6 @@ fn export_output_path(dir: &Path, sheet: &Sheet, fmt: SheetFormat) -> PathBuf {
     dir.join(format!("{}.{}", sheet.export_stem(), fmt.ext()))
 }
 
-fn area_screen_rect(area: Area, screen: &dyn Fn(Point) -> Pos2) -> Rect {
-    let [w, s, e, n] = area.0;
-    Rect::from_two_pos(screen([w, n]), screen([e, s]))
-}
-
-fn draw_dashed_rect(painter: &egui::Painter, rect: Rect, stroke: Stroke, dash: f32, gap: f32) {
-    let corners = [
-        rect.left_top(),
-        rect.right_top(),
-        rect.right_bottom(),
-        rect.left_bottom(),
-    ];
-    for edge in 0..4 {
-        let a = corners[edge];
-        let b = corners[(edge + 1) % 4];
-        let vec = b - a;
-        let len = vec.length();
-        if len < 1. {
-            continue;
-        }
-        let dir = vec / len;
-        let mut pos = 0.;
-        while pos < len {
-            let end = (pos + dash).min(len);
-            painter.line_segment([a + dir * pos, a + dir * end], stroke);
-            pos += dash + gap;
-        }
-    }
-}
-
-/// Keep the same translated position labels in the inline and full-screen
-/// maps. A pilot and take-off point can be only a few pixels apart.
-pub(crate) fn paint_marks(
-    ui: &Ui,
-    painter: &egui::Painter,
-    rect: Rect,
-    marks: &[(Point, String, egui::Color32)],
-    screen: impl Fn(Point) -> Pos2,
-) {
-    let visible: Vec<_> = marks
-        .iter()
-        .filter_map(|(point, label, color)| {
-            let p = screen(atlas::project(*point));
-            rect.contains(p).then_some((p, label, *color))
-        })
-        .collect();
-    let mut occupied = Vec::with_capacity(2 * visible.len());
-    for (p, _, color) in &visible {
-        occupied.push(Rect::from_center_size(*p, Vec2::splat(16.)));
-        painter.circle(*p, 6., *color, Stroke::new(1.5, G0));
-    }
-    for (p, label, color) in visible {
-        let font = head(FONT_SMALL);
-        let text = elide(
-            ui,
-            &crate::i18n::text(label),
-            &font,
-            (rect.width() * 0.5 - 24.).max(20.),
-        );
-        let galley = painter.layout_no_wrap(text, font, color);
-        let pad = Vec2::new(5., 2.);
-        let Some(tag) = mark_label(rect.shrink(2.), p, galley.size() + pad * 2., &occupied) else {
-            continue;
-        };
-        painter.rect_filled(tag, egui::CornerRadius::same(RADIUS_SM), HUD_PANEL);
-        painter.galley(tag.min + pad, galley, color);
-        occupied.push(tag.expand(2.));
-    }
-}
-
-fn mark_label(bounds: Rect, p: Pos2, size: Vec2, occupied: &[Rect]) -> Option<Rect> {
-    for row in [0., -1., 1., -2., 2., -3., 3.] {
-        let y = p.y - size.y * 0.5 + row * (size.y + 4.);
-        for x in [p.x + 11., p.x - 11. - size.x] {
-            let tag = Rect::from_min_size(Pos2::new(x, y), size);
-            if bounds.contains_rect(tag) && !occupied.iter().any(|r| r.intersects(tag)) {
-                return Some(tag);
-            }
-        }
-    }
-    None
-}
-
-fn track_span(lo: Point, hi: Point, viewport: Vec2) -> f64 {
-    let dx = hi[0] - lo[0];
-    let dy = hi[1] - lo[1];
-    let usable_height = (viewport.y - 64.).max(40.) as f64;
-    (dx * 1.25)
-        .max(dy * viewport.x as f64 / usable_height)
-        .max(170.)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1710,64 +794,6 @@ mod tests {
             first.sats = sats;
             first.link_age_ms = age;
             assert!(center.replay_cursor().is_none());
-        }
-    }
-
-    #[test]
-    fn map_can_center_without_a_second_player_or_changing_the_clock() {
-        for width in [310., 900.] {
-            let mut center = replay_map();
-            let ctx = egui::Context::default();
-            crate::theme::install(&ctx);
-            let frame = |center: &mut Center, events| {
-                let input = egui::RawInput {
-                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 420.))),
-                    events,
-                    ..Default::default()
-                };
-                let mut out = ctx.run_ui(input, |ui| {
-                    center.center_button(ui);
-                    let map = Rect::from_min_size(Pos2::new(0., 180.), Vec2::new(width, 200.));
-                    if let Some(cursor) = center.replay_cursor() {
-                        cursor.paint(&ui.painter_at(map), map, center.map.center, center.map.span);
-                    }
-                });
-                out.textures_delta.clear();
-                out.shapes
-                    .iter()
-                    .filter_map(|s| match &s.shape {
-                        egui::Shape::Text(txt) => {
-                            Some((txt.galley.text().to_owned(), txt.visual_bounding_rect()))
-                        }
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-            };
-            let click = |center: &mut Center, pos| {
-                let press = |pressed| egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: Default::default(),
-                };
-                frame(center, vec![egui::Event::PointerMoved(pos), press(true)]);
-                frame(center, vec![press(false)])
-            };
-            let labels = frame(&mut center, vec![]);
-            let button = labels
-                .iter()
-                .find(|(text, _)| text.starts_with(t("Centrar")))
-                .unwrap()
-                .1;
-            let labels = click(&mut center, button.center());
-            assert_eq!(center.map.center, atlas::project([11., 21.]));
-            assert!(labels
-                .iter()
-                .any(|(s, rect)| s == "00:01" && rect.top() > 180.));
-            assert_eq!(center.cursor_s, 1.);
-            assert!(labels.iter().all(|(s, _)| s != t("Reproductor")));
-            center.cursor_s = 8.;
-            assert!(frame(&mut center, vec![]).is_empty());
         }
     }
 
@@ -2130,33 +1156,6 @@ mod tests {
         assert!(!center.hide_demo_marks(true));
     }
 
-    #[test]
-    fn overlapping_markers_keep_distinct_labels_at_map_edges() {
-        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(320., 175.));
-        for p in [rect.center(), rect.left_top(), rect.right_bottom()] {
-            let mut used = vec![Rect::from_center_size(p, Vec2::splat(16.))];
-            for w in [110., 35., 70.] {
-                let tag = mark_label(rect, p, Vec2::new(w, 18.), &used).unwrap();
-                assert!(rect.contains_rect(tag));
-                assert!(used.iter().all(|other| !other.intersects(tag)));
-                used.push(tag.expand(2.));
-            }
-        }
-    }
-
-    #[test]
-    fn history_and_full_map_leave_room_for_labels() {
-        for size in [
-            Vec2::new(1010., 200.),
-            Vec2::new(715., 240.),
-            Vec2::new(980., 400.),
-        ] {
-            let span = track_span([0., 0.], [810., 475.], size);
-            let scale = size.x as f64 / span;
-            assert!(475. * scale <= size.y as f64 - 63.);
-            assert!(810. * scale <= size.x as f64 - 40.);
-        }
-    }
     #[test]
     fn planned_sheet_clamps_visible_zone_and_preserves_resolution() {
         let madrid = atlas::project([40.4168, -3.7038]);

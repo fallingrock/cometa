@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::widgets::lock;
+use cometa_core::sync::lock;
 
 use cometa_core::llm::ChatRole;
 

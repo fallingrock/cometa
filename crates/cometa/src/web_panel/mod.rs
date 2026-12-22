@@ -482,10 +482,6 @@ fn now_s() -> u64 {
         .unwrap_or(0)
 }
 
-pub fn settings(app: &mut crate::app::CometaApp, ui: &mut egui::Ui) {
-    ui::settings(app, ui);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

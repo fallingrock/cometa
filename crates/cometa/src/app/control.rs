@@ -1,7 +1,6 @@
 //! Manual input arbitration and a bounded, redacted trace. Never store key
 //! identities, text, axis values, device IDs, addresses or locations.
 use super::*;
-use crate::i18n::t;
 use cometa_core::session::{ControlTx, Shared, StickSend, KEYBOARD_STALE};
 use cometa_core::settings::InputSource;
 use egui::Key;
@@ -188,7 +187,7 @@ impl CometaApp {
             Gate::Window
         } else if self.confirm.is_some() || self.send_diag.is_some() || self.demo_paused {
             Gate::Dialog
-        } else if self.typing(ctx) || self.player_visible() && self.player.editing_time() {
+        } else if self.typing(ctx) {
             Gate::Text
         } else if self.map_studio.open {
             Gate::Map
@@ -379,156 +378,5 @@ impl CometaApp {
             return None;
         };
         Some((problem, Tone::Warn))
-    }
-
-    pub(crate) fn draw_control_history(&self, ui: &mut Ui) -> bool {
-        let id = ui.make_persistent_id("control_history");
-        let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or_else(|| {
-            cfg!(debug_assertions)
-                && self.demo.is_some()
-                && self.screenshot.is_some()
-                && std::env::var("COMETA_PANEL").as_deref() == Ok("alert-history")
-        });
-        let count = self.controls.history.len() + self.alerts.history().count();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = TOUCH_MIN;
-            if widgets::touch(
-                ui,
-                Vec2::new(222., TOUCH_MIN),
-                if open {
-                    "Volver al registro"
-                } else {
-                    "Control y avisos"
-                },
-                "",
-                if open { Kind::Selected } else { Kind::Normal },
-                FONT_BODY,
-                0.,
-                true,
-            )
-            .clicked()
-            {
-                open = !open;
-                ui.data_mut(|d| d.insert_temp(id, open));
-            }
-            if count == 0 || open && !self.controls.history.is_empty() {
-                ui.label(
-                    RichText::new(t(if count == 0 {
-                        "Sin eventos de control ni avisos"
-                    } else {
-                        "El envío local no confirma la respuesta del dron."
-                    }))
-                    .color(MUT),
-                );
-            } else {
-                let latest = self
-                    .controls
-                    .history
-                    .back()
-                    .map(|e| (e.at, e.change.status()))
-                    .into_iter()
-                    .chain(
-                        self.alerts
-                            .history()
-                            .next_back()
-                            .map(|(at, label, _, _)| (at, label)),
-                    )
-                    .max_by_key(|r| r.0);
-                if let Some((at, label)) = latest {
-                    ui.label(
-                        RichText::new(format!(
-                            "+{:.2} s   {}",
-                            at.saturating_duration_since(self.started).as_secs_f32(),
-                            t(label)
-                        ))
-                        .color(MUT),
-                    );
-                }
-            }
-        });
-        if !open {
-            return false;
-        }
-        let mut events = Vec::with_capacity(count);
-        for e in &self.controls.history {
-            let c = e.change;
-            let source = if c.input_source == InputSource::Gamepad {
-                "Mando"
-            } else {
-                "Teclado"
-            };
-            let active = if c.sample_active {
-                "Entrada activa"
-            } else {
-                "Entrada neutra"
-            };
-            let state = if c.gate == Gate::Offline {
-                t(c.gate.label()).to_owned()
-            } else {
-                let mut status = format!("{} · {} · {}", t(source), t(active), t(c.status()));
-                if !matches!(c.gate, Gate::Open | Gate::Controller) && c.gate.label() != c.status()
-                {
-                    status.push_str(" · ");
-                    status.push_str(t(c.gate.label()));
-                }
-                status
-            };
-            let details = format!(
-                "{} {}   ·   {} {}   ·   {} {}   ·   {} {}",
-                t("Intentos"),
-                e.tx.attempts,
-                t("Envíos"),
-                e.tx.sent,
-                t("Descartados"),
-                e.tx.dropped,
-                t("Errores"),
-                e.tx.errors
-            );
-            events.push((e.at, state, details));
-        }
-        for (at, label, result, demo) in self.alerts.history() {
-            events.push((
-                at,
-                format!(
-                    "{} · {}",
-                    t(if demo { "Simulación local" } else { "Sonido" }),
-                    t(label)
-                ),
-                t(result).to_owned(),
-            ));
-        }
-        events.sort_by_key(|e| e.0);
-        ScrollArea::vertical()
-            .id_salt("control_events")
-            .auto_shrink([false, false])
-            .max_height((ui.available_height() - SPACE_3).max(TOUCH_MIN))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                for (at, title, detail) in events.iter().rev() {
-                    ui.separator();
-                    ui.horizontal_top(|ui| {
-                        ui.add_sized(
-                            [100., TOUCH_MIN],
-                            egui::Label::new(
-                                RichText::new(format!(
-                                    "+{:.3} s",
-                                    at.saturating_duration_since(self.started).as_secs_f64()
-                                ))
-                                .font(mono(FONT_CAPTION))
-                                .color(MUT),
-                            ),
-                        );
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(title).font(medium(FONT_BODY)).color(TXT));
-                            ui.label(
-                                RichText::new(detail)
-                                    .font(proportional(FONT_CAPTION))
-                                    .color(MUT),
-                            );
-                        });
-                    });
-                }
-            });
-        true
     }
 }

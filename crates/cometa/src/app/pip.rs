@@ -7,10 +7,6 @@
 
 use std::time::{Duration, Instant};
 
-use egui::{Pos2, Rect, Vec2};
-
-use crate::theme::SPACE_2;
-
 /// How long vision must stay paused before the inset hides, and how long it
 /// must stay on before the inset returns. The sticks are not an input.
 pub const HYSTERESIS: Duration = Duration::from_millis(400);
@@ -157,96 +153,10 @@ pub fn eligible(neo: bool, capture: bool, demo: bool, in_flight: bool) -> bool {
     neo && capture && !demo && !in_flight
 }
 
-/// Upper bound for a caption at the label size, used before egui measures it.
-pub fn caption_px(text: &str) -> f32 {
-    let font = crate::theme::FONT_LABEL;
-    text.chars()
-        .map(|c| {
-            if ('\u{2E80}'..='\u{9FFF}').contains(&c) {
-                font
-            } else {
-                font * 0.62
-            }
-        })
-        .sum::<f32>()
-        + SPACE_2 * 2.0
-}
-
-fn zones(video: Rect) -> [Rect; 4] {
-    let layout = crate::layout::Layout::default();
-    let k = (video.height() / 740.).clamp(0.9, 1.0);
-    let horizon = layout.at(crate::layout::HORIZON, video);
-    let wing = (video.width() * 0.235).min(164.0);
-    let tape = |index: usize| {
-        let c = layout.at(index, video);
-        let reach = video.height() * crate::hud::TAPE_REACH;
-        Rect::from_center_size(c, Vec2::new(120. * k, reach * 2. + 36.))
-    };
-    let map = layout.at(crate::layout::MAP, video);
-    [
-        Rect::from_center_size(horizon, Vec2::new(wing * 2. + 24., 72. * k)),
-        tape(crate::layout::ALT),
-        tape(crate::layout::SPEED),
-        Rect::from_center_size(map, Vec2::splat(120. * k)),
-    ]
-}
-
-fn contains(outer: Rect, inner: Rect) -> bool {
-    inner.min.x >= outer.min.x
-        && inner.min.y >= outer.min.y
-        && inner.max.x <= outer.max.x
-        && inner.max.y <= outer.max.y
-}
-
-/// Where the inset can sit without covering the horizon, altitude, speed tape
-/// or map. `None` means this window or this caption does not get a PiP.
-pub fn place(video: Rect, caption: f32) -> Option<Rect> {
-    if video.width() < 320. || video.height() < 180. || !caption.is_finite() || caption <= 0. {
-        return None;
-    }
-    let inner = video.shrink(SPACE_2);
-    if caption > inner.width() * 0.46 {
-        return None;
-    }
-    let blocked = zones(video);
-    let mut w = (cometa_core::video::PIP_MAX_W as f32).min(inner.width() * 0.46);
-    if w < caption {
-        return None;
-    }
-    for _ in 0..14 {
-        let h = (w * 9. / 16.)
-            .min(cometa_core::video::PIP_MAX_H as f32)
-            .min(inner.height() * 0.34);
-        if w < caption || h < 72. {
-            return None;
-        }
-        let corners = [
-            Pos2::new(inner.left(), inner.bottom() - h),
-            Pos2::new(inner.right() - w, inner.bottom() - h),
-            Pos2::new(inner.left(), inner.top()),
-            Pos2::new(inner.right() - w, inner.top()),
-        ];
-        for origin in corners {
-            let rect = Rect::from_min_size(origin, Vec2::new(w, h));
-            if contains(inner, rect) && blocked.iter().all(|zone| !zone.intersects(rect)) {
-                return Some(rect);
-            }
-        }
-        w *= 0.86;
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::deck;
     use cometa_core::video::{fit_rgb, NullDecoder, VideoWorker, PIP_MAX_H, PIP_MAX_W};
-    use egui::{Pos2, Rect, Vec2};
-
-    fn video_at(w: f32, h: f32) -> Rect {
-        deck::Frame::new(Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h))).video
-    }
 
     #[test]
     fn single_source_and_demo_do_not_arm() {
@@ -318,37 +228,5 @@ mod tests {
         );
         assert!(worker.frame_slot.lock().unwrap().is_some());
         assert_eq!(sticks, [0.2, -0.1, 0.0, 0.4, 0.05]);
-    }
-
-    #[test]
-    fn inset_fits_both_windows_in_seven_languages_and_hides_when_the_caption_does_not() {
-        let row = include_str!("../../assets/i18n/ui.tsv")
-            .lines()
-            .find(|line| line.starts_with("Intercambiar (V)\t"))
-            .expect("caption row");
-        let cells: Vec<&str> = row.split('\t').collect();
-        assert_eq!(cells.len(), 7, "{row}");
-        for (w, h) in [(960.0, 600.0), (1280.0, 800.0)] {
-            let video = video_at(w, h);
-            let blocked = zones(video);
-            for cell in &cells {
-                let caption = caption_px(cell);
-                let inset = place(video, caption).unwrap_or_else(|| {
-                    panic!("{w}x{h} hid PiP for {cell:?} ({caption} px)");
-                });
-                assert!(inset.width() <= PIP_MAX_W as f32 + 0.5);
-                assert!(inset.height() <= PIP_MAX_H as f32 + 0.5);
-                assert!(inset.width() + 0.5 >= caption);
-                for zone in &blocked {
-                    assert!(
-                        !zone.intersects(inset),
-                        "{w}x{h} {cell:?} overlaps {zone:?} {inset:?}"
-                    );
-                }
-            }
-        }
-        for (w, h) in [(960.0, 600.0), (1280.0, 800.0)] {
-            assert!(place(video_at(w, h), 4_000.0).is_none());
-        }
     }
 }

@@ -349,36 +349,6 @@ pub(crate) fn language_code() -> &'static str {
     LANGS[LANGUAGE.load(Ordering::Relaxed)].0
 }
 
-pub fn picker(ui: &mut egui::Ui) {
-    let current = PREFERENCE.load(Ordering::Relaxed);
-    let lang = LANGUAGE.load(Ordering::Relaxed);
-    let mut chosen = current;
-    egui::ComboBox::from_id_salt("interface_language")
-        .selected_text(LANGS[lang].1)
-        .width(ui.available_width())
-        .show_ui(ui, |ui| {
-            ui.spacing_mut().interact_size.y = crate::theme::TOUCH_MIN;
-            ui.selectable_value(&mut chosen, SYSTEM, t("Sistema"));
-            ui.separator();
-            for (i, (_, name)) in LANGS.iter().enumerate() {
-                ui.selectable_value(&mut chosen, i, *name);
-            }
-        })
-        .response
-        .on_hover_text(t("Idioma"));
-    if chosen != current {
-        apply(chosen);
-        let tag = LANGS.get(chosen).map_or("system", |&(tag, _)| tag);
-        if let Err(e) = cometa_core::cred::atomic_write_text(
-            &cometa_core::cred::config_dir().join("language"),
-            tag,
-        ) {
-            eprintln!("language: {e}");
-        }
-        ui.ctx().request_repaint();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

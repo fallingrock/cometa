@@ -1,13 +1,10 @@
 //! Navegación con mando (Legion Go / XInput) en menús y en el Estudio de Mapas,
 //! más leyenda contextual inferior con los botones activos.
 
-use crate::i18n::t;
 use crate::map_studio::StudioMode;
-use crate::theme::*;
 use cometa_core::sticks::{
     GamepadReading, XINPUT_B, XINPUT_LEFT_SHOULDER, XINPUT_RIGHT_SHOULDER, XINPUT_Y,
 };
-use egui::{Align2, CornerRadius, Pos2, Rect, Stroke, Ui, Vec2};
 
 const STICK_DEADZONE: f64 = 0.22;
 
@@ -50,44 +47,6 @@ pub fn cycle_studio_mode(current: StudioMode, step: isize) -> StudioMode {
     let idx = all.iter().position(|&m| m == current).unwrap_or(0) as isize;
     let next = (idx + step).rem_euclid(all.len() as isize) as usize;
     all[next]
-}
-
-/// Dibuja una leyenda contextual compacta en la esquina superior derecha del lienzo
-/// (libre de la barra superior izquierda, la pila de zoom inferior derecha y la píldora de capas).
-pub fn draw_legend(ui: &Ui, bounds: Rect, hints: &[(&str, &str)]) {
-    if hints.is_empty() || bounds.width() < 680.0 {
-        return;
-    }
-    let text = hints
-        .iter()
-        .map(|(btn, label)| format!("[{btn}] {}", t(label)))
-        .collect::<Vec<_>>()
-        .join("   ");
-    let painter = ui.painter_at(bounds);
-    let galley = painter.layout_no_wrap(text, mono(FONT_LABEL), HUD_TXT);
-    let pad = Vec2::new(SPACE_3, SPACE_1);
-    let size = galley.size() + pad * 2.0;
-    if size.x + 480.0 > bounds.width() {
-        return;
-    }
-    let rect = Rect::from_min_size(
-        Pos2::new(bounds.max.x - size.x - SPACE_3, bounds.min.y + SPACE_3),
-        size,
-    );
-    painter.rect(
-        rect,
-        CornerRadius::same(RADIUS),
-        HUD_PANEL,
-        Stroke::new(1.0, EDGE),
-        egui::StrokeKind::Inside,
-    );
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        galley.text(),
-        mono(FONT_LABEL),
-        HUD_TXT,
-    );
 }
 
 #[cfg(test)]

@@ -834,7 +834,6 @@ dependencies = [
  "cpal",
  "eframe",
  "egui",
- "egui_plot",
  "futures",
  "image",
  "muda",
@@ -1490,18 +1489,6 @@ dependencies = [
  "glow",
  "log",
  "profiling",
-]
-
-[[package]]
-name = "egui_plot"
-version = "0.39.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dfd476159949f36461b3dd761c0c290413f9b13027c2f342e133eb6c64016c8f"
-dependencies = [
- "ahash 0.8.16",
- "egui",
- "emath",
- "nohash-hasher",
 ]
 
 [[package]]

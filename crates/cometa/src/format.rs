@@ -68,18 +68,6 @@ pub enum CheckState {
     Pending,
 }
 
-impl CheckState {
-    pub fn color(self) -> egui::Color32 {
-        use crate::theme::*;
-        match self {
-            CheckState::Ok => GRN,
-            CheckState::Info => ACCENT,
-            CheckState::Warn => AMB,
-            CheckState::Pending => MUT,
-        }
-    }
-}
-
 /// (título, tono, texto) del estado del enlace, en lenguaje de piloto.
 pub fn connection_summary(
     snap: Option<&Snapshot>,

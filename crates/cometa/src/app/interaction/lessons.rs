@@ -1,5 +1,5 @@
 use super::*;
-use crate::studio::checks::Canvas;
+use crate::autopilot::{Observation, Source};
 use cometa_core::demo_guide::Task;
 use cometa_core::demo_sim::SimProfile;
 
@@ -25,9 +25,7 @@ fn rehearsal_requires_two_distinct_actions_and_never_uses_a_live_session() {
     key(&mut app, &ctx, Key::F10);
     assert_eq!(app.menu_tab, Tab::Autopilot);
     assert!(!app.guiding());
-    let canvas = Canvas::new(732.);
-    canvas.click("Sígueme", |ui| app.lesson_menu(ui));
-    canvas.click("Preparar simulación", |ui| app.lesson_menu(ui));
+    app.prepare_lesson(&ctx, Task::Follow);
     assert!(app.prepared_lesson() && !app.guiding() && !app.menu_open);
     advance(&mut app);
     assert!(!app.guiding());
@@ -122,139 +120,21 @@ fn profile_change_dry_and_unplug_block_reactivation() {
 }
 
 #[test]
-fn mission_choices_can_be_reviewed_at_both_widths() {
-    for width in [732., 998.] {
-        let (mut app, ctx, _) = demo_app(&format!("lesson-{width}"));
-        let canvas = Canvas::new(width);
-        for (task, label) in [
-            (Task::Watch, "Vigilar"),
-            (Task::Search, "Buscar"),
-            (Task::Follow, "Sígueme"),
-        ] {
-            key(&mut app, &ctx, Key::F10);
-            canvas.click(label, |ui| app.lesson_menu(ui));
-            assert!(!app.guiding());
-            canvas.click("Preparar simulación", |ui| app.lesson_menu(ui));
-            advance(&mut app);
-            app.start_lesson();
-            assert_eq!(app.guide_label(), Some(label), "{task:?}");
-            app.stop_lesson(LessonEnd::Manual);
-            advance(&mut app);
-            assert!(!app.guiding());
-        }
-    }
-}
-
-#[test]
-fn selected_search_area_survives_review_and_only_a_confirmed_delete_clears_the_trace() {
-    use crate::i18n::t;
-    for (width, size, total) in [(732., "6 × 12 m", 3), (998., "8 × 16 m", 4)] {
-        let (mut app, ctx, _) = demo_app(&format!("lesson-search-{total}"));
-        let canvas = Canvas::new(width);
-        key(&mut app, &ctx, Key::F10);
-        canvas.click("Buscar", |ui| app.lesson_menu(ui));
-        canvas.click(size, |ui| app.lesson_menu(ui));
-        canvas.click("Preparar simulación", |ui| app.lesson_menu(ui));
-        assert!(app.prepared_lesson() && !app.guiding());
-        advance(&mut app);
-        app.start_lesson();
-        assert_eq!(app.guide_label(), Some("Buscar"));
-        advance(&mut app);
-        app.stop_lesson(LessonEnd::Manual);
-        let page = app.missions.page;
-        key(&mut app, &ctx, Key::F4);
-        let labels = canvas.render(vec![], |ui| app.draw_lesson_review(ui));
-        for expected in [
-            format!("{} · {size}", t("Zona de búsqueda")),
-            format!("{}  0/{total}", t("Franjas recorridas")),
-            format!("{}  {total}", t("Franjas pendientes")),
-        ] {
-            assert!(labels.iter().any(|(s, _)| *s == expected), "{expected}");
-        }
-        canvas.click("Borrar repetición", |ui| app.draw_lesson_review(ui));
-        assert!(app.reviewing_lesson());
-        canvas.click("Cancelar", |ui| app.draw_lesson_review(ui));
-        assert!(app.reviewing_lesson());
-        canvas.click("Borrar repetición", |ui| app.draw_lesson_review(ui));
-        canvas.click("Confirmar borrado", |ui| app.draw_lesson_review(ui));
-        assert!(!app.has_lesson() && !app.reviewing_lesson() && !app.guiding());
-        assert!(app.demo.is_some() && app.controller.shared().is_none());
-        assert!(app.missions.page == page && !app.menu_open);
-    }
-}
-
-#[test]
-fn connected_equipment_shows_only_observation_without_virtual_data() {
+fn connected_equipment_is_only_observed_and_never_starts_an_exercise() {
     let (mut app, ctx, _) = demo_app("lesson-observe");
     key(&mut app, &ctx, Key::F9);
     app.snapshot.stage = Stage::Live;
-    key(&mut app, &ctx, Key::F10);
-    for width in [732., 998.] {
-        let canvas = Canvas::new(width);
-        let text = canvas.render(vec![], |ui| app.lesson_menu(ui));
-        let has = |label| text.iter().any(|(s, _)| s == crate::i18n::t(label));
-        for label in ["Abrir Visión", "Solo observación", "Sin vídeo", "Sin datos"] {
-            assert!(has(label), "{label}");
+    assert!(matches!(
+        app.lesson_source(),
+        Source::Connected {
+            frame: false,
+            position: false,
+            ..
         }
-        for label in [
-            "Preparar simulación",
-            "Iniciar simulación",
-            "Recorrido previsto",
-            "Sígueme",
-            "Posición disponible",
-        ] {
-            assert!(!has(label), "{label}");
-        }
-        canvas.click("Abrir Visión", |ui| app.lesson_menu(ui));
-        assert_eq!(app.menu_tab, Tab::Fauna);
-        assert!(app.demo.is_none() && app.dry);
-        key(&mut app, &ctx, Key::F10);
-    }
-}
-
-#[test]
-fn simulator_buttons_require_a_fresh_click_and_preserve_the_incident() {
-    let (mut app, ctx, _) = demo_app("lesson-click");
-    let canvas = Canvas::new(732.);
-    let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(732., 456.));
+    ));
+    assert!(!app.can_draw_practice_area());
     app.prepare_lesson(&ctx, Task::Follow);
-    advance(&mut app);
-    let render = |ui: &mut Ui| app.lesson_hud(ui, area, area);
-    let text = canvas.render(vec![], render);
-    let start = text
-        .iter()
-        .find(|(s, _)| s == crate::i18n::t("Iniciar simulación"))
-        .unwrap()
-        .1
-        .center();
-    for (pos, pressed) in [(start, true), (Pos2::new(10., 10.), false)] {
-        canvas.render(
-            vec![
-                Event::PointerMoved(pos),
-                Event::PointerButton {
-                    pos,
-                    pressed,
-                    button: egui::PointerButton::Primary,
-                    modifiers: Modifiers::NONE,
-                },
-            ],
-            |ui| app.lesson_hud(ui, area, area),
-        );
-    }
-    assert!(app.prepared_lesson() && !app.guiding());
-    canvas.click("Iniciar simulación", |ui| app.lesson_hud(ui, area, area));
-    assert!(app.guiding());
-    for _ in 0..15 {
-        advance(&mut app);
-    }
-    canvas.click("Simular pérdida", |ui| app.lesson_hud(ui, area, area));
-    assert!(!app.guiding());
-    assert!(app.demo.as_ref().unwrap().reference_lost());
-    canvas.click("Ver qué pasó", |ui| app.lesson_hud(ui, area, area));
-    assert!(app.menu_open && app.reviewing_lesson());
-    canvas.click("Volver al simulador", |ui| app.draw_lesson_review(ui));
-    assert!(!app.menu_open && !app.guiding());
-    assert!(app.demo.as_ref().unwrap().reference_lost());
+    assert!(app.demo.is_none() && app.dry && !app.has_lesson());
 }
 
 #[test]
@@ -309,28 +189,18 @@ fn overlay_accepts_only_recent_detections_at_the_displayed_resolution() {
 }
 
 #[test]
-fn observation_with_an_empty_installation_opens_live_models_without_starting_anything() {
-    let (mut app, ctx) = isolated_app();
+fn observation_without_a_model_says_so_and_starts_nothing() {
+    let (mut app, _) = isolated_app();
     app.library.catalog = Arc::new(cometa_core::detect::Catalog {
         models: vec![],
         warning: String::new(),
     });
-    app.library.detail = Some("previous".to_string());
     app.snapshot.stage = Stage::Live;
-    app.settings.detect = false;
-    for width in [732., 998.] {
-        key(&mut app, &ctx, Key::F10);
-        let canvas = Canvas::new(width);
-        let labels = canvas.render(vec![], |ui| app.lesson_menu(ui));
-        assert!(labels
-            .iter()
-            .any(|(s, _)| s == crate::i18n::t("Falta un modelo")));
-        canvas.click("Tienda de modelos", |ui| app.lesson_menu(ui));
-        assert_eq!(app.menu_tab, Tab::Fauna);
-        assert!(app.library.open && !app.library.examples_open && app.library.detail.is_none());
-        assert_eq!(app.library.filter, crate::models::StoreFilter::Live);
-        assert!(!app.settings.detect && app.demo.is_none() && app.controller.shared().is_none());
-    }
+    let Source::Connected { vision, .. } = app.lesson_source() else {
+        panic!("a live link is observed");
+    };
+    assert_eq!(vision, Observation::NeedsModel);
+    assert!(!app.settings.detect && app.demo.is_none() && app.controller.shared().is_none());
 }
 
 fn space_frame(app: &mut CometaApp, ctx: &egui::Context, pressed: bool, repeat: bool) {
@@ -457,128 +327,4 @@ fn repeated_space_takeovers_under_vision_load() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-#[test]
-fn resizing_a_replayed_area_changes_only_the_draft_until_confirmed() {
-    for width in [732., 998.] {
-        let (mut app, ctx, _) = demo_app(&format!("lesson-edit-{width}"));
-        let canvas = Canvas::new(width);
-        key(&mut app, &ctx, Key::F10);
-        canvas.click("Buscar", |ui| app.lesson_menu(ui));
-        canvas.click("Ajustar zona", |ui| app.lesson_menu(ui));
-        canvas.click("−", |ui| app.lesson_menu(ui));
-        canvas.click("Cancelar", |ui| app.lesson_menu(ui));
-        assert_eq!(app.autopilot.search_area().dimensions(), (9, 20));
-        canvas.click("Ajustar zona", |ui| app.lesson_menu(ui));
-        canvas.click("−", |ui| app.lesson_menu(ui));
-        canvas.click("Aplicar", |ui| app.lesson_menu(ui));
-        assert_eq!(app.autopilot.search_area().dimensions(), (8, 20));
-        assert!(!app.prepared_lesson() && !app.guiding());
-        canvas.click("Preparar simulación", |ui| app.lesson_menu(ui));
-        advance(&mut app);
-        app.start_lesson();
-        assert!(app.guiding());
-        advance(&mut app);
-        app.stop_lesson(LessonEnd::Manual);
-        key(&mut app, &ctx, Key::F4);
-        canvas.click("Ajustar zona", |ui| app.draw_lesson_review(ui));
-        assert!(app.menu_tab == Tab::Autopilot && !app.reviewing_lesson());
-        canvas.click("−", |ui| app.lesson_menu(ui));
-        canvas.click("Aplicar", |ui| app.lesson_menu(ui));
-        assert_eq!(app.autopilot.search_area().dimensions(), (7, 20));
-        assert!(app.has_lesson() && !app.prepared_lesson() && !app.guiding());
-        canvas.click("Repetición", |ui| app.lesson_menu(ui));
-        let labels = canvas.render(vec![], |ui| app.draw_lesson_review(ui));
-        assert!(labels.iter().any(|(s, _)| s.contains("8 × 20 m")));
-        assert!(app.controller.shared().is_none());
-    }
-}
-
 mod seeded;
-
-#[test]
-fn a_polygon_is_editable_from_review_without_mutating_the_previous_exercise() {
-    use cometa_core::demo_guide::SearchArea;
-    let ring = SearchArea::polygon(&[
-        [0, 0],
-        [9, 0],
-        [9, 16],
-        [6, 16],
-        [6, 7],
-        [3, 7],
-        [3, 16],
-        [0, 16],
-    ])
-    .unwrap();
-    for width in [732., 998.] {
-        let (mut app, ctx, _) = demo_app(&format!("lesson-ring-{width}"));
-        let canvas = Canvas::new(width);
-        key(&mut app, &ctx, Key::F10);
-        canvas.click("Buscar", |ui| app.lesson_menu(ui));
-        canvas.click("Ajustar zona", |ui| app.lesson_menu(ui));
-        canvas.click("Polígono", |ui| app.lesson_menu(ui));
-        canvas.click("Aplicar", |ui| app.lesson_menu(ui));
-        assert_eq!(app.autopilot.search_area(), SearchArea::FULL);
-        canvas.click("Cancelar", |ui| app.lesson_menu(ui));
-        app.autopilot.resize_area(ring);
-        canvas.click("Aplicar", |ui| app.lesson_menu(ui));
-        assert_eq!(app.autopilot.search_area(), ring);
-        assert!(!app.prepared_lesson() && !app.guiding());
-        canvas.click("Preparar simulación", |ui| app.lesson_menu(ui));
-        advance(&mut app);
-        app.start_lesson();
-        assert!(app.guiding());
-        for _ in 0..180 {
-            advance(&mut app);
-        }
-        app.stop_lesson(LessonEnd::Manual);
-        key(&mut app, &ctx, Key::F4);
-        canvas.click("Ajustar zona", |ui| app.draw_lesson_review(ui));
-        canvas.click("Deshacer", |ui| app.lesson_menu(ui));
-        canvas.click("Limpiar", |ui| app.lesson_menu(ui));
-        canvas.click("Aplicar", |ui| app.lesson_menu(ui));
-        assert_eq!(app.autopilot.search_area(), ring);
-        canvas.click("Rectángulo", |ui| app.lesson_menu(ui));
-        canvas.click("Aplicar", |ui| app.lesson_menu(ui));
-        assert_eq!(app.autopilot.search_area(), SearchArea::FULL);
-        canvas.click("Repetición", |ui| app.lesson_menu(ui));
-        let labels = canvas.render(vec![], |ui| app.draw_lesson_review(ui));
-        assert!(labels.iter().any(|(s, _)| s.contains("117 m²")));
-        assert!(!app.guiding() && !app.prepared_lesson() && app.controller.shared().is_none());
-    }
-}
-
-#[test]
-fn missions_opens_the_practice_map_offline_and_hands_off_only_a_preview() {
-    for size in [egui::vec2(960., 600.), egui::vec2(1280., 800.)] {
-        let (mut app, ctx) = isolated_app();
-        app.menu_open = true;
-        app.menu_tab = Tab::Replay;
-        let canvas = Canvas::window(size);
-        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-        let render = |app: &mut CometaApp, ui: &mut egui::Ui| crate::menu::show(app, ui, rect);
-        canvas.click("Zona de práctica", |ui| render(&mut app, ui));
-        assert!(app.autopilot.editing_in_missions() && app.menu_tab == Tab::Replay);
-        app.missions.page = crate::atlas_ui::Page::Player;
-        assert!(!app.player_visible());
-        canvas.click("Polígono", |ui| render(&mut app, ui));
-        canvas.click("Cancelar", |ui| render(&mut app, ui));
-        assert!(app.player_visible());
-        canvas.click("Zona de práctica", |ui| render(&mut app, ui));
-        canvas.click("−", |ui| render(&mut app, ui));
-        canvas.click("Aplicar", |ui| render(&mut app, ui));
-        assert_eq!(app.menu_tab, Tab::Autopilot);
-        assert_eq!(app.autopilot.search_area().dimensions(), (8, 20));
-        assert!(!app.autopilot.editing_in_missions());
-        assert!(!app.prepared_lesson() && !app.guiding() && app.demo.is_none());
-        assert!(app.controller.shared().is_none());
-        key(&mut app, &ctx, Key::F4);
-        canvas.click("Zona de práctica", |ui| render(&mut app, ui));
-        assert!(app.autopilot.editing_in_missions());
-        app.snapshot.stage = Stage::Live;
-        let labels = canvas.render(vec![], |ui| render(&mut app, ui));
-        assert!(!app.autopilot.editing_in_missions());
-        assert!(!labels
-            .iter()
-            .any(|(s, _)| s == crate::i18n::t("Zona de práctica")));
-    }
-}

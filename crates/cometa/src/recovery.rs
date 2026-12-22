@@ -1,11 +1,6 @@
 //! Offline recovery of the original stream. Never run a modal file picker or
 //! FFmpeg on the frame loop, and let an already started conversion finish.
-use crate::{
-    app::{open_path, CometaApp},
-    i18n::t,
-    theme::{Tone, AMB, CONTROL_H_SM, GRN, MUT},
-    widgets::{self, Kind},
-};
+use crate::{app::CometaApp, i18n::t, theme::Tone};
 use futures::{future::BoxFuture, FutureExt};
 use std::{path::PathBuf, thread::JoinHandle, time::Duration};
 
@@ -91,52 +86,6 @@ pub fn tick(app: &mut CometaApp, ctx: &egui::Context) {
     } else {
         ctx.request_repaint_after(Duration::from_millis(100));
     }
-}
-
-pub fn settings(app: &mut CometaApp, ui: &mut egui::Ui) {
-    let offline = available(app);
-    let task = &mut app.recovery;
-    widgets::section(ui, TITLE, |ui| {
-        if task.worker.is_some() {
-            ui.label(t("Creando MP4…"));
-            return;
-        }
-        if !offline {
-            ui.colored_label(MUT, t(OFFLINE));
-            return;
-        }
-        ui.label(t("Elige un .hevc de Cometa. Se guardará una copia .recovered.mp4 a 30 fps en la misma carpeta."));
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = CONTROL_H_SM;
-            if widgets::pill_button(ui, "Elegir .hevc…", Kind::Normal, task.picker.is_none())
-                .clicked()
-            {
-                task.result = None;
-                task.picker = Some(
-                    rfd::AsyncFileDialog::new()
-                        .set_title(t(TITLE))
-                        .add_filter("HEVC", &["hevc"])
-                        .pick_file()
-                        .map(|file| file.map(|f| f.path().to_owned()))
-                        .boxed(),
-                );
-            }
-            match &task.result {
-                Some(Ok(path)) => {
-                    ui.colored_label(GRN, t(SAVED));
-                    if let Some(dir) = path.parent() {
-                        if widgets::pill_button(ui, "Abrir carpeta", Kind::Ghost, true).clicked() {
-                            open_path(dir);
-                        }
-                    }
-                }
-                Some(Err(message)) => {
-                    ui.colored_label(AMB, t(message));
-                }
-                None => {}
-            }
-        });
-    });
 }
 
 #[cfg(test)]

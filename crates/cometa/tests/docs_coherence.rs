@@ -8,12 +8,8 @@
 //! - Los atajos F8 (Visor/Cabina · Viewer/Cockpit), F9 o la lista cerrada de Pausa
 //!   se desalinean respecto al código de la app y `ui.tsv`.
 
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-
-const APP_RS: &str = include_str!("../src/app.rs");
-const UI_TSV: &str = include_str!("../assets/i18n/ui.tsv");
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -159,7 +155,7 @@ fn no_obsolete_demo_takeoff_or_ai_aerial_claims() {
 }
 
 #[test]
-fn f8_f9_and_closed_pause_list_match_app_and_i18n() {
+fn the_guides_name_f8_and_f9() {
     let root = repo_root();
     let uso = fs::read_to_string(root.join("docs/uso.md")).expect("docs/uso.md");
     let use_en = fs::read_to_string(root.join("docs/en/use.md")).expect("docs/en/use.md");
@@ -203,48 +199,6 @@ fn f8_f9_and_closed_pause_list_match_app_and_i18n() {
         assert!(
             text.contains("F9") && text.to_lowercase().contains("demo"),
             "{name} debe documentar F9 para la demo"
-        );
-    }
-
-    // Lista cerrada de Pausa en la app (`draw_demo_pause`), en `ui.tsv` y en `field-preview.md`.
-    let pause_fn_start = APP_RS
-        .find("fn draw_demo_pause")
-        .expect("fn draw_demo_pause en app.rs");
-    let pause_body = &APP_RS[pause_fn_start..pause_fn_start + 3500];
-
-    let ui: HashMap<&str, &str> = UI_TSV
-        .lines()
-        .skip(1)
-        .filter_map(|line| {
-            let mut cols = line.split('\t');
-            Some((cols.next()?, cols.next()?))
-        })
-        .collect();
-
-    let closed_pause = [
-        ("Continuar", "Continue"),
-        ("Reiniciar", "Restart"),
-        ("En tierra", "On ground"),
-        ("Ejemplos en simulador", "Simulator examples"),
-        ("Salir de la demo", "Exit demo"),
-    ];
-    for (es, en) in closed_pause {
-        assert!(
-            pause_body.contains(&format!("\"{es}\"")),
-            "draw_demo_pause en app.rs debe incluir {es:?}"
-        );
-        assert_eq!(
-            ui.get(es).copied(),
-            Some(en),
-            "ui.tsv debe mapear {es:?} -> {en:?}"
-        );
-        assert!(
-            field.contains(&format!("**{es}**")),
-            "docs/field-preview.md (ES) debe listar **{es}** en Pausa"
-        );
-        assert!(
-            field.contains(&format!("**{en}**")),
-            "docs/field-preview.md (EN) debe listar **{en}** en Pause"
         );
     }
 }

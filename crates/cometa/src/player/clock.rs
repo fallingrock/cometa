@@ -1,9 +1,8 @@
 //! An exact session clock for long recordings and the edges of gaps.
-use super::{dt_text_ms, mono, t, widgets, Kind, MissionPlayer, Ui, AMB, FONT_CAPTION, MUT};
 
 /// Use the same millisecond grid as dt_text_ms. Only the leading component
 /// can exceed 59. Never truncate a paste or silently clamp an invalid request.
-fn parse(input: &str, duration: f64) -> Option<f64> {
+pub(super) fn parse(input: &str, duration: f64) -> Option<f64> {
     fn number(part: &str) -> Option<u64> {
         if !part.bytes().all(|c| c.is_ascii_digit()) {
             return None;
@@ -36,81 +35,10 @@ fn parse(input: &str, duration: f64) -> Option<f64> {
     (duration.is_finite() && target <= duration).then_some(target)
 }
 
-pub(super) struct Edit {
-    text: String,
-    select_all: bool,
-}
-
-impl MissionPlayer {
-    pub fn editing_time(&self) -> bool {
-        self.edit.is_some()
-    }
-
-    pub(super) fn clock(&mut self, ui: &mut Ui, time: f64, duration: f64) {
-        let label = format!("{} {}", t("Ir a"), dt_text_ms(time));
-        let response = widgets::pill_button(ui, &label, Kind::Ghost, duration > 0.)
-            .on_hover_text(t("Ir a un instante de la sesión"));
-        if response.clicked() {
-            self.playing = false;
-            self.last_tick = None;
-            self.edit = Some(Edit {
-                text: dt_text_ms(time),
-                select_all: true,
-            });
-            ui.ctx().request_repaint();
-        }
-    }
-
-    pub(super) fn edit_clock(&mut self, ui: &mut Ui, time: &mut f64, duration: f64) {
-        let Some(edit) = &mut self.edit else { return };
-        let mut field = egui::TextEdit::singleline(&mut edit.text)
-            .id_salt("session-clock")
-            .font(mono(FONT_CAPTION))
-            .desired_width(116.)
-            .hint_text("00:00.000")
-            .return_key(None)
-            .show(ui);
-        let input = field.response;
-        if edit.select_all {
-            input.request_focus();
-            field
-                .state
-                .cursor
-                .set_char_range(Some(egui::text::CCursorRange::select_all_str(&edit.text)));
-            field.state.store(ui.ctx(), input.id);
-            edit.select_all = false;
-        }
-        let target = parse(&edit.text, duration);
-        let go = widgets::pill_button(ui, "Ir", Kind::Primary, target.is_some());
-        let cancel = widgets::pill_button(ui, "Cancelar", Kind::Ghost, true);
-        let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-        let enter = input.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let outside = input
-            .union(go.clone())
-            .union(cancel.clone())
-            .clicked_elsewhere();
-        if escape || cancel.clicked() || outside {
-            input.surrender_focus();
-            self.edit = None;
-        } else if let Some(at) = target.filter(|_| go.clicked() || enter) {
-            input.surrender_focus();
-            self.seek(time, at);
-        } else {
-            let end = dt_text_ms(duration);
-            if target.is_none() {
-                ui.colored_label(AMB, format!("{}  0 – {end}", t("Tiempo no válido")));
-            } else {
-                ui.colored_label(MUT, format!("{}  ·  0 – {end}", t("Segundos o mm:ss")));
-            }
-            return;
-        }
-        ui.ctx().request_repaint();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mission::dt_text_ms;
 
     #[test]
     fn exact_clock_normalizes_input_and_preserves_the_displayed_end() {
