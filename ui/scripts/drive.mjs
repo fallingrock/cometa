@@ -18,7 +18,13 @@ mkdirSync(out, { recursive: true })
 const chrome = await openChrome()
 const page = await chrome.page(...size.split('x'))
 
-const NAMED = { Space: [' ', 32], Escape: ['Escape', 27], Enter: ['Enter', 13], Tab: ['Tab', 9] }
+const NAMED = {
+  Space: [' ', 32],
+  Escape: ['Escape', 27],
+  Enter: ['Enter', 13],
+  Tab: ['Tab', 9],
+  Backspace: ['Backspace', 8],
+}
 const ARROWS = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }
 function key(name) {
   if (NAMED[name]) {

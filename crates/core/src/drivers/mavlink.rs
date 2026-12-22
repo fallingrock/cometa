@@ -127,7 +127,7 @@ impl ApmMode {
     const GUIDED_NOGPS: u32 = 20;
     const AUTO_RTL: u32 = 27;
 
-    /// Nombre en español para el chip de la UI (mismo espíritu que `mode_es`).
+    /// Nombre en español para la UI.
     pub fn label(self) -> &'static str {
         match self.0 {
             Self::STABILIZE => "ESTABILIZADO",

@@ -653,11 +653,6 @@ impl Sim {
         self.contact_at.is_some_and(|t| self.time - t < 12.0)
     }
 
-    /// Last clean, obstacle-free airborne position recorded by the simulator.
-    pub fn last_free_pos(&self) -> [f64; 3] {
-        self.last_free
-    }
-
     /// Returns the drone cleanly to the take-off clearing (free of trees, level hover)
     /// while preserving the active simulator profile and camera parameters.
     pub fn return_to_clearing(&mut self) {
@@ -1497,8 +1492,6 @@ pub fn bench_input(t: f64) -> SimInput {
 // FPV camera
 // ---------------------------------------------------------------------------
 
-/// tan(45°): 90° horizontal field of view (the GPU camera uses the same).
-pub const HFOV_TAN: f64 = 1.0;
 const HAZE: [f64; 3] = [218.0, 222.0, 222.0];
 const ZENITH: [f64; 3] = [46.0, 102.0, 162.0];
 const FOG_M: f64 = 420.0;

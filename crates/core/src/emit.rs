@@ -211,11 +211,6 @@ impl std::fmt::Debug for Request {
     }
 }
 
-/// Recording stays on its own path. Emission never toggles it.
-pub fn recording_coupled() -> bool {
-    false
-}
-
 pub fn vet_endpoint(url: &str) -> Result<Endpoint, Reject> {
     let url = url.trim();
     if url.len() > 300
@@ -2444,11 +2439,6 @@ mod tests {
     use std::sync::Barrier;
 
     const SECRET: &str = "pilot-secret-value";
-
-    #[test]
-    fn recording_stays_independent() {
-        assert!(!recording_coupled());
-    }
 
     #[test]
     fn endpoint_whitelist_accepts_only_loopback_rtmp() {

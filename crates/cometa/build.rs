@@ -2,48 +2,38 @@
 use std::fmt::Write;
 use std::path::Path;
 
-/// The updater replaces only the executable, so the page travels inside it.
-/// `ui/` builds into `assets/ui`; fonts and pictures are shared with the panel.
-const EMBEDDED: [(&str, &str); 3] = [
-    ("assets/ui", ""),
-    ("assets/fonts", "fonts/"),
-    ("assets/grafito", "grafito/"),
+/// The faces that `ui/src/app.css` names.
+const FONTS: [&str; 5] = [
+    "BigShouldersDisplay.woff2",
+    "Geist-Regular.ttf",
+    "Geist-Medium.ttf",
+    "Geist-SemiBold.ttf",
+    "GeistMono-Regular.ttf",
 ];
 
+/// The updater replaces only the executable, so the page travels inside it:
+/// what `ui/` builds into `assets/ui`, and its fonts.
 fn main() {
-    let root = std::env::var("CARGO_MANIFEST_DIR").expect("cargo");
-    let mut table = String::from("pub(super) static EMBEDDED: &[(&str, &[u8])] = &[\n");
-    for (folder, prefix) in EMBEDDED {
-        println!("cargo:rerun-if-changed={folder}");
-        let mut files: Vec<_> = std::fs::read_dir(Path::new(&root).join(folder))
-            .expect("recursos de la interfaz: ejecuta `pnpm build` en ui/")
-            .map(|entry| entry.expect("recurso").path())
-            .filter(|path| {
-                path.extension().is_some_and(|ext| {
-                    [
-                        "html", "js", "mjs", "css", "svg", "png", "jpg", "ttf", "woff2",
-                    ]
-                    .iter()
-                    .any(|kind| ext == *kind)
-                })
-            })
-            // Only the web panel uses Inter, and it brings its own copy.
-            .filter(|path| {
-                !path
-                    .file_stem()
-                    .is_some_and(|name| name.to_string_lossy().starts_with("Inter"))
-            })
-            .collect();
-        files.sort();
-        for path in files {
-            let name = path.file_name().expect("nombre").to_string_lossy();
-            writeln!(
-                table,
-                "    ({:?}, include_bytes!({path:?})),",
-                format!("{prefix}{name}")
+    let assets = Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("cargo")).join("assets");
+    println!("cargo:rerun-if-changed=assets/ui");
+    println!("cargo:rerun-if-changed=assets/fonts");
+    let mut files: Vec<_> = std::fs::read_dir(assets.join("ui"))
+        .expect("recursos de la interfaz: ejecuta `pnpm build` en ui/")
+        .map(|entry| entry.expect("recurso").path())
+        // The licences are text for the About page, not something the page loads.
+        .filter(|path| path.extension().is_some_and(|ext| ext != "md"))
+        .map(|path| {
+            (
+                path.file_name().expect("nombre").to_string_lossy().into(),
+                path,
             )
-            .expect("tabla");
-        }
+        })
+        .chain(FONTS.map(|name| (format!("fonts/{name}"), assets.join("fonts").join(name))))
+        .collect();
+    files.sort();
+    let mut table = String::from("pub(super) static EMBEDDED: &[(&str, &[u8])] = &[\n");
+    for (name, path) in files {
+        writeln!(table, "    ({name:?}, include_bytes!({path:?})),").expect("tabla");
     }
     table.push_str("];\n");
     let out = std::env::var("OUT_DIR").expect("cargo");

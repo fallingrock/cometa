@@ -118,8 +118,8 @@ const data: Data = {
     has('blank') || has('nophotos')
       ? []
       : [0.18, 0.34, 0.5, 0.66, 0.8].map((x, n) => ({
-          src: n % 2 ? 'grafito/Encinar.png' : 'grafito/Embalse.jpg',
-          large: n % 2 ? 'grafito/Encinar.png' : 'grafito/Embalse.jpg',
+          src: n % 2 ? 'demo/great-tit.jpg' : 'grafito/Embalse.jpg',
+          large: n % 2 ? 'demo/great-tit.jpg' : 'grafito/Embalse.jpg',
           at: Math.round(x * LENGTH),
           kind: (['fauna', 'fauna', 'manual', 'trees', 'fire'] as const)[n] ?? 'manual',
           model: n === 2 ? '' : 'MegaDetector v6',

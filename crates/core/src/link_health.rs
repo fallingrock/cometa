@@ -14,17 +14,6 @@ pub enum LinkQuality {
     Poor,
 }
 
-impl LinkQuality {
-    pub fn label_es(self) -> &'static str {
-        match self {
-            LinkQuality::Unknown => "SIN DATOS",
-            LinkQuality::Good => "BUENO",
-            LinkQuality::Fair => "REGULAR",
-            LinkQuality::Poor => "MALO",
-        }
-    }
-}
-
 /// Métricas de red/video disponibles para el HUD y el diagnóstico.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct LinkHealth {
@@ -122,25 +111,6 @@ impl LinkHealth {
             keyframe_age_s,
         }
     }
-
-    /// Texto corto para el chip del HUD (nunca inventa ceros).
-    pub fn chip_es(&self, fps: f32) -> String {
-        let mut parts = Vec::new();
-        if let Some(age) = self.age_s {
-            parts.push(format!("{:.0} ms", age * 1000.0));
-        }
-        if let Some(hz) = self.stat_hz {
-            parts.push(format!("{hz:.0} Hz"));
-        }
-        if fps > 0.0 {
-            parts.push(format!("{fps:.0} fps"));
-        }
-        if parts.is_empty() {
-            "—".into()
-        } else {
-            parts.join(" · ")
-        }
-    }
 }
 
 #[cfg(test)]
@@ -151,7 +121,6 @@ mod tests {
     fn unknown_without_data() {
         let h = LinkHealth::evaluate(None, None, None, 0, 0, 0, 0, 0, None, None);
         assert_eq!(h.quality, LinkQuality::Unknown);
-        assert_eq!(h.chip_es(0.0), "—");
     }
 
     #[test]
@@ -169,8 +138,6 @@ mod tests {
             Some(5.0),
         );
         assert_eq!(h.quality, LinkQuality::Good);
-        assert_eq!(h.chip_es(30.0), "20 ms · 50 Hz · 30 fps");
-        assert_eq!(h.quality.label_es(), "BUENO");
     }
 
     #[test]

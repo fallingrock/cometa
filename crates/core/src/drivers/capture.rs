@@ -419,20 +419,6 @@ impl CaptureSource {
         )
     }
 
-    /// When the current effective phase started. Used only for diagnostics/UI.
-    pub fn phase_since(&self) -> Option<std::time::Instant> {
-        let now = std::time::Instant::now();
-        let state = *crate::sync::lock(&self.phase);
-        if self.stop.load(Ordering::Acquire) {
-            return Some(state.since);
-        }
-        match state.effective(now) {
-            CapturePhase::Gap => state.last_frame.map(|t| t + GAP_AFTER),
-            CapturePhase::Lost => Some(state.last_frame.map_or(state.since, |t| t + LOST_AFTER)),
-            _ => Some(state.since),
-        }
-    }
-
     pub fn stop(&mut self) {
         crate::logbuf::info(
             "capture",

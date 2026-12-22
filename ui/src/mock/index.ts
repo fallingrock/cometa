@@ -369,7 +369,7 @@ async function picture(channel: number, src: string, w: number, h: number) {
   setInterval(() => feed(out.buffer), 200)
 }
 const LAKE = 'grafito/Embalse.jpg'
-if (!has('novideo') && !mav) picture(MAIN, has('forest') ? 'grafito/Encinar.png' : LAKE, 1280, 720)
+if (!has('novideo') && !mav) picture(MAIN, LAKE, 1280, 720)
 if (has('inset')) picture(INSET, LAKE, 640, 360)
 if (query.get('page') === 'flights') picture(REPLAY, LAKE, 960, 540)
 

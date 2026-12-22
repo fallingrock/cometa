@@ -28,7 +28,6 @@ pub const MAX_TOOL_CALLS: usize = 2;
 pub const MAX_ARG_BYTES: usize = 64;
 pub const MAX_RESULT_BYTES: usize = 4 * 1024;
 
-pub const MODEL_FILE: &str = "ggml-base-q5_1.bin";
 pub const MODEL_REL: &str = "whisper/ggml-base-q5_1.bin";
 pub const MODEL_BYTES: u64 = 59_707_625;
 pub const MODEL_SHA256: &str = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898";
@@ -514,56 +513,6 @@ pub fn has_precise_decimal(text: &str) -> bool {
     false
 }
 
-pub fn tool_schemas() -> Value {
-    json!({
-        "tools": [
-            {
-                "name": "enaire_zone",
-                "parameters": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["at"],
-                    "properties": {
-                        "at": { "type": "string", "enum": ["drone", "pilot"] }
-                    }
-                }
-            },
-            {
-                "name": "weather_now",
-                "parameters": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {}
-                }
-            },
-            {
-                "name": "adsb_nearby",
-                "parameters": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {}
-                }
-            },
-            {
-                "name": "last_flight",
-                "parameters": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {}
-                }
-            },
-            {
-                "name": "settings_snapshot",
-                "parameters": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {}
-                }
-            }
-        ]
-    })
-}
-
 pub fn interpret(utterance: &str, facts: &Facts) -> Turn {
     let norm = normalize(utterance);
     if norm.is_empty() {
@@ -1046,10 +995,6 @@ fn is_cancelled(cancel: Option<&AtomicBool>) -> bool {
     cancel.is_some_and(|flag| flag.load(Ordering::SeqCst))
 }
 
-pub fn transcribe_pcm(path: &Path, pcm: &[f32], language: Option<&str>) -> Result<String, String> {
-    transcribe_pcm_with_cancel(path, pcm, language, None)
-}
-
 pub fn transcribe_pcm_with_cancel(
     path: &Path,
     pcm: &[f32],
@@ -1417,11 +1362,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_rejects_extra_fields_and_long_args() {
-        let schemas = tool_schemas();
-        for tool in schemas["tools"].as_array().unwrap() {
-            assert_eq!(tool["parameters"]["additionalProperties"], false);
-        }
+    fn tools_reject_extra_fields_and_long_args() {
         let facts = Facts {
             weather: "calm".into(),
             wind_ms: Some(3),

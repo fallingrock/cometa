@@ -69,9 +69,6 @@ pub const RESYNC_AFTER_S: f64 = 6.0;
 pub const RESYNC_RETRY_S: f64 = 2.0;
 pub const RF_PROBE_PERIOD_S: f64 = 5.0;
 pub const DRONE_GONE_TIMEOUT_S: f64 = 20.0;
-pub const BATT_AUTO_LAND_SOC: u8 = 12;
-pub const GEOFENCE_ALT_M: f64 = 60.0;
-pub const GEOFENCE_DIST_M: f64 = 60.0;
 pub const NO_VIDEO_WARN_S: f64 = 15.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

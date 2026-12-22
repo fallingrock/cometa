@@ -94,11 +94,6 @@ impl PadMap {
             .fold(0, |mask, (bit, _)| mask | bit);
         Some((sticks, buttons))
     }
-
-    /// Every XInput mask this map gives.
-    pub fn masks(&self) -> u16 {
-        self.buttons.iter().fold(0, |mask, (bit, _)| mask | bit)
-    }
 }
 
 /// A connected controller, for the controller tab.

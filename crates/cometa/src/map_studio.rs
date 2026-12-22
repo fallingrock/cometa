@@ -1,7 +1,6 @@
 //! The state of the maps page that is not the view: the flight plan and what was
 //! computed about it, the two sides of the comparison and the vegetation analysis.
 pub(crate) mod bundled;
-pub(crate) mod controls;
 pub(crate) mod plans;
 pub(crate) mod survey;
 use crate::i18n::t;
@@ -34,7 +33,8 @@ pub(crate) struct Forest {
 
 pub struct MapStudio {
     pub open: bool,
-    pub split_x: f32,
+    /// Where the curtain between the two sides of a comparison is, in percent.
+    pub split: f64,
     pub compare_a: Option<String>,
     pub compare_b: Option<String>,
     pub selected_point: Option<usize>,
@@ -83,7 +83,7 @@ impl Default for MapStudio {
         }
         Self {
             open: false,
-            split_x: 0.5,
+            split: 50.,
             compare_a: None,
             compare_b: None,
             selected_point: None,

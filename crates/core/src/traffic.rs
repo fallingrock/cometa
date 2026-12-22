@@ -65,8 +65,6 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(1);
 pub const FETCH_TIMEOUT: Duration = Duration::from_secs(1);
 pub const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_AIRCRAFT: usize = 2_000;
-/// Este núcleo no sigue redirecciones.
-pub const FOLLOWS_REDIRECTS: bool = false;
 
 /// Host de nube permitido solo con opt-in. No hay clave en el binario.
 pub const CLOUD_SUFFIX: &str = "adsb.lol";

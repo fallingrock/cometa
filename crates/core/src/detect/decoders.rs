@@ -32,25 +32,7 @@ pub struct Letterbox {
     pub frame_h: u32,
 }
 
-impl Letterbox {
-    pub fn from_preprocess(
-        r: f64,
-        dw: i32,
-        dh: i32,
-        input: u32,
-        frame_w: u32,
-        frame_h: u32,
-    ) -> Self {
-        Self {
-            ratio: r,
-            pad_x: f64::from(dw),
-            pad_y: f64::from(dh),
-            input,
-            frame_w,
-            frame_h,
-        }
-    }
-}
+impl Letterbox {}
 
 /// Instancia de segmentación ya recortada al fotograma.
 #[derive(Clone, Debug, PartialEq)]

@@ -16,7 +16,7 @@
 //! redondeadas a 2 decimales). No se guardan claves; el soporte de clave comercial
 //! local (nunca argv/repo/log) queda fuera de este núcleo.
 //!
-//! La **demo** ([`demo_data`]/[`demo_state`]) es puramente sintética: no tiene
+//! La **demo** ([`demo_data`]) es puramente sintética: no tiene
 //! cliente HTTP ni URL, así que no puede hacer red.
 
 use std::collections::HashMap;
@@ -287,11 +287,6 @@ pub fn demo_data(now: i64) -> WeatherData {
             weather_code: Some(1),
         },
     }
-}
-
-/// La demo siempre se etiqueta `Demo`, nunca `Fresh`/`Stale`.
-pub fn demo_state() -> WeatherState {
-    WeatherState::Demo
 }
 
 // ---------------------------------------------------------------------------
@@ -727,22 +722,6 @@ pub fn save_cache(path: &Path, data: &WeatherData) -> std::io::Result<()> {
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?
         + "\n";
     crate::cred::atomic_write_text(path, &text)
-}
-
-/// Refresco síncrono con la configuración por defecto.
-pub fn maybe_refresh(
-    enabled: bool,
-    cache_path: &Path,
-    latitude: f64,
-    longitude: f64,
-) -> WeatherState {
-    maybe_refresh_with(
-        &WeatherConfig::default(),
-        enabled,
-        cache_path,
-        latitude,
-        longitude,
-    )
 }
 
 /// Refresco síncrono con configuración inyectable (pruebas/entornos).
@@ -1284,15 +1263,12 @@ Content-Length: {}\r\nConnection: close\r\n\r\n{}",
     fn demo_is_synthetic_and_never_http() {
         let now = 1_800_000_000;
         let data = demo_data(now);
-        assert_eq!(demo_state(), WeatherState::Demo);
-        assert_eq!(demo_state().code(), "demo");
         assert!((data.icon.wind_10m.speed_ms - 3.0).abs() < 0.2);
         assert!((data.icon.wind_10m.gust_ms.unwrap() - 4.1).abs() < 0.1);
         assert_eq!(data.icon.wind_10m.direction_deg, Some(250.0));
         assert!(!assess(&data).warning, "demo ~3 m/s no debe avisar");
         // La demo no tiene campos de red ni URL: es pura por construcción.
         assert_eq!(data.state(now), WeatherState::Fresh);
-        assert_eq!(demo_state(), WeatherState::Demo, "la UI la etiqueta Demo");
     }
 
     #[test]

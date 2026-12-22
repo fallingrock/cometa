@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, io::Read, path::Path, sync::OnceLock, time::Duration};
 
-pub const SOURCE_PAGE: &str = "https://aip.enaire.es/AIP/UAS-es.html";
 pub const DRONES_PAGE: &str = "https://drones.enaire.es/";
 const MAX_ZIP: u64 = 32 * 1024 * 1024;
 /// `ZGUAS_Infra.json` pesa ~98 MB sin comprimir.
@@ -1405,14 +1404,6 @@ impl ZoneState {
     }
 }
 
-/// Los cuatro estados exigen confirmación antes de subir. Ninguno la salta.
-pub fn upload_needs_explicit_confirm(state: ZoneState) -> bool {
-    matches!(
-        state,
-        ZoneState::Unchecked | ZoneState::Review | ZoneState::Published | ZoneState::Incomplete
-    )
-}
-
 /// Extremo de un tramo, ya cuantizado al hashear. `alt_m` es la altura del plan.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SealPoint {
@@ -1979,98 +1970,6 @@ fn intervals_overlap(h0: f64, h1: f64, uncertainty: f64, lower: f64, upper: Opti
     lo <= top && hi >= lower
 }
 
-#[derive(Debug, Clone)]
-pub struct Rendered {
-    pub view: crate::atlas::cartography::View,
-    pub rgba: Vec<u8>,
-}
-
-/// Rasteriza las zonas visibles con tiny-skia para una vista de mapa.
-/// Devuelve la vista realmente pintada (puede reducirse si supera 4096×2560).
-pub fn render_overlay(
-    data: &Dataset,
-    show: [bool; 3],
-    view: crate::atlas::cartography::View,
-    dpi_scale: f32,
-) -> Option<Rendered> {
-    use crate::atlas;
-    use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
-    if !(1.0..=crate::atlas::packs::WORLD + 1.).contains(&view.span)
-        || view.width == 0
-        || view.height == 0
-    {
-        return None;
-    }
-    let fit = (4096. / view.width as f64)
-        .min(2560. / view.height as f64)
-        .min(1.);
-    let width = (view.width as f64 * fit).round().max(1.) as u32;
-    let height = (view.height as f64 * fit).round().max(1.) as u32;
-    let view = crate::atlas::cartography::View {
-        center: view.center,
-        span: view.span,
-        width,
-        height,
-    };
-    let mut canvas = Pixmap::new(width, height)?;
-    let scale = width as f64 / view.span;
-    let to_px = |[x, y]: [f64; 2]| {
-        [
-            (width as f64 * 0.5 + (x - view.center[0]) * scale) as f32,
-            (height as f64 * 0.5 + (view.center[1] - y) * scale) as f32,
-        ]
-    };
-    let stroke = Stroke {
-        width: (1.5 * dpi_scale.clamp(1.0, 3.0) * fit as f32).max(1.0),
-        ..Default::default()
-    };
-    for zone in data.show(show) {
-        let [x0, y0, x1, y1] = zone.bbox;
-        let a = to_px(atlas::project([y1, x0]));
-        let b = to_px(atlas::project([y0, x1]));
-        if b[0] < 0. || b[1] < 0. || a[0] > width as f32 || a[1] > height as f32 {
-            continue;
-        }
-        let mut path = PathBuilder::new();
-        let mut any = false;
-        for ring in &zone.rings {
-            for (i, &[lon, lat]) in ring.iter().enumerate() {
-                let [px, py] = to_px(atlas::project([lat, lon]));
-                if i == 0 {
-                    path.move_to(px, py);
-                } else {
-                    path.line_to(px, py);
-                }
-                any = true;
-            }
-            path.close();
-        }
-        if !any {
-            continue;
-        }
-        let Some(path) = path.finish() else {
-            continue;
-        };
-        let [r, g, b] = zone.layer.rgb();
-        let mut fill = Paint::default();
-        fill.set_color(Color::from_rgba8(r, g, b, 32));
-        canvas.fill_path(&path, &fill, FillRule::EvenOdd, Transform::identity(), None);
-        let mut edge = Paint::default();
-        edge.set_color(Color::from_rgba8(r, g, b, 190));
-        canvas.stroke_path(&path, &edge, &stroke, Transform::identity(), None);
-    }
-    let mut rgba = canvas.take();
-    for px in rgba.as_chunks_mut::<4>().0 {
-        let a = px[3];
-        if a > 0 && a < 255 {
-            px[0] = (px[0] as u16 * 255 / a as u16).min(255) as u8;
-            px[1] = (px[1] as u16 * 255 / a as u16).min(255) as u8;
-            px[2] = (px[2] as u16 * 255 / a as u16).min(255) as u8;
-        }
-    }
-    Some(Rendered { view, rgba })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2561,7 +2460,6 @@ mod tests {
             assert!(official_zip_url(layer.url()), "{}", layer.url());
             assert!(!layer.url().to_ascii_lowercase().contains("servais"));
         }
-        assert!(official_zip_url(SOURCE_PAGE));
         assert!(DRONES_PAGE.starts_with("https://drones.enaire.es"));
         assert!(!DRONES_PAGE.to_ascii_lowercase().contains("servais"));
         assert!(!official_zip_url(
@@ -2627,19 +2525,6 @@ mod tests {
             downloaded: &data.downloaded,
             fingerprint,
             discarded: data.discarded,
-        }
-    }
-
-    #[test]
-    fn every_zone_state_asks_for_an_explicit_upload_confirm() {
-        for state in [
-            ZoneState::Unchecked,
-            ZoneState::Review,
-            ZoneState::Published,
-            ZoneState::Incomplete,
-        ] {
-            assert!(upload_needs_explicit_confirm(state));
-            assert!(!state.log_token().is_empty());
         }
     }
 
@@ -2760,25 +2645,6 @@ mod tests {
             rings: vec![outer],
             bbox,
         }
-    }
-
-    #[test]
-    fn overlay_paints_visible_zones_and_respects_layer_filter() {
-        let zone = zone_box(
-            &[(-4., 40.), (-2., 40.), (-2., 42.), (-4., 42.), (-4., 40.)],
-            Layer::Aero,
-        );
-        let data = Dataset::make(vec![zone], String::new(), String::new(), 0);
-        let view = crate::atlas::cartography::View {
-            center: crate::atlas::project([41., -3.]),
-            span: 400_000.,
-            width: 400,
-            height: 400,
-        };
-        let shown = render_overlay(&data, [true, true, true], view, 1.).unwrap();
-        assert!(shown.rgba.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
-        let hidden = render_overlay(&data, [false, true, true], view, 1.).unwrap();
-        assert!(hidden.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 0));
     }
 
     #[test]

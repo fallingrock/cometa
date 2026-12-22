@@ -254,10 +254,6 @@ fn parse_into(buf: &[u8], recurse: bool, depth: u8, out: &mut Vec<DumlPacket>) {
     }
 }
 
-pub fn parse_all(buf: &[u8]) -> Vec<DumlPacket> {
-    parse_frames(buf, true)
-}
-
 /// Decoder incremental acotado de tramas DUML v1 (notificaciones BLE fragmentadas).
 pub struct DumlStreamDecoder {
     max_buffer: usize,

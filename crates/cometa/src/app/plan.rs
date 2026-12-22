@@ -3,7 +3,7 @@
 use super::*;
 use crate::bridge::{slice, Answer, Args, Host, Loan, Zone, DONE};
 use crate::i18n::{fill, text};
-use crate::map_studio::{controls, plans, plans::Change, Forest, MapStudio};
+use crate::map_studio::{plans, plans::Change, Forest, MapStudio};
 use cometa_core::atlas::{self, vegetation, Layer, Sheet};
 use cometa_core::enaire;
 use cometa_core::mission_plan::{
@@ -220,7 +220,7 @@ fn compare(app: &mut CometaApp) -> Value {
     json!({
         "a": studio.compare_a,
         "b": studio.compare_b,
-        "split": (studio.split_x * 100.).round(),
+        "split": studio.split,
         "sheets": studio.sheets.iter().map(sheet_card).collect::<Vec<_>>(),
     })
 }
@@ -311,12 +311,14 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             *side = Some(source.into());
         }
         "compare.split" => {
-            studio.split_x = match args.num("step") {
+            let to = match args.num("step") {
                 Ok(step) => {
-                    controls::step_split(studio.split_x, step.signum() as f32, args.bool("coarse")?)
+                    let by = if args.bool("coarse")? { 10. } else { 1. };
+                    studio.split + step.signum() * by
                 }
-                Err(_) => (args.num("to")?.round().clamp(5., 95.) / 100.) as f32,
+                Err(_) => args.num("to")?.round(),
             };
+            studio.split = to.clamp(5., 95.);
         }
         "forest.analyze" => {
             let id = args.str("sheet")?;

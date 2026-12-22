@@ -1281,14 +1281,6 @@ impl WifiConnection {
         self.local_ip.clone()
     }
 
-    /// Interfaz Wi-Fi usada en macOS (p. ej. en0); None en el resto.
-    pub fn mac_device(&self) -> Option<String> {
-        match &*self.kind.lock().unwrap() {
-            Kind::Mac(state) => Some(state.device.clone()),
-            _ => None,
-        }
-    }
-
     /// Restaura los perfiles pausados y la red previa. SIEMPRE llamar al cerrar.
     pub fn close(&mut self) {
         let mut kind = self.kind.lock().unwrap();

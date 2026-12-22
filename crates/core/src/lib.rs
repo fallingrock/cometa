@@ -83,5 +83,4 @@ pub use sticks::GamepadReading;
 
 /// Marca y versión de la app (Cometa a secas; el paquete/carpeta de datos es cometa-rs, alias de compatibilidad).
 pub const APP_NAME: &str = "Cometa";
-pub const TAGLINE: &str = "Control de vuelo para el DJI Neo";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

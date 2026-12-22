@@ -8,8 +8,7 @@
 //! devuelve la sesión real solo si se pide explícitamente (banca UDP loopback).
 
 use crate::driver::{Capabilities, DriverSession, DroneDriver};
-use crate::session::{Session, SessionConfig, Shared};
-use std::sync::Arc;
+use crate::session::{Session, SessionConfig};
 
 /// Driver de prueba (banca/loopback): misma sesión real del Neo, sin exigir
 /// BLE/Wi-Fi previos — el operador entra a mano por UDP (el camino de
@@ -44,12 +43,6 @@ impl DroneDriver for TestDriver {
 /// Sesión de test: el `Session` real del Neo (mismo motor verificado).
 pub type TestSession = Session;
 
-/// Acceso directo al `Shared` de una sesión de test (los tests de banca lo usan
-/// para inyectar OSD sintético, igual que `controller.rs` en modo demo).
-pub fn shared_of(s: &TestSession) -> Arc<Shared> {
-    s.shared()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,6 +50,7 @@ mod tests {
     use crate::session::{LogSink, SessionConfig};
     use crate::sticks::NullSticks;
     use std::path::PathBuf;
+    use std::sync::Arc;
 
     fn cfg() -> SessionConfig {
         let dir = std::env::temp_dir().join(format!("cometa-driver-test-{}", std::process::id()));

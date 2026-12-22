@@ -188,15 +188,6 @@ impl Guide {
         ))
     }
 
-    /// True only between actual entry and exit events, never on a transfer.
-    /// No interpolated position can finish a strip in the replay.
-    pub fn sweeping_at(&self, at: f64) -> bool {
-        self.task == Task::Search
-            && (0.0..=self.elapsed).contains(&at)
-            && self.entered_at.partition_point(|&t| t <= at)
-                > self.completed_at.partition_point(|&t| t <= at)
-    }
-
     pub fn search_area(&self) -> Option<SearchArea> {
         (self.task == Task::Search).then_some(self.area)
     }
@@ -538,11 +529,7 @@ mod tests {
                 assert_eq!(search.search_outline(), Some(area.outline()));
                 assert_eq!(search.search_strips().count(), total);
                 for (i, &t) in search.completed_at.iter().enumerate() {
-                    let start = search.entered_at[i];
-                    assert!(!search.sweeping_at(start - 0.001));
-                    assert!(search.sweeping_at(start));
-                    assert!(search.sweeping_at(t - 0.001));
-                    assert!(!search.sweeping_at(t));
+                    assert!(search.entered_at[i] < t);
                     assert_eq!(search.coverage_at(t - 0.001), Some((i, total)));
                     assert_eq!(search.coverage_at(t), Some((i + 1, total)));
                 }

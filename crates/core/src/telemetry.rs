@@ -1,5 +1,5 @@
-//! Helpers puros de telemetría para el HUD (sin UI ni sockets): velocidad, distancia, rumbo,
-//! etiquetas en español y escritor CSV a 5 Hz. Port de `ally_neo/telemetry.py`.
+//! Helpers puros de telemetría (sin UI ni sockets): velocidad, distancia, rumbo y
+//! escritor CSV a 5 Hz. Port de `ally_neo/telemetry.py`.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -45,67 +45,6 @@ pub fn distance_to_home_m(osd: Option<&Osd>, home: Option<&HomePoint>) -> Option
 /// Yaw normalizado a 0..359.9 grados.
 pub fn heading_deg(osd: Option<&Osd>) -> Option<f64> {
     osd.map(|o| o.yaw.rem_euclid(360.0))
-}
-
-pub fn compass_label(deg: Option<f64>) -> &'static str {
-    let Some(deg) = deg else { return "—" };
-    let names = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
-    let idx = ((deg.rem_euclid(360.0) / 45.0 + 0.5) as usize) % 8;
-    names[idx]
-}
-
-/// Nombre corto en español de cada estado del controlador (≤ 13 letras).
-pub fn mode_es(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "Manual" => "MANUAL",
-        "Atti" => "ATTI",
-        "Atti_CL" => "ATTI CL",
-        "Atti_Hover" => "ATTI FIJO",
-        "Hover" => "ESTÁTICO",
-        "GPS_Brake" => "GPS FRENO",
-        "GPS_Atti" => "GPS",
-        "GPS_CL" => "GPS CL",
-        "GPS_HomeLock" => "GPS HOME",
-        "GPS_HotPoint" => "ÓRBITA",
-        "AssistedTakeoff" | "AutoTakeoff" => "DESPEGANDO",
-        "AutoLanding" | "AttiLanding" => "ATERRIZANDO",
-        "NaviGo" => "RUTA",
-        "GoHome" => "VOLVIENDO",
-        "ClickGo" => "IR A PUNTO",
-        "Joystick" => "JOYSTICK",
-        "FPV" => "FPV",
-        "SPORT" => "SPORT",
-        "NOVICE" => "PRINCIPIANTE",
-        "FORCE_LANDING" => "ATERR. FORZADO",
-        _ => return None,
-    })
-}
-
-/// Estado del controlador para el chip: 'GoHome' → 'VOLVIENDO'; uno desconocido se trocea
-/// ('GPS_NewMode' → 'GPS NEW MODE') y se corta por palabra si es largo.
-pub fn mode_label(name: &str, limit: usize) -> String {
-    if let Some(es) = mode_es(name) {
-        return es.to_string();
-    }
-    // Inserta espacio en los bordes camelCase minúscula→MAYÚSCULA, como el regex del original.
-    let mut spaced = String::new();
-    let chars: Vec<char> = name.chars().collect();
-    for (i, &c) in chars.iter().enumerate() {
-        if i > 0 && c.is_ascii_uppercase() && chars[i - 1].is_ascii_lowercase() {
-            spaced.push(' ');
-        }
-        spaced.push(if c == '_' { ' ' } else { c });
-    }
-    let mut label = spaced.to_uppercase();
-    if label.chars().count() > limit {
-        let cut: String = label.chars().take(limit).collect();
-        label = match cut.rfind(' ') {
-            Some(pos) => cut[..pos].to_string(),
-            None => cut,
-        };
-        label.push('…');
-    }
-    label
 }
 
 /// mm:ss (o h:mm:ss) para el tiempo de vuelo.
@@ -325,25 +264,6 @@ mod tests {
         let d = haversine_m(40.4168, -3.7038, 40.4172, -3.7040);
         assert!((d - 48.0).abs() < 3.0, "d={d}");
         assert_eq!(haversine_m(0.0, 0.0, 0.0, 0.0), 0.0);
-    }
-
-    #[test]
-    fn compass_labels() {
-        assert_eq!(compass_label(Some(0.0)), "N");
-        assert_eq!(compass_label(Some(275.0)), "O");
-        assert_eq!(compass_label(Some(45.0)), "NE");
-        assert_eq!(compass_label(Some(359.0)), "N");
-        assert_eq!(compass_label(None), "—");
-    }
-
-    #[test]
-    fn mode_labels() {
-        assert_eq!(mode_label("GoHome", 14), "VOLVIENDO");
-        assert_eq!(mode_label("GPS_NewMode", 14), "GPS NEW MODE");
-        assert_eq!(mode_label("AssistedTakeoff", 14), "DESPEGANDO");
-        let long = mode_label("SomeVeryLongUnknownModeName", 14);
-        assert!(long.ends_with('…'));
-        assert!(long.chars().count() <= 15);
     }
 
     #[test]

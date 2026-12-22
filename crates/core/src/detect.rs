@@ -1614,12 +1614,6 @@ impl DetectionService {
         }
     }
 
-    /// FAUNA multi-modelo: sustituye el detector. Se llama con el worker parado
-    /// (apply(false) antes); la carga real del modelo nuevo es perezosa.
-    pub fn set_detector(&self, detector: Arc<dyn Detector>) {
-        self.set_detectors(vec![detector]);
-    }
-
     /// Instala la lista de modelos. El llamante debe haber parado el worker
     /// antes (`apply(false)`), porque DirectML no admite dos sesiones vivas.
     pub fn set_detectors(&self, detectors: Vec<Arc<dyn Detector>>) {
@@ -1639,14 +1633,6 @@ impl DetectionService {
             .iter()
             .map(|d| d.provider())
             .collect()
-    }
-
-    /// Modelo activo (el primero), para el badge del HUD y el selector.
-    pub fn detector_provider(&self) -> String {
-        crate::sync::lock(&self.detectors)
-            .first()
-            .map(|d| d.provider())
-            .unwrap_or_default()
     }
 
     /// Warm an explicit selection. Do not retain obsolete queued models.
