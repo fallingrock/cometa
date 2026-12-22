@@ -224,6 +224,15 @@ impl TelemetryCsv {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_sink(sink: impl Write + Send + 'static) -> Self {
+        Self {
+            path: PathBuf::new(),
+            fh: crate::bgwriter::BgWriter::new(sink, 16),
+            layout: CsvLayout::Full,
+        }
+    }
+
     /// Fila desde el snapshot de sesión (mismos campos y orden que el original).
     pub fn write(&mut self, snap: &crate::session::Snapshot) -> std::io::Result<()> {
         let current = current_measurement(recording_age_s(snap));

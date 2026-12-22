@@ -1758,6 +1758,14 @@ impl State {
     }
 }
 
+/// Closing a writer waits for the disk (up to 2 s): never on the flight thread.
+/// If no thread can be spawned the writer is dropped here, as before.
+fn close_off_thread(close: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new()
+        .name("cometa-close".into())
+        .spawn(close);
+}
+
 struct Engine {
     sh: Arc<Shared>,
     stop: Arc<AtomicBool>,
@@ -2786,7 +2794,7 @@ impl Engine {
         };
         if let Some(path) = csv_req {
             if let Some(csv) = self.csv.take() {
-                drop(csv);
+                close_off_thread(move || drop(csv));
             }
             if let Some(p) = path {
                 match TelemetryCsv::new(&p) {
@@ -2799,7 +2807,6 @@ impl Engine {
         if let Some(path) = cap_req {
             let old = self.link.capture.take();
             if let Some(mut old) = old {
-                old.close();
                 self.log(&format!(
                     "[capture] closed name={} packets={} kb={} max_size_reached={}",
                     old.path_name(),
@@ -2807,6 +2814,7 @@ impl Engine {
                     old.bytes / 1024,
                     old.full
                 ));
+                close_off_thread(move || old.close());
             }
             if let Some(p) = path {
                 match PcapWriter::new(&p) {
@@ -5716,6 +5724,33 @@ mod safety_tests {
                 .filter(|l| l.text.contains("link_lost_s>8"))
                 .count(),
             3
+        );
+    }
+
+    #[test]
+    fn switching_off_the_csv_never_waits_for_a_stalled_disk() {
+        struct Stalled;
+        impl std::io::Write for Stalled {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                std::thread::sleep(Duration::from_secs(1));
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut eng = ready_engine(Arc::new(NullSticks));
+        let mut csv = TelemetryCsv::with_sink(Stalled);
+        csv.write(&eng.snapshot_now()).unwrap();
+        eng.csv = Some(csv);
+        crate::sync::lock(&eng.sh.controls).csv_request = Some(None);
+        let t0 = Instant::now();
+        eng.apply_control_requests();
+        assert!(eng.csv.is_none());
+        assert!(
+            t0.elapsed() < Duration::from_millis(200),
+            "flight thread waited {:?}",
+            t0.elapsed()
         );
     }
 
