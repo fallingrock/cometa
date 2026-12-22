@@ -1,6 +1,9 @@
 import { useState } from 'preact/hooks'
 import { Chart, type Point } from '../kit/Chart'
-import { Segmented } from '../kit/controls'
+import { Button, Segmented } from '../kit/controls'
+import { Empty, Fact, Note, Page, Section } from '../kit/layout'
+import { item, Progress, Rows } from '../kit/lists'
+import { Sure } from '../kit/overlay'
 import { meters } from '../lib/format'
 import { MapTools, MapView, type Place } from '../map/MapView'
 import { Everyone } from '../map/Pin'
@@ -79,11 +82,70 @@ function Charts() {
   )
 }
 
+function Pieces() {
+  const [here, setHere] = useState(3)
+  const [asking, setAsking] = useState(false)
+  return (
+    <div class="flex h-full">
+      <Page title="Piezas" tools={<Button onClick={() => setAsking(true)}>Borrar</Button>}>
+        <div class="grid grid-cols-2 gap-10">
+          <Rows items={Array.from({ length: 5000 }, (_, i) => i)} height={64} label="Lista" class="h-120">
+            {(n) => (
+              <button type="button" class={item(n === here)} onClick={() => setHere(n)}>
+                <span class="flex-1">
+                  <span class="block font-medium">Vuelo {n + 1}</span>
+                  <span class="block text-paper-2 text-sm">18 dic 2026, 07:20</span>
+                </span>
+                <span class="text-paper-2 tabular-nums">04:32</span>
+              </button>
+            )}
+          </Rows>
+          <div>
+            <Section title="Trabajo en curso">
+              <div class="grid gap-4 pt-4">
+                <Progress label="España, detalle medio" detail="312 MB de 806 MB" value={0.387} />
+                <Progress label="Comprobando el archivo" value={null} />
+                <Progress label="Terminado" detail="100 %" value={1} />
+              </div>
+            </Section>
+            <Section title="Ficha">
+              <dl>
+                <Fact label="Altura máxima">32,7 m</Fact>
+                <Fact label="Batería al aterrizar" tone="warn">
+                  18 %
+                </Fact>
+              </dl>
+            </Section>
+            <Note tone="warn" title="Falta espacio en el disco">
+              Este mapa ocupa 1,2 GB y quedan 800 MB.
+            </Note>
+            <Empty icon="history" title="Aún no hay vuelos">
+              Cuando vueles con Cometa, cada vuelo aparecerá aquí.
+            </Empty>
+          </div>
+        </div>
+      </Page>
+      {asking && (
+        <Sure
+          title="Borrar el mapa de España"
+          yes="Borrar el mapa"
+          onYes={() => setHere(0)}
+          onClose={() => setAsking(false)}
+        >
+          <p>Se liberan 806 MB. Puedes descargarlo otra vez cuando quieras.</p>
+        </Sure>
+      )}
+    </div>
+  )
+}
+
 /** Every shared piece on one screen: `?mock=…&page=kit`. It never reaches the app. */
 export default function KitPage() {
   const [base, setBase] = useState<Base>('streets')
   const [relief, setRelief] = useState('yes')
-  if (new URLSearchParams(location.search).get('at') === 'charts')
+  const at = new URLSearchParams(location.search).get('at')
+  if (at === 'pieces') return <Pieces />
+  if (at === 'charts')
     return (
       <main class="h-full overflow-y-auto">
         <Charts />

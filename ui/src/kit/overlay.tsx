@@ -1,6 +1,8 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
 import { cx } from '../lib/format'
+import { t } from '../lib/t'
+import { Button } from './controls'
 
 /** Layers opened by the page itself. Esc closes the last one before it reaches the core. */
 const layers: (() => void)[] = []
@@ -56,6 +58,48 @@ export function Dialog({
         <div class="flex shrink-0 flex-wrap justify-end gap-2 px-7 pt-5 pb-6">{actions}</div>
       </div>
     </dialog>
+  )
+}
+
+/** Asks before something that cannot be undone. The focus starts on the way back. */
+export function Sure({
+  title,
+  children,
+  yes,
+  onYes,
+  onClose,
+}: {
+  title: string
+  /** What is lost and what is not. */
+  children?: ComponentChildren
+  /** Says what it does: «Borrar el mapa», never «Aceptar». */
+  yes: string
+  onYes: () => void
+  onClose: () => void
+}) {
+  return (
+    <Dialog
+      title={title}
+      onClose={onClose}
+      actions={
+        <>
+          <Button autofocus onClick={onClose}>
+            {t('Cancelar')}
+          </Button>
+          <Button
+            kind="danger"
+            onClick={() => {
+              onClose()
+              onYes()
+            }}
+          >
+            {yes}
+          </Button>
+        </>
+      }
+    >
+      {children}
+    </Dialog>
   )
 }
 
