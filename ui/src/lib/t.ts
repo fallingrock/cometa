@@ -7,7 +7,7 @@ export const LANGUAGES = {
   de: 'Deutsch',
   ru: 'Русский',
   ca: 'Català',
-  zh: '中文',
+  zh: '简体中文',
 } as const
 export type Lang = keyof typeof LANGUAGES
 
@@ -24,9 +24,12 @@ export function t(text: string, ...args: (string | number)[]): string {
   return args.length ? found.replace(/~/g, () => String(args[next++] ?? '~')) : found
 }
 
+/** A text that waits in a table and goes through `t` when it is drawn. `test/texts.test.ts` checks both. */
+export const msg = (text: string) => text
+
 export async function setLanguage(next: Lang) {
   if (next !== 'es') {
-    const answer = await fetch(`/i18n/${next}.json${location.search}`)
+    const answer = await fetch(`i18n/${next}.json`)
     catalog.value = answer.ok ? await answer.json() : {}
   } else {
     catalog.value = {}

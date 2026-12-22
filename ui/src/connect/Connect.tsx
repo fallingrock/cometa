@@ -1,13 +1,13 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import relief from '../assets/relief.svg'
-import { ask, useSlice } from '../bridge/client'
+import { ask, slice, useSlice } from '../bridge/client'
 import { Button, Choices, Field, Segmented, Select, Switch } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Note, TEXT } from '../kit/layout'
-import { cx } from '../lib/format'
-import { t } from '../lib/t'
+import { cx, figure } from '../lib/format'
+import { msg, t } from '../lib/t'
 import DRONES from './drones.json'
-import type { Connect, Family, Step } from './types'
+import type { Connect, Family, Grabber, Step } from './types'
 
 interface Kind {
   id: Family
@@ -15,13 +15,13 @@ interface Kind {
   how: string
   drawing: keyof typeof DRONES
 }
-const NEO: Kind = { id: 'neo', name: 'DJI Neo', how: 'Bluetooth y Wi-Fi', drawing: 'neo' }
+const NEO: Kind = { id: 'neo', name: 'DJI Neo', how: msg('Bluetooth y Wi-Fi'), drawing: 'neo' }
 const FAMILIES: Kind[] = [
   NEO,
-  { id: 'fpv', name: 'BETAFPV', how: 'ELRS y HDMI', drawing: 'whoop' },
-  { id: 'mav', name: 'MAVLink', how: 'ArduPilot y PX4', drawing: 'quad' },
-  { id: 'usb', name: 'Betaflight', how: 'Banco USB', drawing: 'board' },
-  { id: 'sim', name: 'Simulador', how: 'Vuela sin dron', drawing: 'neo' },
+  { id: 'fpv', name: 'BETAFPV', how: msg('ELRS y HDMI'), drawing: 'whoop' },
+  { id: 'mav', name: 'MAVLink', how: msg('ArduPilot y PX4'), drawing: 'quad' },
+  { id: 'usb', name: 'Betaflight', how: msg('Banco USB'), drawing: 'board' },
+  { id: 'sim', name: msg('Simulador'), how: msg('Vuela sin dron'), drawing: 'neo' },
 ]
 
 function Drawing({ of, class: cls }: { of: keyof typeof DRONES; class?: string }) {
@@ -117,76 +117,136 @@ function Neo({ neo }: Connect) {
         <Button kind="quiet" onClick={() => ask('connect.udp')}>
           {t('Ya estoy en su red')}
         </Button>
-        {neo.paired && (
-          <Button kind="quiet" onClick={() => ask('connect.repair')}>
-            {t('Emparejar de nuevo')}
-          </Button>
-        )}
+        <Button kind="quiet" onClick={() => ask('connect.repair')}>
+          {t('Emparejar de nuevo')}
+        </Button>
       </div>
     </More>
   )
 }
 
-function Fpv({ fpv }: Connect) {
+function Fpv({ fpv, video }: Connect) {
   return (
     <>
-      <div class="grid gap-3">
-        <Pick label={t('Radio')}>
+      <Pick
+        label={t('Radio')}
+        detail={
+          fpv.ports.length
+            ? undefined
+            : fpv.searching
+              ? t('Buscando la radio')
+              : t('No hay ninguna radio conectada.')
+        }
+      >
+        {fpv.ports.length > 0 && (
           <Select
             label={t('Radio')}
             value={fpv.port}
-            options={fpv.ports}
+            options={
+              fpv.port ? fpv.ports : [{ value: '', label: t('Elige el puerto de la radio.') }, ...fpv.ports]
+            }
             onChange={(port) => ask('connect.fpv', { port })}
           />
-        </Pick>
-        <Pick label={t('Vídeo')} detail={fpv.video.note} tone={fpv.video.tone}>
-          <Select
-            label={t('Vídeo')}
-            value={fpv.video.device}
-            options={fpv.video.devices}
-            onChange={(device) => ask('connect.fpv', { device })}
-          />
-        </Pick>
-        <div class="flex gap-2">
-          <Button
-            icon={fpv.video.open ? 'video' : 'play'}
-            pressed={fpv.video.open}
-            onClick={() => ask('capture')}
-          >
-            {fpv.video.open ? t('Cerrar el vídeo') : t('Abrir el vídeo')}
-          </Button>
-        </div>
+        )}
+      </Pick>
+      <div>
+        <More title={t('Radio y armado')}>
+          <Pick label={t('Canal de armado')}>
+            <Segmented
+              label={t('Canal de armado')}
+              value={fpv.channel}
+              options={fpv.channels}
+              onChange={(channel) => ask('connect.fpv', { channel })}
+            />
+          </Pick>
+          <Pick label={t('Velocidad del puerto')}>
+            <Segmented
+              label={t('Velocidad del puerto')}
+              value={fpv.baud}
+              options={fpv.bauds}
+              onChange={(baud) => ask('connect.fpv', { baud })}
+            />
+          </Pick>
+        </More>
+        <Video video={video} wanted />
       </div>
-      <More title={t('Radio y armado')}>
-        <Pick label={t('Canal de armado')}>
-          <Segmented
-            label={t('Canal de armado')}
-            value={fpv.channel}
-            options={fpv.channels}
-            onChange={(channel) => ask('connect.fpv', { channel })}
-          />
-        </Pick>
-        <Pick label={t('Velocidad del puerto')}>
-          <Segmented
-            label={t('Velocidad del puerto')}
-            value={fpv.baud}
-            options={fpv.bauds}
-            onChange={(baud) => ask('connect.fpv', { baud })}
-          />
-        </Pick>
-        <Pick
-          label={t('Respuesta suave en modo Angle')}
-          detail={t('Menos giro cerca del centro del mando.')}
-          row
-        >
-          <Switch
-            label={t('Respuesta suave en modo Angle')}
-            on={fpv.angle}
-            onChange={(angle) => ask('connect.fpv', { angle })}
-          />
-        </Pick>
-      </More>
     </>
+  )
+}
+
+/** Only on the ground, with the telemetry alive: the curve belongs to this connection. */
+function Angle({ on, level }: { on: boolean; level: Connect['fpv']['level'] }) {
+  return (
+    <div class="grid gap-1 border-line border-t pt-3">
+      <Pick
+        label={t('Respuesta progresiva en ANGLE')}
+        detail={t(
+          'Suave en el centro y completa al final. Solo en esta conexión; no cambia el gas ni el giro.',
+        )}
+        row
+      >
+        <Switch
+          label={t('Respuesta progresiva en ANGLE')}
+          on={on}
+          onChange={(angle) => ask('connect.fpv', { angle })}
+        />
+      </Pick>
+      {level && (
+        <p class="text-paper-2 text-sm tabular-nums">
+          {t(
+            'En una mesa nivelada, los dos se acercan a 0°: alabeo ~, cabeceo ~.',
+            ...level.map((angle) => `${figure(angle, 1)}°`),
+          )}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** `wanted`: this aircraft has no other picture. */
+function Video({ video, wanted }: { video: Grabber; wanted?: boolean }) {
+  // Looking for grabbers on a Mac wakes its cameras up: only when asked.
+  const [shown, setShown] = useState(video.open || (!!wanted && slice('view').value.os !== 'mac'))
+  useEffect(() => {
+    if (shown) ask('capture.find')
+  }, [shown])
+  return (
+    <More title={t('Vídeo por HDMI')} open={shown} onToggle={setShown}>
+      <Pick label={t('Capturadora')} detail={video.note} tone={video.tone}>
+        <span class="flex gap-2">
+          <Select
+            label={t('Capturadora')}
+            class="flex-1"
+            value={video.device}
+            disabled={!video.devices.length || video.open}
+            options={video.device ? video.devices : [{ value: '', label: t('Elige una') }, ...video.devices]}
+            onChange={(device) => ask('capture.pick', { device })}
+          />
+          <Button
+            icon="refresh-cw"
+            label={t('Buscar otra vez')}
+            disabled={video.open}
+            onClick={() => ask('capture.find')}
+          />
+        </span>
+      </Pick>
+      {video.manual != null && (
+        <Field
+          label={t('Nombre de la capturadora')}
+          value={video.manual}
+          maxLength={256}
+          onInput={(name) => ask('capture.pick', { name })}
+        />
+      )}
+      <Button
+        icon={video.open ? 'x' : 'video'}
+        class="justify-self-start"
+        disabled={!video.can}
+        onClick={() => ask('capture', { on: !video.open })}
+      >
+        {video.open ? t('Cerrar el vídeo') : t('Abrir el vídeo')}
+      </Button>
+    </More>
   )
 }
 
@@ -196,15 +256,15 @@ function Mav({ mav }: Connect) {
       <Field
         label={t('Dirección')}
         value={mav.endpoint}
-        hint={t('udpin escucha; udpout llama al dron.')}
+        hint={mav.note}
         onCommit={(endpoint) => ask('connect.mav', { endpoint })}
       />
       <div class="flex flex-wrap gap-2">
         {mav.presets.map((preset) => (
           <Button
-            key={preset.endpoint}
-            pressed={preset.endpoint === mav.endpoint}
-            onClick={() => ask('connect.mav', { endpoint: preset.endpoint })}
+            key={preset.value}
+            pressed={preset.value === mav.endpoint}
+            onClick={() => ask('connect.mav', { endpoint: preset.value })}
           >
             {preset.label}
           </Button>
@@ -214,38 +274,53 @@ function Mav({ mav }: Connect) {
   )
 }
 
-function Sim({ sim }: Connect) {
+function Usb({ usb }: Connect) {
+  if (!usb.ports.length) return null
   return (
-    <div class="grid gap-4">
-      <Segmented
-        label={t('Dron simulado')}
-        value={sim.craft}
-        options={sim.crafts}
-        onChange={(craft) => ask('sim.set', { craft })}
+    <Pick label={t('Placa')}>
+      <Select
+        label={t('Placa')}
+        value={usb.port}
+        options={usb.ports}
+        onChange={(port) => ask('connect.usb', { port })}
       />
-      <Choices
-        label={t('Escena')}
-        value={sim.scene}
-        options={sim.scenes.map((scene) => scene.id)}
-        onChange={(scene) => ask('sim.set', { scene })}
-        class="grid grid-cols-3 gap-2"
-        each={(_, here) =>
-          cx('cut cut-8 edge grid', here ? 'bg-plate-3 [--edge:var(--color-paper)]' : 'bg-plate-2')
-        }
-      >
-        {(id) => {
-          const scene = sim.scenes.find((one) => one.id === id)
-          return (
-            <>
-              <img src={scene?.picture} alt="" class="aspect-[4/3] w-full object-cover" />
-              <span class="truncate px-3 py-2 font-medium text-sm">{scene?.name}</span>
-            </>
-          )
-        }}
-      </Choices>
-    </div>
+    </Pick>
   )
 }
+
+function Sim({ sim }: Connect) {
+  return (
+    <Choices
+      label={t('Dron simulado')}
+      value={sim.craft}
+      options={sim.crafts.map((craft) => craft.value)}
+      onChange={(craft) => ask('sim.set', { craft })}
+      class="grid gap-2"
+      each={(_, here) =>
+        cx(
+          'cut cut-8 edge flex min-h-16 items-center gap-4 px-4 py-2.5 transition-colors',
+          here ? 'bg-plate-3 [--edge:var(--color-paper)]' : 'bg-plate hover:bg-plate-2',
+        )
+      }
+    >
+      {(id) => {
+        const craft = sim.crafts.find((one) => one.value === id)
+        return (
+          <>
+            <Drawing of={craftDrawing(id)} class="size-10 shrink-0 stroke-4 [&_[opacity]]:hidden" />
+            <span class="min-w-0">
+              <span class="block font-medium">{craft?.label}</span>
+              <span class="block text-paper-2 text-sm">{craft?.detail}</span>
+            </span>
+          </>
+        )
+      }}
+    </Choices>
+  )
+}
+
+/** Three of the simulated ones are the small ducted Meteor. */
+const craftDrawing = (craft: string): keyof typeof DRONES => (craft === 'neo' ? 'neo' : 'whoop')
 
 function Pick({
   label,
@@ -275,9 +350,23 @@ function Pick({
   )
 }
 
-function More({ title, children }: { title: string; children: preact.ComponentChildren }) {
+function More({
+  title,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string
+  open?: boolean
+  onToggle?: (open: boolean) => void
+  children: preact.ComponentChildren
+}) {
   return (
-    <details class="group border-line border-t">
+    <details
+      class="group border-line border-t"
+      open={open}
+      onToggle={(event) => onToggle?.(event.currentTarget.open)}
+    >
       <summary class="flex h-12 list-none items-center gap-2 font-medium text-paper-2 hover:text-paper">
         <Icon name="chevron-right" size={18} class="transition-transform group-open:rotate-90" />
         {title}
@@ -291,7 +380,7 @@ const OPTIONS: Partial<Record<Family, (connect: Connect) => preact.ComponentChil
   neo: Neo,
   fpv: Fpv,
   mav: Mav,
-  sim: Sim,
+  usb: Usb,
 }
 
 export default function ConnectPage() {
@@ -301,12 +390,14 @@ export default function ConnectPage() {
   const Options = OPTIONS[connect.family]
   const live = connect.stage === 'live'
   const busy = connect.stage === 'connecting' || connect.stage === 'closing'
+  const { family, go, fpv } = connect
+  const drawing = family === 'sim' ? craftDrawing(connect.sim.craft) : chosen.drawing
   return (
     <main class="flex min-w-0 flex-1 flex-col">
       <div class="flex min-h-0 flex-1">
         <div class="relative min-w-0 flex-1 overflow-hidden">
           <img src={relief} alt="" class="absolute inset-0 h-full w-full object-cover" />
-          <Drawing key={chosen.drawing} of={chosen.drawing} class="absolute inset-0 m-auto h-[62%] w-[72%]" />
+          <Drawing key={drawing} of={drawing} class="absolute inset-0 m-auto h-[62%] w-[72%]" />
         </div>
         <section
           aria-label={chosen.name}
@@ -323,25 +414,41 @@ export default function ConnectPage() {
               {connect.problem.detail}
             </Note>
           )}
-          <div class="flex gap-2">
-            <Button
-              kind="primary"
-              class="h-14 flex-1 text-md"
-              busy={busy}
-              aria-disabled={!connect.go.can}
-              title={connect.go.why ?? undefined}
-              onClick={() => ask('connect.go')}
-            >
-              {connect.go.label}
-            </Button>
-            {connect.stop && (
-              <Button class="h-14" onClick={() => ask('connect.stop')}>
-                {connect.stop.label}
-              </Button>
+          <div class="grid gap-2">
+            <div class="flex gap-2">
+              {go && (
+                <Button
+                  kind="primary"
+                  class="h-14 min-w-0 flex-1 text-md"
+                  busy={busy}
+                  aria-disabled={!go.can}
+                  onClick={() => ask('connect.go')}
+                >
+                  {go.label}
+                </Button>
+              )}
+              {connect.stop && (
+                <Button class="h-14" onClick={() => ask('connect.stop')}>
+                  {connect.stop.label}
+                </Button>
+              )}
+            </div>
+            {go?.why && !busy && <p class="text-paper-2 text-sm">{go.why}</p>}
+            {connect.offers.length > 0 && (
+              <div class="flex flex-wrap gap-2">
+                {connect.offers.map((offer) => (
+                  <Button key={offer.does} onClick={() => ask(offer.does)}>
+                    {offer.label}
+                  </Button>
+                ))}
+              </div>
             )}
           </div>
           {connect.steps.length > 0 && <Steps steps={connect.steps} />}
+          {family === 'sim' && !busy && <Sim {...connect} />}
           {!live && !busy && Options && <Options {...connect} />}
+          {fpv.angle != null && <Angle on={fpv.angle} level={fpv.level} />}
+          {live && family !== 'usb' && family !== 'sim' && <Video video={connect.video} />}
         </section>
       </div>
       <Choices

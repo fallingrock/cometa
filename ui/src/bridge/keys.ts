@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
-import { closeLayer } from '../kit/overlay'
-import { post } from './client'
+import { onNav, post } from './client'
+import { closeOwn, navigate, typing } from './nav'
 
 /**
  * Raw keyboard for the core. The page never turns keys into flight orders: it
@@ -12,16 +12,8 @@ const down = new Set<string>()
 export const holding = signal(false)
 const HEARTBEAT_MS = 50
 
-function typing(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLTextAreaElement ||
-    (target instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'button'].includes(target.type)) ||
-    target instanceof HTMLSelectElement
-  )
-}
-
 /** Letters by what they print; on other alphabets, by where they are. */
-function keyName(event: KeyboardEvent): string {
+export function keyName(event: Pick<KeyboardEvent, 'key' | 'code'>): string {
   if (/^[a-z0-9]$/i.test(event.key)) return event.key.toUpperCase()
   const place = /^(?:Key|Digit)(.)$/.exec(event.code)
   return place?.[1] ?? (event.key === ' ' ? 'Space' : event.key)
@@ -44,24 +36,27 @@ function release() {
 }
 
 export function startKeyboard() {
+  const root = document.documentElement
   const onKey = (event: KeyboardEvent) => {
     const name = keyName(event)
     const pressed = event.type === 'keydown'
+    root.classList.remove('pad')
     if (pressed) down.add(name)
     else down.delete(name)
-    const cockpit = document.documentElement.dataset.layer === 'cockpit'
+    // While Cmd is held macOS never says that the other keys went up.
+    if (name === 'Meta' && !pressed) down.clear()
+    const { layer } = root.dataset
     const inField = typing(event.target)
-    // One Esc, one layer: the field, then what the page opened, then the core.
-    if (name === 'Escape' && pressed) {
-      if (inField) (event.target as HTMLElement).blur()
-      if (inField || closeLayer()) {
-        event.preventDefault()
-        return
-      }
+    if (name === 'Escape' && pressed && closeOwn()) {
+      event.preventDefault()
+      return
     }
     // In the cockpit arrows, Tab and Space belong to the aircraft, not to the page.
-    const flight = cockpit && !inField && /^(Arrow|Tab$|Space$)/.test(name)
+    const flight = layer === 'cockpit' && !inField && /^(Arrow|Tab$|Space$)/.test(name)
     if (flight || /^F\d+$/.test(name)) event.preventDefault()
+    // The buttons of a question sit side by side.
+    if (layer === 'dialog' && pressed && !inField && /^Arrow(Left|Right)$/.test(name))
+      navigate(name === 'ArrowLeft' ? 'left' : 'right')
     post({
       t: 'key',
       k: name,
@@ -74,6 +69,8 @@ export function startKeyboard() {
       typing: inField,
     })
   }
+  onNav(navigate)
+  addEventListener('pointerdown', () => root.classList.remove('pad'), true)
   addEventListener('keydown', onKey, true)
   addEventListener('keyup', onKey, true)
   addEventListener('blur', release)

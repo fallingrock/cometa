@@ -47,8 +47,11 @@ socket.addEventListener('message', ({ data }) => {
 })
 const send = (method, params = {}, sessionId) =>
   new Promise((resolve, reject) => {
-    waiting.set(++id, { resolve, reject })
-    socket.send(JSON.stringify({ id, method, params, sessionId }))
+    const mine = ++id
+    waiting.set(mine, { resolve, reject })
+    socket.send(JSON.stringify({ id: mine, method, params, sessionId }))
+    // A page that Vite reloads half way never answers.
+    setTimeout(() => reject(new Error(`${method}: no answer`)), 20_000).unref()
   })
 
 /** Text cut without an ellipsis, or controls outside the window. */
@@ -104,6 +107,9 @@ async function take(shot) {
       await document.fonts.ready
       await Promise.all([...document.images].map((image) => image.decode().catch(() => {})))
       await new Promise((r) => setTimeout(r, 900))
+      // A canvas is 300 pixels wide until its first picture; some screens never get one.
+      const blank = () => [...document.querySelectorAll('canvas')].some((c) => c.width === 300)
+      for (let i = 0; i < 40 && blank(); i++) await new Promise((r) => setTimeout(r, 50))
     })()`,
   })
   const { result } = await page('Runtime.evaluate', { expression: PROBE, returnByValue: true })

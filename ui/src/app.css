@@ -56,7 +56,7 @@
   --color-red-solid: #d92d20;
   --color-red-deep: #3a0f0b;
 
-  --font-sans: Geist, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-sans: Geist, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-display: "Big Shoulders", Geist, "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "Geist Mono", ui-monospace, monospace;
 
@@ -94,8 +94,16 @@
 }
 
 /* Small windows (960×600) and 200 % zoom. */
-@custom-variant compact (@media (max-width: 1119px), (max-height: 699px));
-@custom-variant tight (@media (max-width: 859px), (max-height: 519px));
+@custom-variant compact {
+  @media (max-width: 1119px), (max-height: 699px) {
+    @slot;
+  }
+}
+@custom-variant tight {
+  @media (max-width: 859px), (max-height: 519px) {
+    @slot;
+  }
+}
 
 @layer base {
   html,
@@ -117,7 +125,7 @@
     user-select: none;
     cursor: default;
   }
-  /* Big Shoulders has no Cyrillic or Chinese; at the same size the fallback reads too large. */
+  /* Big Shoulders has no Cyrillic or Chinese. */
   :lang(ru),
   :lang(zh) {
     --font-display: Geist, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -140,6 +148,12 @@
     cursor: text;
   }
   :focus-visible {
+    outline: 2px solid var(--color-flare);
+    outline-offset: -2px;
+  }
+  /* The gamepad moves the focus by program, which browsers do not call visible. */
+  .pad :focus,
+  .pad label:has(input.sr-only:focus) {
     outline: 2px solid var(--color-flare);
     outline-offset: -2px;
   }
@@ -245,10 +259,29 @@
     font-weight: 700;
     letter-spacing: 0;
   }
+  /* The fallback is wider: at the same size it reads too large. */
   :lang(ru) .display,
   :lang(zh) .display {
     font-weight: 600;
-    zoom: 0.8;
+    --text-d1: 19px;
+    --text-d2: 26px;
+    --text-d3: 35px;
+    --text-d4: 48px;
+  }
+
+  /* The heading tape fades out before its ends and behind the figure, so that no number is cut in two. */
+  .tape {
+    mask-image: linear-gradient(
+      to right,
+      transparent 6px,
+      #000 32px,
+      #000 calc(50% - 72px),
+      transparent calc(50% - 44px),
+      transparent calc(50% + 44px),
+      #000 calc(50% + 72px),
+      #000 calc(100% - 32px),
+      transparent calc(100% - 6px)
+    );
   }
 
   /* Text over the picture, without a plate. */

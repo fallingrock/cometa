@@ -1,7 +1,7 @@
 import { linked, onBinary, post } from './client'
 
-/** RGB pictures from the core: 24-byte header (seq, size, channel) and the pixels. */
-const HEADER = 24
+/** RGB pictures from the core: twelve bytes (sequence, width, height, channel) and the pixels. */
+export const HEADER = 12
 export const MAIN = 0
 export const INSET = 1
 
@@ -68,13 +68,16 @@ export function playVideo(
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
   }
   setUp()
-  const look = () => post({ t: 'see', ch: channel, w: Math.round(canvas.clientWidth * devicePixelRatio) })
+  const look = () => {
+    const pixels = (length: number) => Math.round(length * devicePixelRatio)
+    post({ t: 'see', ch: channel, w: pixels(canvas.clientWidth), h: pixels(canvas.clientHeight) })
+  }
   const size = new ResizeObserver(look)
   size.observe(canvas)
   const again = linked.subscribe((on) => on && look())
   const stop = onBinary((data) => {
     const head = new DataView(data, 0, HEADER)
-    if (head.getUint8(16) !== channel) return
+    if (head.getUint8(8) !== channel) return
     const w = head.getUint16(4, true)
     const h = head.getUint16(6, true)
     const pixels = new Uint8Array(data, HEADER)
@@ -95,6 +98,6 @@ export function playVideo(
     stop()
     again()
     size.disconnect()
-    post({ t: 'see', ch: channel, w: 0 })
+    post({ t: 'see', ch: channel, w: 0, h: 0 })
   }
 }

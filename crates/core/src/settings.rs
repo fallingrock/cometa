@@ -1169,6 +1169,7 @@ mod tests {
             traffic_cloud: true,
             settings_v: 2,
             reduced_motion: true,
+            ui_zoom: 1.5,
             voice_enabled: true,
             whisper_model: "/tmp/whisper.bin".into(),
             web_panel_enabled: true,

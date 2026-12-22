@@ -4,27 +4,41 @@ a la izquierda	to the left	à gauche	nach links	влево	a l’esquerra	向左
 abajo	down	plus bas	nach unten	вниз	avall	向下
 Abre la capturadora HDMI para ver la imagen de las gafas.	Open the HDMI capture card to see the goggles' picture.	Ouvrez la carte de capture HDMI pour voir l’image du casque.	Öffne die HDMI-Capture-Karte, um das Bild der Brille zu sehen.	Откройте HDMI-карту захвата, чтобы видеть картинку с очков.	Obre la capturadora HDMI per veure la imatge de les ulleres.	打开 HDMI 采集卡以查看眼镜画面。
 Abrir el puerto USB	Open the USB port	Ouvrir le port USB	USB-Anschluss öffnen	Открыть USB-порт	Obrir el port USB	打开 USB 端口
+Abrir el registro	Open the log	Ouvrir le journal	Protokoll öffnen	Открыть журнал	Obre el registre	打开日志
+Abrir el vídeo	Open the video	Ouvrir la vidéo	Video öffnen	Открыть видео	Obre el vídeo	打开视频
 Abrir la dirección UDP	Open the UDP address	Ouvrir l’adresse UDP	UDP-Adresse öffnen	Открыть UDP-адрес	Obrir l’adreça UDP	打开 UDP 地址
+Actualizar a la versión ~	Update to version ~	Mettre à jour vers la version ~	Auf Version ~ aktualisieren	Обновить до версии ~	Actualitza a la versió ~	更新到版本 ~
+Actualizar a ~	Update to ~	Mettre à jour (~)	Update auf ~	Обновить до ~	Actualitza a ~	更新到 ~
 adelante	forward	en avant	nach vorn	вперёд	endavant	向前
 Al salir se corta el control. Si estás volando, aterriza antes.	Closing cuts control. If you are flying, land first.	Quitter coupe la commande. Si vous volez, atterrissez d’abord.	Beim Beenden endet die Steuerung. Wenn du fliegst, lande zuerst.	При выходе управление прервётся. Если вы летите, сначала приземлитесь.	En sortir es talla el control. Si estàs volant, aterra abans.	退出会中断控制。如果正在飞行，请先降落。
 Apaga el Wi-Fi y el Bluetooth del móvil y empareja de nuevo. Si vuelve a fallar, reinicia el Neo y espera 20 s.	Turn off Wi-Fi and Bluetooth on your phone and pair again. If it fails again, restart the Neo and wait 20 s.	Coupez le Wi-Fi et le Bluetooth du téléphone et appairez à nouveau. En cas d’échec, redémarrez le Neo et attendez 20 s.	Schalte WLAN und Bluetooth am Handy aus und kopple erneut. Klappt es wieder nicht, starte die Neo neu und warte 20 s.	Отключите Wi-Fi и Bluetooth на телефоне и выполните сопряжение снова. Если не поможет, перезапустите Neo и подождите 20 с.	Apaga el Wi-Fi i el Bluetooth del mòbil i torna a aparellar. Si torna a fallar, reinicia el Neo i espera 20 s.	关闭手机的 Wi-Fi 和蓝牙后重新配对。如果再次失败，请重启 Neo 并等待 20 秒。
+ArduPilot y PX4	ArduPilot and PX4	ArduPilot et PX4	ArduPilot und PX4	ArduPilot и PX4	ArduPilot i PX4	ArduPilot 和 PX4
 arriba	up	plus haut	nach oben	вверх	amunt	向上
 Aterriza ya.	Land now.	Atterrissez maintenant.	Jetzt landen.	Садитесь немедленно.	Aterra ja.	立即降落。
 Aterrizando	Landing	Atterrissage	Landung	Посадка	Aterrant	正在降落
 atrás	back	en arrière	nach hinten	назад	enrere	向后
+Autopilot	Autopilot	Autopilote	Autopilot	Автопилот	Pilot automàtic	自动驾驶
 Batería al ~ %	Battery at ~ %	Batterie à ~ %	Akku bei ~ %	Заряд ~ %	Bateria al ~ %	电量 ~ %
 Buscando capturadoras	Looking for capture cards	Recherche de cartes de capture	Capture-Karten werden gesucht	Поиск карт захвата	Cercant capturadores	正在查找采集卡
+Buscando la radio	Looking for the radio	Recherche de la radio	Sender wird gesucht	Поиск передатчика	S'està buscant la ràdio	正在查找遥控发射模块
 Buscar el dron y pedirle la clave	Find the drone and ask for its password	Trouver le drone et lui demander la clé	Drohne suchen und Passwort anfordern	Найти дрон и запросить пароль	Cercar el dron i demanar-li la clau	查找无人机并请求密码
 Buscar la placa	Find the board	Trouver la carte	Platine suchen	Найти плату	Cercar la placa	查找飞控板
+Buscar otra vez	Search again	Rechercher à nouveau	Erneut suchen	Искать снова	Torna a buscar	重新搜索
+Canal de armado	Arm channel	Canal d'armement	Scharfschaltkanal	Канал арминга	Canal d'armat	解锁通道
+Capturadora	Capture device	Boîtier de capture	Aufnahmegerät	Устройство захвата	Capturadora	采集卡
 Carga antes de volar.	Charge before flying.	Chargez avant de voler.	Vor dem Flug laden.	Зарядите перед полётом.	Carrega abans de volar.	飞行前请充电。
 Centra los sticks un momento para activar los mandos.	Center the sticks for a moment to enable control.	Centrez les sticks un instant pour activer les commandes.	Zentriere kurz die Sticks, um die Steuerung zu aktivieren.	Ненадолго верните стики в центр, чтобы включить управление.	Centra els sticks un moment per activar els comandaments.	将摇杆回中片刻以启用控制。
 Centra los sticks un momento. Después, subir el gas cancela.	Center the sticks for a moment. After that, raising the throttle cancels.	Centrez les sticks un instant. Ensuite, monter les gaz annule.	Zentriere kurz die Sticks. Danach bricht mehr Gas ab.	Ненадолго верните стики в центр. После этого увеличение газа отменяет.	Centra els sticks un moment. Després, pujar el gas cancel·la.	将摇杆回中片刻。之后推高油门可取消。
 Centra los sticks y suelta los botones	Center the sticks and release the buttons	Centrez les sticks et relâchez les boutons	Sticks zentrieren und Tasten loslassen	Верните стики в центр и отпустите кнопки	Centra els sticks i deixa anar els botons	摇杆回中并松开按键
+Cerrando Cometa…	Closing Cometa…	Fermeture de Cometa…	Cometa wird beendet…	Cometa закрывается…	S'està tancant Cometa…	正在关闭 Cometa…
+Cerrar el vídeo	Close the video	Fermer la vidéo	Video schließen	Закрыть видео	Tanca el vídeo	关闭视频
 Cerrar Steam	Close Steam	Fermer Steam	Steam schließen	Закрыть Steam	Tanca Steam	关闭 Steam
 Cierra antes el vídeo HDMI.	Close the HDMI video first.	Fermez d’abord la vidéo HDMI.	Schließe zuerst das HDMI-Video.	Сначала закройте видео HDMI.	Tanca abans el vídeo HDMI.	请先关闭 HDMI 视频。
 Cierra Betaflight Configurator y comprueba que el cable USB transmite datos.	Close Betaflight Configurator and check that the USB cable carries data.	Fermez Betaflight Configurator et vérifiez que le câble USB transmet les données.	Schließe Betaflight Configurator und prüfe, ob das USB-Kabel Daten überträgt.	Закройте Betaflight Configurator и проверьте, что USB-кабель передаёт данные.	Tanca Betaflight Configurator i comprova que el cable USB transmet dades.	关闭 Betaflight Configurator，并确认 USB 线能传输数据。
+Clave	Password	Mot de passe	Passwort	Пароль	Clau	密码
 Cometa escucha en ese puerto.	Cometa listens on that port.	Cometa écoute sur ce port.	Cometa lauscht an diesem Port.	Cometa слушает этот порт.	Cometa escolta en aquest port.	Cometa 正在监听该端口。
 Cometa llama al puente del dron.	Cometa calls the drone's bridge.	Cometa appelle le pont du drone.	Cometa ruft die Brücke der Drohne an.	Cometa обращается к мосту дрона.	Cometa truca al pont del dron.	Cometa 会主动连接无人机的网桥。
+Cometa no responde. Reconectando…	Cometa is not responding. Reconnecting…	Cometa ne répond pas. Reconnexion…	Cometa antwortet nicht. Neuer Versuch…	Cometa не отвечает. Переподключение…	Cometa no respon. S'està reconnectant…	Cometa 没有响应，正在重新连接…
 Comprueba el cable HDMI y que las gafas estén encendidas.	Check the HDMI cable and that the goggles are on.	Vérifiez le câble HDMI et que le casque est allumé.	Prüfe das HDMI-Kabel und ob die Brille eingeschaltet ist.	Проверьте HDMI-кабель и включены ли очки.	Comprova el cable HDMI i que les ulleres estiguin enceses.	请检查 HDMI 线缆以及眼镜是否已开机。
 Comprueba el puerto, su velocidad y que el cable USB transmite datos.	Check the port, its speed and that the USB cable carries data.	Vérifiez le port, sa vitesse et que le câble USB transmet les données.	Prüfe Anschluss, Geschwindigkeit und ob das USB-Kabel Daten überträgt.	Проверьте порт, его скорость и что USB-кабель передаёт данные.	Comprova el port, la seva velocitat i que el cable USB transmet dades.	请检查端口、速率以及 USB 线是否能传输数据。
 Comprueba la dirección y que el dron está encendido.	Check the address and that the drone is on.	Vérifiez l’adresse et que le drone est allumé.	Prüfe die Adresse und ob die Drohne eingeschaltet ist.	Проверьте адрес и включён ли дрон.	Comprova l’adreça i que el dron està encès.	请检查地址以及无人机是否已开机。
@@ -37,6 +51,8 @@ Conecta uno y compruébalo con F5.	Connect one and check it with F5.	Branchez-en
 Conectado.	Connected.	Connecté.	Verbunden.	Подключено.	Connectat.	已连接。
 Conectando	Connecting	Connexion	Verbindung läuft	Подключение	Connectant	正在连接
 Conectando por Bluetooth	Connecting over Bluetooth	Connexion par Bluetooth	Verbindung über Bluetooth	Подключение по Bluetooth	Connectant per Bluetooth	正在通过蓝牙连接
+Conectar a mano	Connect by hand	Connexion manuelle	Von Hand verbinden	Подключить вручную	Connecta a mà	手动连接
+Conectar por Wi-Fi	Connect over Wi-Fi	Connecter en Wi-Fi	Per Wi-Fi verbinden	Подключить по Wi-Fi	Connecta per Wi-Fi	通过 Wi-Fi 连接
 Cortar	Cut	Couper	Ausschneiden	Вырезать	Retalla	剪切
 Decodificador	Decoder	Décodeur	Decoder	Декодер	Descodificador	解码器
 Desarmar puede parar los motores. Hazlo solo con el dron en tierra.	Disarming can stop the motors. Only do it with the drone on the ground.	Le désarmement peut couper les moteurs. Ne le faites qu’avec le drone au sol.	Entschärfen kann die Motoren stoppen. Nur tun, wenn die Drohne am Boden steht.	Отключение может остановить моторы. Делайте это, только когда дрон на земле.	Desarmar pot aturar els motors. Fes-ho només amb el dron a terra.	上锁可能会停转电机。仅在无人机着地时操作。
@@ -45,12 +61,17 @@ Desconectando	Disconnecting	Déconnexion	Verbindung wird getrennt	Отключе
 Despegar sin GPS	Take off without GPS	Décoller sans GPS	Ohne GPS starten	Взлететь без GPS	Enlaira’t sense GPS	无 GPS 起飞
 Devolviendo el Wi-Fi al ordenador	Giving the Wi-Fi back to the computer	Restitution du Wi-Fi à l’ordinateur	WLAN des Computers wird wiederhergestellt	Возвращаем Wi-Fi компьютеру	Tornant el Wi-Fi a l’ordinador	正在恢复电脑的 Wi-Fi
 Dirección sin comprobar: verás la telemetría, sin control.	Unverified address: you will see telemetry, without control.	Adresse non vérifiée : vous verrez la télémétrie, sans commande.	Ungeprüfte Adresse: nur Telemetrie, keine Steuerung.	Непроверенный адрес: будет телеметрия, но без управления.	Adreça sense comprovar: veuràs la telemetria, sense control.	地址未验证：只能查看遥测，无法控制。
+Dron simulado	Simulated drone	Drone simulé	Simulierte Drohne	Симулируемый дрон	Dron simulat	模拟无人机
+Dron y ajustes	Drone and settings	Drone et réglages	Drohne und Einstellungen	Дрон и настройки	Dron i ajustos	无人机和设置
 Déjalo en neutro un momento para activar los mandos.	Leave it neutral for a moment to enable control.	Laissez-la au neutre un instant pour activer les commandes.	Lass ihn kurz neutral, um die Steuerung zu aktivieren.	Ненадолго оставьте его в нейтрали, чтобы включить управление.	Deixa’l en neutre un moment per activar els comandaments.	保持中立片刻以启用控制。
+E	E	E	O	В	E	东
 Edición	Edit	Édition	Bearbeiten	Правка	Edició	编辑
+Ejemplos de visión	Vision examples	Exemples de vision	Beispiele zur Bildanalyse	Примеры анализа видео	Exemples de visió	视觉示例
 El control sigue activo, pero no llega confirmación.	Control is still active, but no confirmation arrives.	La commande reste active, mais aucune confirmation n’arrive.	Die Steuerung ist noch aktiv, aber es kommt keine Bestätigung.	Управление активно, но подтверждение не приходит.	El control continua actiu, però no arriba confirmació.	控制仍有效，但未收到确认。
 El dron aplicará su propia maniobra; no la podemos comprobar.	The drone will run its own maneuver; we cannot verify it.	Le drone appliquera sa propre manœuvre ; nous ne pouvons pas la vérifier.	Die Drohne führt ihr eigenes Manöver aus; wir können es nicht prüfen.	Дрон выполнит собственный манёвр; проверить его мы не можем.	El dron aplicarà la seva pròpia maniobra; no la podem comprovar.	无人机将执行自身的动作；我们无法核实。
 El dron aún no está listo	The drone is not ready yet	Le drone n’est pas encore prêt	Die Drohne ist noch nicht bereit	Дрон ещё не готов	El dron encara no està a punt	无人机尚未就绪
 El dron está aterrizando	The drone is landing	Le drone atterrit	Die Drohne landet	Дрон садится	El dron està aterrant	无人机正在降落
+El dron ha chocado	The drone has crashed	Le drone s'est écrasé	Die Drohne ist abgestürzt	Дрон разбился	El dron ha xocat	无人机已坠毁
 El dron no cede el control	The drone does not hand over control	Le drone ne cède pas la commande	Die Drohne gibt die Steuerung nicht ab	Дрон не передаёт управление	El dron no cedeix el control	无人机不移交控制权
 El dron no da dirección de red	The drone gives no network address	Le drone ne donne pas d’adresse réseau	Die Drohne vergibt keine Netzwerkadresse	Дрон не выдаёт сетевой адрес	El dron no dona adreça de xarxa	无人机未分配网络地址
 El dron no se nivela solo	The drone does not level itself	Le drone ne se stabilise pas seul	Die Drohne richtet sich nicht selbst aus	Дрон не выравнивается сам	El dron no s’anivella sol	无人机不会自动调平
@@ -64,8 +85,14 @@ El gas mínimo no desarma.	Minimum throttle does not disarm.	Les gaz au minimum 
 El gas mínimo no desarma. LB + RB durante 0,3 s desarma, también en vuelo.	Minimum throttle does not disarm. LB + RB for 0.3 s disarms, even in flight.	Les gaz au minimum ne désarment pas. LB + RB pendant 0,3 s désarme, même en vol.	Minimales Gas entschärft nicht. LB + RB für 0,3 s entschärft, auch im Flug.	Минимальный газ не отключает моторы. LB + RB на 0,3 с отключает их, в том числе в полёте.	El gas mínim no desarma. LB + RB durant 0,3 s desarma, també en vol.	最低油门不会上锁。按住 LB + RB 0.3 秒会上锁，飞行中也有效。
 El gas se queda donde lo dejas, como en la radio.	The throttle stays where you leave it, as on the radio.	Les gaz restent où vous les laissez, comme sur la radio.	Das Gas bleibt, wo du es lässt, wie an der Fernsteuerung.	Газ остаётся там, где вы его оставили, как на пульте.	El gas es queda on el deixes, com a la ràdio.	油门停在您松开的位置，与遥控器相同。
 Elige el puerto de la radio.	Choose the radio's port.	Choisissez le port de la radio.	Wähle den Anschluss der Fernsteuerung.	Выберите порт пульта.	Tria el port de la ràdio.	请选择遥控器的端口。
+Elige una	Choose one	Choisissez-en un	Bitte wählen	Выберите	Tria'n una	请选择
+ELRS y HDMI	ELRS and HDMI	ELRS et HDMI	ELRS und HDMI	ELRS и HDMI	ELRS i HDMI	ELRS 和 HDMI
 Emparejar de nuevo	Pair again	Appairer à nouveau	Erneut koppeln	Сопрячь заново	Torna a aparellar	重新配对
+Empezar de nuevo	Start again	Recommencer	Neu beginnen	Начать заново	Torna a començar	重新开始
+Empezar en tierra	Start on the ground	Commencer au sol	Am Boden beginnen	Начать с земли	Comença a terra	从地面开始
 En marcha.	Running.	En cours.	Läuft.	Запущено.	En marxa.	运行中。
+En pausa	Paused	En pause	Pause	Пауза	En pausa	已暂停
+En una mesa nivelada, los dos se acercan a 0°: alabeo ~, cabeceo ~.	On a level table both are close to 0°: roll ~, pitch ~.	Sur une table de niveau, les deux sont proches de 0° : roulis ~, tangage ~.	Auf einem ebenen Tisch liegen beide nahe 0°: Rollen ~, Nicken ~.	На ровном столе оба близки к 0°: крен ~, тангаж ~.	En una taula anivellada, tots dos s'acosten a 0°: balanceig ~, capcineig ~.	放在水平桌面上时两者都接近 0°：横滚 ~，俯仰 ~。
 Enciende el dron y comprueba que está emparejado con esta radio.	Turn the drone on and check that it is bound to this radio.	Allumez le drone et vérifiez qu’il est appairé à cette radio.	Schalte die Drohne ein und prüfe, ob sie mit dieser Fernsteuerung gebunden ist.	Включите дрон и проверьте, что он сопряжён с этим пультом.	Encén el dron i comprova que està aparellat amb aquesta ràdio.	打开无人机，并确认它已与此遥控器对频。
 Encinar de Prat de Comte	Holm oak wood, Prat de Comte	Chênaie de Prat de Comte	Steineichenwald, Prat de Comte	Дубрава Прат-де-Комте	Alzinar de Prat de Comte	普拉特德孔特圣栎林
 Enciéndelo y ponlo en el suelo. Cometa se conecta sola.	Turn it on and put it on the ground. Cometa connects by itself.	Allumez-le et posez-le au sol. Cometa se connecte toute seule.	Schalte sie ein und stelle sie auf den Boden. Cometa verbindet sich selbst.	Включите его и поставьте на землю. Cometa подключится сама.	Encén-lo i posa’l a terra. Cometa es connecta sola.	打开电源并放在地面上。Cometa 会自动连接。
@@ -77,10 +104,14 @@ Esperando al dron	Waiting for the drone	En attente du drone	Warten auf die Drohn
 Esperando al vehículo	Waiting for the vehicle	En attente du véhicule	Warten auf das Fahrzeug	Ожидание аппарата	Esperant el vehicle	正在等待飞行器
 Esperando el modo de Betaflight	Waiting for the Betaflight mode	En attente du mode Betaflight	Warten auf den Betaflight-Modus	Ожидание режима Betaflight	Esperant el mode de Betaflight	正在等待 Betaflight 模式
 Esta compilación no trae FFmpeg y no puede abrir capturadoras.	This build has no FFmpeg and cannot open capture cards.	Cette version n’inclut pas FFmpeg et ne peut pas ouvrir de carte de capture.	Dieser Build enthält kein FFmpeg und kann keine Capture-Karten öffnen.	В этой сборке нет FFmpeg, карты захвата открыть нельзя.	Aquesta compilació no porta FFmpeg i no pot obrir capturadores.	此版本不含 FFmpeg，无法打开采集卡。
+Estado del enlace	Link status	État de la liaison	Verbindungsstatus	Состояние связи	Estat de l'enllaç	链路状态
 Este equipo no puede abrir el vídeo de ejemplo.	This computer cannot open the sample video.	Cet ordinateur ne peut pas ouvrir la vidéo d’exemple.	Dieser Computer kann das Beispielvideo nicht öffnen.	Этот компьютер не может открыть пример видео.	Aquest equip no pot obrir el vídeo d’exemple.	此电脑无法打开示例视频。
 Falta Microsoft Edge WebView2. Instálalo desde go.microsoft.com/fwlink/p/?LinkId=2124703 y vuelve a abrir Cometa.	Microsoft Edge WebView2 is missing. Install it from go.microsoft.com/fwlink/p/?LinkId=2124703 and open Cometa again.	Microsoft Edge WebView2 est absent. Installez-le depuis go.microsoft.com/fwlink/p/?LinkId=2124703 et rouvrez Cometa.	Microsoft Edge WebView2 fehlt. Installiere es von go.microsoft.com/fwlink/p/?LinkId=2124703 und öffne Cometa erneut.	Не найден Microsoft Edge WebView2. Установите его с go.microsoft.com/fwlink/p/?LinkId=2124703 и снова откройте Cometa.	Falta Microsoft Edge WebView2. Instal·la’l des de go.microsoft.com/fwlink/p/?LinkId=2124703 i torna a obrir Cometa.	缺少 Microsoft Edge WebView2。请从 go.microsoft.com/fwlink/p/?LinkId=2124703 安装后重新打开 Cometa。
 Gas al ~ %	Throttle ~ %	Gaz à ~ %	Gas ~ %	Газ ~ %	Gas al ~ %	油门 ~ %
+GPS	GPS	GPS	GPS	GPS	GPS	GPS
 GPS débil: ~ satélites	Weak GPS: ~ satellites	GPS faible : ~ satellites	Schwaches GPS: ~ Satelliten	Слабый GPS: спутников ~	GPS feble: ~ satèl·lits	GPS 信号弱：~ 颗卫星
+Grabando	Recording	Enregistrement en cours	Aufnahme läuft	Идёт запись	S'està gravant	正在录制
+Guardada	Saved	Enregistré	Gespeichert	Сохранён	Desada	已保存
 Guía: ~	Guide: ~	Guide : ~	Führung: ~	Программа: ~	Guia: ~	引导：~
 Hasta entonces no se puede armar.	Until then it cannot be armed.	D’ici là, l’armement est impossible.	Bis dahin ist kein Schärfen möglich.	До этого запустить моторы нельзя.	Fins llavors no es pot armar.	在此之前无法解锁。
 Intentando recuperarlo. La tecla K pide una imagen nueva.	Trying to recover it. The K key asks for a new picture.	Tentative de récupération. La touche K demande une nouvelle image.	Wiederherstellung läuft. Taste K fordert ein neues Bild an.	Восстанавливаем. Клавиша K запрашивает новый кадр.	Intentant recuperar-lo. La tecla K demana una imatge nova.	正在尝试恢复。按 K 键请求新画面。
@@ -93,11 +124,14 @@ Leyendo la clave de su Wi-Fi	Reading its Wi-Fi password	Lecture de la clé de so
 Llega con retraso: para pilotar, usa las gafas.	It arrives late: to fly, use the goggles.	L’image arrive en retard : pour piloter, utilisez le casque.	Es kommt verzögert an: Zum Fliegen die Brille benutzen.	Картинка идёт с задержкой: для полёта используйте очки.	Arriba amb retard: per pilotar, fes servir les ulleres.	画面有延迟：飞行时请使用眼镜。
 Los motores siguen en marcha: baja con el stick.	The motors are still running: descend with the stick.	Les moteurs tournent encore : descendez avec le stick.	Die Motoren laufen noch: Sinke mit dem Stick.	Моторы ещё работают: снижайтесь стиком.	Els motors continuen en marxa: baixa amb l’stick.	电机仍在运转：请用摇杆下降。
 Los sticks quedan en neutro hasta que quites el seguro. Un aterrizaje en curso continúa.	The sticks stay neutral until you turn safe mode off. A landing in progress continues.	Les sticks restent au neutre jusqu’à ce que vous retiriez la sécurité. Un atterrissage en cours continue.	Die Sticks bleiben neutral, bis du die Sperre aufhebst. Eine laufende Landung geht weiter.	Стики остаются в нейтрали, пока вы не снимете блокировку. Начатая посадка продолжается.	Els sticks queden en neutre fins que treguis el segur. Un aterratge en curs continua.	在关闭安全模式之前，摇杆保持中立。正在进行的降落会继续。
+Mandos	Sticks	Manches	Steuerknüppel	Стики	Palanques	摇杆
 Mandos activos	Controls active	Commandes actives	Steuerung aktiv	Управление активно	Comandaments actius	控制已启用
 Maniobra completada	Maneuver completed	Manœuvre terminée	Manöver abgeschlossen	Манёвр завершён	Maniobra completada	动作已完成
 Mantenlo pulsado 2-3 s, hasta que parpadeen sus luces. Cometa espera hasta 35 s y sigue sola en cuanto el dron lo confirme.	Hold it for 2-3 s, until its lights blink. Cometa waits up to 35 s and carries on as soon as the drone confirms.	Maintenez-le 2-3 s, jusqu’à ce que ses voyants clignotent. Cometa attend jusqu’à 35 s et continue dès que le drone confirme.	Halte sie 2-3 s gedrückt, bis die Lichter blinken. Cometa wartet bis zu 35 s und macht weiter, sobald die Drohne bestätigt.	Удерживайте 2-3 с, пока не замигают огни. Cometa ждёт до 35 с и продолжит сама, как только дрон подтвердит.	Mantén-lo premut 2-3 s, fins que parpellegin els llums. Cometa espera fins a 35 s i continua sola quan el dron ho confirmi.	按住 2-3 秒，直到指示灯闪烁。Cometa 最多等待 35 秒，无人机确认后会自动继续。
 Mantén pulsado un segundo	Hold for one second	Maintenez une seconde	Eine Sekunde halten	Удерживайте одну секунду	Mantén premut un segon	按住一秒
+Mapas	Maps	Cartes	Karten	Карты	Mapes	地图
 MAVLink solo trae la telemetría.	MAVLink only carries telemetry.	MAVLink ne transmet que la télémétrie.	MAVLink überträgt nur Telemetrie.	MAVLink передаёт только телеметрию.	MAVLink només porta la telemetria.	MAVLink 仅传输遥测数据。
+Menú: ~ avisos sin ver	Menu: ~ unread alerts	Menu : ~ alertes non lues	Menü: ~ ungelesene Meldungen	Меню: непрочитанных ~	Menú: ~ avisos sense veure	菜单：~ 条未读提醒
 Meteor75, Acro	Meteor75, Acro	Meteor75, Acro	Meteor75, Acro	Meteor75, Acro	Meteor75, Acro	Meteor75，Acro
 Meteor75, Angle	Meteor75, Angle	Meteor75, Angle	Meteor75, Angle	Meteor75, Angle	Meteor75, Angle	Meteor75，Angle
 Meteor75, gas manual	Meteor75, manual throttle	Meteor75, gaz manuels	Meteor75, manuelles Gas	Meteor75, ручной газ	Meteor75, gas manual	Meteor75，手动油门
@@ -106,16 +140,24 @@ Modo normal	Normal mode	Mode normal	Normalmodus	Обычный режим	Mode n
 Modo Sport	Sport mode	Mode Sport	Sportmodus	Режим «Спорт»	Mode Sport	运动模式
 Modo ~	~ mode	Mode ~	Modus ~	Режим ~	Mode ~	~ 模式
 Mostrar todo	Show All	Tout afficher	Alle einblenden	Показать все	Mostra-ho tot	全部显示
+N	N	N	N	С	N	北
+NE	NE	NE	NO	СВ	NE	东北
 Neo, estable	Neo, steady	Neo, stable	Neo, stabil	Neo, стабильный	Neo, estable	Neo，稳定
+NO	NW	NO	NW	СЗ	NO	西北
 No aparece ninguna. Conéctala y revisa que Windows deja usar la cámara a las aplicaciones de escritorio, o escribe su nombre.	None shows up. Connect it and check that Windows lets desktop apps use the camera, or type its name.	Aucune n’apparaît. Branchez-la et vérifiez que Windows autorise les applications de bureau à utiliser la caméra, ou saisissez son nom.	Keine gefunden. Schließe sie an und prüfe, ob Windows Desktop-Apps die Kamera erlaubt, oder gib den Namen ein.	Ничего не найдено. Подключите её и проверьте, разрешает ли Windows классическим приложениям доступ к камере, или введите имя.	No n’apareix cap. Connecta-la i revisa que Windows deixa fer servir la càmera a les aplicacions d’escriptori, o escriu-ne el nom.	未找到任何设备。请连接采集卡，检查 Windows 是否允许桌面应用使用摄像头，或输入其名称。
 No hay ninguna capturadora conectada.	No capture card is connected.	Aucune carte de capture n’est branchée.	Keine Capture-Karte angeschlossen.	Карта захвата не подключена.	No hi ha cap capturadora connectada.	未连接采集卡。
+No hay ninguna radio conectada.	No radio is connected.	Aucune radio n'est connectée.	Kein Sender angeschlossen.	Передатчик не подключён.	No hi ha cap ràdio connectada.	未连接遥控发射模块。
 No podemos confirmar que mantenga la posición	We cannot confirm that it holds its position	Nous ne pouvons pas confirmer qu’il tient sa position	Wir können nicht bestätigen, dass sie die Position hält	Мы не можем подтвердить, что он держит позицию	No podem confirmar que mantingui la posició	无法确认它能保持位置
 No puede despegar	It cannot take off	Il ne peut pas décoller	Start nicht möglich	Взлёт невозможен	No es pot enlairar	无法起飞
 No se pudo conectar	Could not connect	Connexion impossible	Verbindung fehlgeschlagen	Не удалось подключиться	No s’ha pogut connectar	无法连接
+Nombre de la capturadora	Capture device name	Nom du boîtier de capture	Name des Aufnahmegeräts	Имя устройства захвата	Nom de la capturadora	采集卡名称
+O	W	O	W	З	O	西
 Ocultar Cometa	Hide Cometa	Masquer Cometa	Cometa ausblenden	Скрыть Cometa	Amaga Cometa	隐藏 Cometa
+Ocultar la clave	Hide the password	Masquer le mot de passe	Passwort verbergen	Скрыть пароль	Amaga la clau	隐藏密码
 Ocultar otros	Hide Others	Masquer les autres	Andere ausblenden	Скрыть остальные	Amaga els altres	隐藏其他
 Olvida su Wi-Fi en el ordenador, vuelve a unirte a ella y pulsa «Ya estoy en su red». Si sigue igual, reinicia el Neo y espera 20 s.	Forget its Wi-Fi on the computer, join it again and press “I am already on its network”. If nothing changes, restart the Neo and wait 20 s.	Oubliez son Wi-Fi sur l’ordinateur, rejoignez-le à nouveau et appuyez sur « Je suis déjà sur son réseau ». Si rien ne change, redémarrez le Neo et attendez 20 s.	Entferne ihr WLAN auf dem Computer, verbinde dich erneut und drücke „Ich bin schon in ihrem Netz“. Bleibt es gleich, starte die Neo neu und warte 20 s.	Забудьте его Wi-Fi на компьютере, подключитесь снова и нажмите «Я уже в его сети». Если не поможет, перезапустите Neo и подождите 20 с.	Oblida el seu Wi-Fi a l’ordinador, torna a unir-t’hi i prem «Ja sóc a la seva xarxa». Si continua igual, reinicia el Neo i espera 20 s.	在电脑上忘记其 Wi-Fi，重新加入后点击“我已在其网络中”。如仍无效，请重启 Neo 并等待 20 秒。
 Para revisarla por USB, elige Betaflight.	To check it over USB, choose Betaflight.	Pour la vérifier en USB, choisissez Betaflight.	Um sie per USB zu prüfen, wähle Betaflight.	Чтобы проверить её по USB, выберите Betaflight.	Per revisar-la per USB, tria Betaflight.	如需通过 USB 检查，请选择 Betaflight。
+Pausar	Pause	Mettre en pause	Pausieren	Пауза	Pausa	暂停
 Pegar	Paste	Coller	Einsetzen	Вставить	Enganxa	粘贴
 Poner el seguro	Turn safe mode on	Mettre la sécurité	Sperre aktivieren	Включить блокировку	Posa el segur	开启安全模式
 Posiciones ~ de 3, errores ~	Positions ~ of 3, mistakes ~	Positions ~ sur 3, erreurs ~	Positionen ~ von 3, Fehler ~	Позиции ~ из 3, ошибки ~	Posicions ~ de 3, errors ~	位置 ~ / 3，失误 ~
@@ -124,27 +166,37 @@ Preparando la escena	Preparing the scene	Préparation de la scène	Szene wird vo
 Puede arrancar los motores. El gas mínimo no desarma. LB + RB durante 0,3 s desarma, también en vuelo: el dron cae.	The motors may start. Minimum throttle does not disarm. LB + RB for 0.3 s disarms, even in flight: the drone falls.	Les moteurs peuvent démarrer. Les gaz au minimum ne désarment pas. LB + RB pendant 0,3 s désarme, même en vol : le drone tombe.	Die Motoren können anlaufen. Minimales Gas entschärft nicht. LB + RB für 0,3 s entschärft, auch im Flug: Die Drohne stürzt ab.	Моторы могут запуститься. Минимальный газ их не отключает. LB + RB на 0,3 с отключает моторы, в том числе в полёте: дрон упадёт.	Pot engegar els motors. El gas mínim no desarma. LB + RB durant 0,3 s desarma, també en vol: el dron cau.	电机可能会启动。最低油门不会上锁。按住 LB + RB 0.3 秒会上锁，飞行中也有效：无人机会坠落。
 Pulsa Aterrizar.	Press Land.	Appuyez sur Atterrir.	Drücke Landen.	Нажмите «Посадка».	Prem Aterrar.	请按“降落”。
 Pulsa el botón del Neo	Press the Neo's button	Appuyez sur le bouton du Neo	Drücke die Taste der Neo	Нажмите кнопку на Neo	Prem el botó del Neo	按下 Neo 的按钮
+Pulsa T para comprobar que el teclado responde	Press T to check that the keyboard responds	Appuyez sur T pour vérifier que le clavier répond	T drücken, um die Tastatur zu prüfen	Нажмите T, чтобы проверить клавиатуру	Prem T per comprovar que el teclat respon	按 T 键检查键盘是否有响应
 Punto de casa fijado	Home point set	Point de départ défini	Startpunkt gesetzt	Домашняя точка задана	Punt d’inici fixat	返航点已设定
 Quedan ~ s para que responda.	~ s left for it to respond.	Il reste ~ s pour qu’il réponde.	Noch ~ s bis zur Antwort.	Осталось ~ с до ответа.	Queden ~ s perquè respongui.	等待响应，还剩 ~ 秒。
 Quieto aquí	Hold it here	Restez ici	Hier halten	Держитесь здесь	Quiet aquí	停在这里
 Radio	Radio	Radio	Fernsteuerung	Пульт	Ràdio	遥控器
+Radio y armado	Radio and arming	Radio et armement	Sender und Scharfschaltung	Передатчик и арминг	Ràdio i armat	发射模块与解锁
 Recibir su primer latido	Receive its first heartbeat	Recevoir son premier heartbeat	Ersten Heartbeat empfangen	Получить первый heartbeat	Rebre el seu primer batec	接收首个心跳
 Recibir su primera imagen	Receive its first picture	Recevoir sa première image	Erstes Bild empfangen	Получить первый кадр	Rebre la seva primera imatge	接收首帧画面
 Recibir su telemetría	Receive its telemetry	Recevoir sa télémétrie	Telemetrie empfangen	Получить телеметрию	Rebre la seva telemetria	接收遥测数据
 Recuperando el vídeo	Recovering the video	Récupération de la vidéo	Video wird wiederhergestellt	Восстановление видео	Recuperant el vídeo	正在恢复视频
+Red Wi-Fi del dron	Wi-Fi network of the drone	Réseau Wi-Fi du drone	WLAN der Drohne	Сеть Wi-Fi дрона	Xarxa Wi-Fi del dron	无人机的 Wi-Fi 网络
 Rehacer	Redo	Rétablir	Wiederholen	Повторить действие	Refés	重做
 Reintentando por Bluetooth	Retrying over Bluetooth	Nouvelle tentative par Bluetooth	Neuer Versuch über Bluetooth	Повтор по Bluetooth	Reintentant per Bluetooth	正在通过蓝牙重试
 Reintentar	Retry	Réessayer	Erneut versuchen	Повторить	Reintenta	重试
+Repasar	Review	Revoir	Ansehen	Просмотреть	Repassa	回顾
+Respuesta progresiva en ANGLE	Progressive response in ANGLE	Réponse progressive en ANGLE	Progressive Reaktion in ANGLE	Плавный отклик в ANGLE	Resposta progressiva en ANGLE	ANGLE 模式渐进响应
 Revisa la zona	Check the area	Vérifiez la zone	Gebiet prüfen	Проверьте зону	Revisa la zona	请检查区域
+S	S	S	S	Ю	S	南
 Sale solo en cuanto llegue su primer latido.	It goes away with its first heartbeat.	Il disparaît dès le premier heartbeat.	Das verschwindet mit dem ersten Heartbeat.	Исчезнет с первым heartbeat.	Desapareix quan arriba el primer batec.	收到首个心跳后会自动消失。
 Salir de Cometa	Quit Cometa	Quitter Cometa	Cometa beenden	Завершить Cometa	Surt de Cometa	退出 Cometa
 Salir del simulador	Leave the simulator	Quitter le simulateur	Simulator verlassen	Выйти из симулятора	Surt del simulador	退出模拟器
+Salir del visor	Leave the viewer	Quitter la visionneuse	Vollbild verlassen	Закрыть просмотр	Surt del visor	退出查看器
+SE	SE	SE	SO	ЮВ	SE	东南
 Se corta el enlace y el dron queda sin mando unos segundos. Aterriza antes si puedes.	The link drops and the drone is without control for a few seconds. Land first if you can.	La liaison est coupée et le drone reste sans commande quelques secondes. Atterrissez d’abord si possible.	Die Verbindung bricht ab und die Drohne ist einige Sekunden ohne Steuerung. Lande möglichst zuerst.	Связь прервётся, и дрон несколько секунд будет без управления. По возможности сначала приземлитесь.	Es talla l’enllaç i el dron queda sense comandament uns segons. Aterra abans si pots.	连接将中断，无人机会有几秒钟失去控制。如有可能，请先降落。
 Se nivela solo y ayuda a mantener la altura.	Levels itself and helps hold the altitude.	Se stabilise seul et aide à tenir l’altitude.	Richtet sich selbst aus und hilft, die Höhe zu halten.	Выравнивается сам и помогает держать высоту.	S’anivella sol i ajuda a mantenir l’alçada.	自动调平并协助保持高度。
 Se queda quieto al soltar los mandos.	Stays still when you let go of the sticks.	Reste immobile quand vous lâchez les commandes.	Bleibt stehen, wenn du die Sticks loslässt.	Замирает, когда вы отпускаете стики.	Es queda quiet en deixar anar els comandaments.	松开摇杆后保持悬停。
 Seguro activo con los motores en marcha	Safe mode on with the motors running	Sécurité active, moteurs en marche	Sperre aktiv bei laufenden Motoren	Блокировка включена при работающих моторах	Segur actiu amb els motors en marxa	电机运转中，安全模式已开启
 Seleccionar todo	Select All	Tout sélectionner	Alles auswählen	Выбрать все	Selecciona-ho tot	全选
+Si el Bluetooth falla, escribe la red y la clave que muestra la app de DJI.	If Bluetooth fails, type the network and password shown in the DJI app.	Si le Bluetooth échoue, saisissez le réseau et le mot de passe affichés dans l'app DJI.	Wenn Bluetooth nicht klappt, Netz und Passwort aus der DJI-App eingeben.	Если Bluetooth не работает, введите сеть и пароль из приложения DJI.	Si el Bluetooth falla, escriu la xarxa i la clau que mostra l'app de DJI.	如果蓝牙连接失败，请输入 DJI 应用中显示的网络名称和密码。
 Si la radio muestra 10.0.0.1, reiníciala y vuelve a conectar en cuanto aparezca el puerto.	If the radio shows 10.0.0.1, restart it and connect again as soon as the port appears.	Si la radio affiche 10.0.0.1, redémarrez-la et reconnectez dès que le port apparaît.	Zeigt die Fernsteuerung 10.0.0.1, starte sie neu und verbinde erneut, sobald der Anschluss erscheint.	Если на пульте 10.0.0.1, перезапустите его и подключитесь снова, как только появится порт.	Si la ràdio mostra 10.0.0.1, reinicia-la i torna a connectar quan aparegui el port.	如果遥控器显示 10.0.0.1，请重启它，端口出现后立即重新连接。
+Sigue pulsando	Keep holding	Maintenez appuyé	Weiter halten	Удерживайте	Mantén premut	继续按住
 Simulador SITL	SITL simulator	Simulateur SITL	SITL-Simulator	Симулятор SITL	Simulador SITL	SITL 模拟器
 Sin datos desde hace ~ s	No data for ~ s	Aucune donnée depuis ~ s	Seit ~ s keine Daten	Нет данных уже ~ с	Sense dades des de fa ~ s	已 ~ 秒无数据
 Sin dron	No drone	Pas de drone	Keine Drohne	Нет дрона	Sense dron	无无人机
@@ -155,22 +207,37 @@ Sin nivelar: para practicar freestyle.	No self-leveling: to practice freestyle.	
 Sin posición fija, la vuelta a casa puede fallar.	Without a steady position, return home may fail.	Sans position stable, le retour peut échouer.	Ohne stabile Position kann die Rückkehr fehlschlagen.	Без устойчивой позиции возврат домой может не сработать.	Sense posició fixa, la tornada a casa pot fallar.	没有稳定定位时，返航可能失败。
 Sin punto de casa	No home point	Pas de point de départ	Kein Startpunkt	Нет домашней точки	Sense punt d’inici	无返航点
 Sin telemetría del dron	No telemetry from the drone	Pas de télémétrie du drone	Keine Telemetrie von der Drohne	Нет телеметрии с дрона	Sense telemetria del dron	无人机无遥测数据
+SO	SW	SO	SW	ЮЗ	SO	西南
+Solo la imagen (F8)	Picture only (F8)	Image seule (F8)	Nur das Bild (F8)	Только изображение (F8)	Només la imatge (F8)	仅显示画面 (F8)
 SSID	SSID	SSID	SSID	SSID	SSID	SSID
+Suave en el centro y completa al final. Solo en esta conexión; no cambia el gas ni el giro.	Soft in the centre, full at the end. Only for this connection; throttle and yaw stay the same.	Douce au centre, complète en fin de course. Pour cette connexion seulement ; ni les gaz ni le lacet ne changent.	Sanft in der Mitte, voll am Anschlag. Nur für diese Verbindung; Gas und Gieren bleiben gleich.	Мягко в центре, полностью в конце хода. Только для этого подключения; газ и рыскание не меняются.	Suau al centre i completa al final. Només en aquesta connexió; no canvia el gas ni el gir.	中间柔和，末端满行程。仅对本次连接有效，不影响油门和偏航。
 Sube el gas para cancelar.	Raise the throttle to cancel.	Montez les gaz pour annuler.	Mehr Gas zum Abbrechen.	Увеличьте газ, чтобы отменить.	Puja el gas per cancel·lar.	推高油门可取消。
+Teclado comprobado	Keyboard checked	Clavier vérifié	Tastatur geprüft	Клавиатура проверена	Teclat comprovat	键盘已检查
 Texto de la SIL Open Font License (Geist)	Text of the SIL Open Font License (Geist)	Texte de la SIL Open Font License (Geist)	Text der SIL Open Font License (Geist)	Текст SIL Open Font License (Geist)	Text de la SIL Open Font License (Geist)	SIL Open Font License 文本（Geist）
+Tipo de dron	Type of drone	Type de drone	Drohnentyp	Тип дрона	Tipus de dron	无人机类型
+Tomar el mando	Take control	Reprendre la main	Steuerung übernehmen	Взять управление	Pren el control	接管控制
 Un cuarto de segundo así activa los mandos.	A quarter of a second like that enables control.	Un quart de seconde ainsi active les commandes.	Eine Viertelsekunde so aktiviert die Steuerung.	Четверть секунды так — и управление включится.	Un quart de segon així activa els comandaments.	保持四分之一秒即可启用控制。
 Unirse a la red del dron	Join the drone's network	Rejoindre le réseau du drone	Dem Netz der Drohne beitreten	Подключиться к сети дрона	Unir-se a la xarxa del dron	加入无人机的网络
 Ve pensando en volver.	Start thinking about coming back.	Pensez à revenir.	Denk an den Rückweg.	Пора подумать о возвращении.	Ves pensant a tornar.	请考虑返航。
+Velocidad del puerto	Port speed	Vitesse du port	Port-Geschwindigkeit	Скорость порта	Velocitat del port	端口速率
 Ventana	Window	Fenêtre	Fenster	Окно	Finestra	窗口
+Ver la clave	Show the password	Afficher le mot de passe	Passwort anzeigen	Показать пароль	Mostra la clau	显示密码
+Viento	Wind	Vent	Wind	Ветер	Vent	风
 Viento: ~	Wind: ~	Vent : ~	Wind: ~	Ветер: ~	Vent: ~	风：~
 Volver y aterrizar	Return and land	Revenir et atterrir	Zurückkehren und landen	Вернуться и приземлиться	Torna i aterra	返航并降落
+Vuela sin dron	Fly without a drone	Voler sans drone	Fliegen ohne Drohne	Полёт без дрона	Vola sense dron	无需无人机即可飞行
 Vuelas con el teclado	You are flying with the keyboard	Vous volez au clavier	Du fliegst mit der Tastatur	Вы управляете с клавиатуры	Voles amb el teclat	正在用键盘飞行
 Vuelas con WASD y flechas. L aterriza.	You fly with WASD and the arrow keys. L lands.	Vous volez avec WASD et les flèches. L atterrit.	Du fliegst mit WASD und Pfeiltasten. L landet.	Управление: WASD и стрелки. L — посадка.	Voles amb WASD i fletxes. L aterra.	用 WASD 和方向键飞行。L 键降落。
+Vuelo en curso	Current flight	Vol en cours	Laufender Flug	Текущий полёт	Vol en curs	当前飞行
+Vuelos	Flights	Vols	Flüge	Полёты	Vols	飞行记录
+Vídeo de ejemplo	Example video	Vidéo d'exemple	Beispielvideo	Пример видео	Vídeo d'exemple	示例视频
 Vídeo detenido	Video stopped	Vidéo arrêtée	Video angehalten	Видео остановлено	Vídeo aturat	视频已停止
+Vídeo por HDMI	Video over HDMI	Vidéo par HDMI	Video über HDMI	Видео по HDMI	Vídeo per HDMI	HDMI 视频
 Vídeo y mandos	Video and controls	Vidéo et commandes	Video und Steuerung	Видео и управление	Vídeo i comandaments	视频与控制
 WASD y flechas. L aterriza.	WASD and arrow keys. L lands.	WASD et flèches. L atterrit.	WASD und Pfeiltasten. L landet.	WASD и стрелки. L — посадка.	WASD i fletxes. L aterra.	WASD 和方向键。L 键降落。
 Ya estoy en su red	I am already on its network	Je suis déjà sur son réseau	Ich bin schon in ihrem Netz	Я уже в его сети	Ja sóc a la seva xarxa	我已在其网络中
 Zona sin comprobar	Area not checked	Zone non vérifiée	Gebiet nicht geprüft	Зона не проверена	Zona sense comprovar	区域未检查
+~ avisos sin ver	~ unread alerts	~ alertes non lues	~ ungelesene Meldungen	Непрочитанных: ~	~ avisos sense veure	~ 条未读提醒
 ~ de 100 puntos	~ out of 100 points	~ points sur 100	~ von 100 Punkten	~ из 100 баллов	~ de 100 punts	~ / 100 分
 ~, pasadas ~ de ~	~, passes ~ of ~	~, passages ~ sur ~	~, Streifen ~ von ~	~, проходы ~ из ~	~, passades ~ de ~	~，航带 ~ / ~
 ~, rachas ~	~, gusts ~	~, rafales ~	~, Böen ~	~, порывы ~	~, ratxes ~	~，阵风 ~

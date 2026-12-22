@@ -10,10 +10,26 @@ export type Tone = 'ok' | 'info' | 'warn' | 'danger' | 'idle'
 /** Menu pages. The cockpit is the absence of a page. */
 export type Page = 'connect' | 'maps' | 'flights' | 'vision' | 'autopilot' | 'assistant' | 'settings'
 
+/** Pages inside Settings. */
+export type SettingsPage =
+  | 'flight'
+  | 'safety'
+  | 'zones'
+  | 'video'
+  | 'practice'
+  | 'links'
+  | 'system'
+  | 'keys'
+  | 'stream'
+  | 'log'
+  | 'pad'
+
 export type Part = 'heading' | 'horizon' | 'speed' | 'height' | 'battery' | 'summary' | 'link' | 'map'
 
 export interface View {
   page: Page | null
+  /** Only with `page: 'settings'`. */
+  at: SettingsPage | null
   lang: Lang
   /** F8: the picture alone, with the instruments the pilot chose. */
   viewer: boolean
@@ -26,11 +42,13 @@ export interface View {
   still: boolean
   /** Problems logged since the pilot last looked. */
   unseen: number
+  /** A newer version is waiting: its number. */
+  update: string | null
   version: string
   os: 'mac' | 'windows' | 'linux'
 }
 
-export type Source = 'none' | 'neo' | 'elrs' | 'mavlink' | 'usb' | 'sim' | 'clip' | 'capture'
+export type Source = 'none' | 'neo' | 'elrs' | 'mavlink' | 'sim' | 'clip' | 'capture'
 
 /** Up to 10 Hz. */
 export interface Flight {
@@ -83,11 +101,17 @@ export interface Act {
   why?: string | null
 }
 
-/** The controls of the cockpit. The core decides what each source offers. */
+/**
+ * The controls of the cockpit. The core decides what each source offers. Every
+ * order says what it wants («safe on», «land»): what the pilot saw may be a
+ * tenth of a second old, and «the other way round» could then be the opposite.
+ */
 export interface Deck {
   /** SAFE: sticks do not reach the aircraft. */
   safe: (Act & { on: boolean }) | null
-  main: (Act & { does: 'takeoff' | 'land' | 'arm' | 'disarm'; kind: 'primary' | 'warn' | 'danger' }) | null
+  main: (Act & { does: 'takeoff' | 'land'; kind: 'primary' | 'warn' | 'danger' }) | null
+  /** ELRS: hand the controls to the radio, or disarm. */
+  arm: (Act & { on: boolean }) | null
   home: Act | null
   /** «Aterrizar ya», held for a second. */
   force: Act | null
@@ -163,13 +187,18 @@ export interface Trace {
   takes: [number, number][]
 }
 
+/** Positions are 0…1 of the box: 176 × 132, or the same shape smaller. */
 export interface MiniMap {
-  /** Address of the picture; it changes when the core draws a new one. */
-  src: string | null
+  /** A sheet larger than the box, already placed. Null: no ground to show here. */
+  ground: { src: string; x: number; y: number; w: number; h: number } | null
+  /** Length of the bar, which always takes 3/16 of the width. */
   scale: string
-  credit: string
   note: string
+  /** «Última posición…», while there is no signal. */
+  lost: string
   trail: [number, number][]
+  /** The active plan. */
+  route: [number, number][]
   marks: {
     kind: 'drone' | 'pilot' | 'home' | 'last' | 'traffic'
     x: number
@@ -180,6 +209,15 @@ export interface MiniMap {
   }[]
 }
 
+/** What the lesson or the exercise wants the pilot to look at, 0…1 of the picture. */
+export interface Aim {
+  x: number
+  y: number
+  label: string
+  tone: Tone
+  ring: [number, number][] | null
+}
+
 export interface Around {
   wind: { text: string; from: number | null; tone: Tone } | null
   zone: { text: string; tone: Tone } | null
@@ -187,12 +225,21 @@ export interface Around {
 
 export interface Diagnosis {
   rows: { label: string; value: string; tone: Tone }[]
+  /** What is holding the aircraft on the ground, in words. */
+  notes: string[]
 }
 
 /** Only in the simulator and its recorded clips. */
 export interface Practice {
   paused: boolean
-  clip: { chapter: number; chapters: string[]; at: number; length: number } | null
+  clip: {
+    paused: boolean
+    chapter: number
+    chapters: string[]
+    at: number
+    /** Unknown for a video of the pilot. */
+    length: number | null
+  } | null
   scene: string
   /** A guided manoeuvre: waiting for the pilot, flying or just finished. */
   lesson: {
@@ -204,7 +251,16 @@ export interface Practice {
     start: Act | null
   } | null
   /** Manual exercise in three steps. */
-  drill: { step: number; label: string; detail: string; progress: number; done: boolean } | null
+  drill: {
+    step: number
+    label: string
+    detail: string
+    time: string
+    progress: number
+    done: boolean
+  } | null
+  /** It has just hit something. */
+  crashed: boolean
 }
 
 export interface Slices {
@@ -217,6 +273,7 @@ export interface Slices {
   confirm: Confirm | null
   picture: Picture
   boxes: Box[]
+  aim: Aim | null
   trace: Trace
   mini: MiniMap | null
   around: Around

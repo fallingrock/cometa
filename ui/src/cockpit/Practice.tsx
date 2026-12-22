@@ -1,37 +1,63 @@
 import { ask, slice } from '../bridge/client'
 import { Button } from '../kit/controls'
 import { TEXT } from '../kit/layout'
+import { Dialog } from '../kit/overlay'
 import { clock, cx } from '../lib/format'
 import { t } from '../lib/t'
 
-/** The simulator, paused. */
+/** The simulator, paused. The core owns it: Esc and Start also leave it. */
 export function Pause() {
   const practice = slice('practice').value
-  if (!practice?.paused || practice.clip) return null
+  if (!practice?.paused) return null
   return (
-    <div class="absolute inset-0 z-20 flex items-center justify-center bg-night/60">
-      <section class="cut cut-16 edge w-90 bg-plate p-7" aria-label={t('Simulador en pausa')}>
-        <h2 class="display text-d2">{t('En pausa')}</h2>
-        <p class="pt-1 pb-5 text-paper-2">{practice.scene}</p>
-        <div class="grid gap-2">
-          <Button kind="primary" icon="play" autofocus onClick={() => ask('sim.resume')}>
-            {t('Seguir volando')}
+    <Dialog
+      title={t('En pausa')}
+      actions={
+        <Button kind="quiet" icon="log-out" class="-ml-2 mr-auto" onClick={() => ask('sim.exit')}>
+          {t('Salir del simulador')}
+        </Button>
+      }
+    >
+      <p>{practice.scene}</p>
+      <div class="grid grid-cols-2 gap-2 text-paper tight:grid-cols-1">
+        <Button
+          kind="primary"
+          icon="play"
+          class="col-span-full h-14 text-md"
+          autofocus
+          onClick={() => ask('sim.resume')}
+        >
+          {t('Continuar')}
+        </Button>
+        {practice.clip ? (
+          <Button icon="gamepad-2" class="col-span-full" onClick={() => ask('sim.fpv')}>
+            {t('Volver al simulador')}
           </Button>
-          <Button icon="rotate-ccw" onClick={() => ask('sim.restart')}>
-            {t('Empezar de nuevo')}
-          </Button>
-          <Button icon="locate" onClick={() => ask('sim.clearing')}>
-            {t('Volver al claro')}
-          </Button>
-          <Button icon="settings-2" onClick={() => ask('page', { to: 'connect', at: 'sim' })}>
-            {t('Escena y ajustes')}
-          </Button>
-          <Button kind="quiet" icon="log-out" onClick={() => ask('sim.exit')}>
-            {t('Salir del simulador')}
-          </Button>
-        </div>
-      </section>
-    </div>
+        ) : (
+          <>
+            <Button icon="rotate-ccw" onClick={() => ask('sim.restart')}>
+              {t('Empezar de nuevo')}
+            </Button>
+            <Button icon="plane-takeoff" onClick={() => ask('sim.landed')}>
+              {t('Empezar en tierra')}
+            </Button>
+            <Button icon="locate" onClick={() => ask('sim.clearing')}>
+              {t('Volver al claro')}
+            </Button>
+            <Button icon="scan-eye" onClick={() => ask('sim.clips')}>
+              {t('Ejemplos de visión')}
+            </Button>
+            <Button
+              icon="settings-2"
+              class="col-span-full"
+              onClick={() => ask('page', { to: 'connect', at: 'sim' })}
+            >
+              {t('Dron y ajustes')}
+            </Button>
+          </>
+        )}
+      </div>
+    </Dialog>
   )
 }
 
@@ -39,37 +65,46 @@ export function Pause() {
 export function PracticeBar() {
   const practice = slice('practice').value
   if (!practice) return null
-  const { clip, lesson, drill } = practice
+  const { clip, lesson, drill, crashed } = practice
+  if (crashed)
+    return (
+      <Plate label={t('El dron ha chocado')}>
+        <strong class="min-w-0 flex-1 truncate pl-3 font-semibold">{t('El dron ha chocado')}</strong>
+        <Button kind="primary" icon="locate" onClick={() => ask('sim.clearing')}>
+          {t('Volver al claro')}
+        </Button>
+      </Plate>
+    )
   if (clip)
     return (
       <Plate label={t('Vídeo de ejemplo')}>
         <Button
           kind="quiet"
-          icon={practice.paused ? 'play' : 'pause'}
-          label={practice.paused ? t('Seguir') : t('Pausar')}
-          onClick={() => ask('sim.resume')}
+          icon={clip.paused ? 'play' : 'pause'}
+          label={clip.paused ? t('Reproducir') : t('Pausar')}
+          onClick={() => ask('clip.pause', { on: !clip.paused })}
         />
-        <div class="flex gap-1">
-          {clip.chapters.map((chapter, i) => (
-            <button
-              key={chapter}
-              type="button"
-              aria-current={i === clip.chapter ? 'true' : undefined}
-              onClick={() => ask('sim.chapter', { to: i })}
-              class={cx(
-                'h-11 border-b-2 px-3 font-medium text-sm',
-                i === clip.chapter
-                  ? 'border-flare text-paper'
-                  : 'border-transparent text-paper-2 hover:text-paper',
-              )}
-            >
-              {chapter}
-            </button>
-          ))}
-        </div>
-        <span class="pr-2 text-paper-2 text-sm tabular-nums">
-          {clock(clip.at)} / {clock(clip.length)}
+        {clip.chapters.map((chapter, i) => (
+          <button
+            key={chapter}
+            type="button"
+            aria-current={i === clip.chapter ? 'true' : undefined}
+            onClick={() => ask('clip.chapter', { to: i })}
+            class={cx(
+              'h-11 min-w-0 truncate border-b-2 px-3 font-medium text-sm',
+              i === clip.chapter
+                ? 'border-flare text-paper'
+                : 'border-transparent text-paper-2 hover:text-paper',
+            )}
+          >
+            {chapter}
+          </button>
+        ))}
+        <span class="mr-auto whitespace-nowrap pl-1 text-paper-2 text-sm tabular-nums">
+          {clock(clip.at)}
+          {clip.length != null && ` / ${clock(clip.length)}`}
         </span>
+        <Button onClick={() => ask('sim.fpv')}>{t('Volver al simulador')}</Button>
       </Plate>
     )
   if (lesson)
@@ -98,9 +133,14 @@ export function PracticeBar() {
           </Button>
         )}
         {lesson.state === 'running' && (
-          <Button icon="hand" onClick={() => ask('lesson.stop')}>
-            {t('Tomar el mando')}
-          </Button>
+          <>
+            <Button kind="quiet" onClick={() => ask('lesson.lose')}>
+              {t('Simular pérdida')}
+            </Button>
+            <Button icon="hand" onClick={() => ask('lesson.stop')}>
+              {t('Tomar el mando')}
+            </Button>
+          </>
         )}
         {lesson.state === 'ended' && (
           <>
@@ -133,6 +173,7 @@ export function PracticeBar() {
             ))}
           </div>
         </div>
+        <span class="w-12 text-right font-medium tabular-nums">{drill.time}</span>
         <Button kind="quiet" onClick={() => ask('drill.close')}>
           {drill.done ? t('Cerrar') : t('Cancelar')}
         </Button>

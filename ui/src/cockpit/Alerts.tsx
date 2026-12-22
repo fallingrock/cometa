@@ -73,19 +73,18 @@ export function FlightConfirm() {
   const confirm = slice('confirm').value
   if (!confirm) return null
   const answer = (yes: boolean) => ask('confirm', { id: confirm.id, yes })
-  const danger = confirm.tone === 'danger'
   return (
     <Dialog
       key={confirm.id}
       title={confirm.title}
       actions={
         <>
-          <Button autofocus={danger} onClick={() => answer(false)}>
+          {/* Enter or A pressed for something else must not become a flight order. */}
+          <Button autofocus onClick={() => answer(false)}>
             {confirm.no}
           </Button>
           <Button
-            autofocus={!danger}
-            kind={danger ? 'danger' : 'primary'}
+            kind={confirm.tone === 'danger' ? 'danger' : 'primary'}
             disabled={confirm.keyCheck === 'waiting'}
             onClick={() => answer(true)}
           >

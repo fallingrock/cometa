@@ -24,7 +24,7 @@ pub(crate) const SMALLEST: LogicalSize<f64> = LogicalSize::new(960., 600.);
 /// A page that never finishes loading must not hide the window for ever.
 const PATIENCE: Duration = Duration::from_secs(4);
 /// `--color-night` of the interface, so nothing flashes before the first paint.
-const NIGHT: (u8, u8, u8, u8) = (0x0a, 0x0b, 0x0d, 0xff);
+const NIGHT: (u8, u8, u8, u8) = (0, 0, 0, 0xff);
 
 pub(crate) enum ShellEvent {
     Fullscreen(bool),

@@ -7,7 +7,7 @@ use std::path::Path;
 const EMBEDDED: [(&str, &str); 3] = [
     ("assets/ui", ""),
     ("assets/fonts", "fonts/"),
-    ("assets/grafito", "img/"),
+    ("assets/grafito", "grafito/"),
 ];
 
 fn main() {

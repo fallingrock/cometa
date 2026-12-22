@@ -3,56 +3,46 @@ import { resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, type Plugin } from 'vite'
 
-const CRATE = resolve(import.meta.dirname, '../crates')
-/** A running Cometa to develop against: COMETA_UI=127.0.0.1:PORT pnpm dev */
-const APP = process.env.COMETA_UI
-
-/** Fonts and pictures already embedded in the binary; the app serves them, so the bundle never copies them. */
-const SHARED: Record<string, string> = {
-  '/fonts/': `${CRATE}/cometa/assets/fonts/`,
-  '/img/': `${CRATE}/cometa/assets/grafito/`,
-  '/world/': `${CRATE}/core/assets/`,
-}
+const CRATE = resolve(import.meta.dirname, '../crates/cometa')
+/** The simulated world, which the core lends when the app runs. */
+const WORLD = resolve(import.meta.dirname, '../crates/core/assets')
+/** A debug Cometa to develop against: COMETA_UI='http://127.0.0.1:PORT/SECRET/' pnpm dev */
+const APP = process.env.COMETA_UI && new URL(process.env.COMETA_UI)
 
 /** The language files of the app, as the core serves them: Spanish text to translation. */
 function catalog(lang: string): Record<string, string> {
-  const folder = `${CRATE}/cometa/assets/i18n/`
-  const out: Record<string, string> = {}
-  for (const file of readdirSync(folder)) {
-    const [head = '', ...lines] = readFileSync(folder + file, 'utf8')
-      .trimEnd()
-      .split('\n')
-    const column = head.split('\t').indexOf(lang)
-    for (const line of lines) {
-      const cells = line.split('\t')
-      if (cells[0] && cells[column]) out[cells[0]] = cells[column]
-    }
-  }
-  return out
+  const column = ['es', 'en', 'fr', 'de', 'ru', 'ca', 'zh'].indexOf(lang)
+  const folder = `${CRATE}/assets/i18n/`
+  const rows = readdirSync(folder).flatMap((file) => readFileSync(folder + file, 'utf8').split('\n'))
+  return Object.fromEntries(rows.map((row) => row.split('\t')).map((cells) => [cells[0], cells[column]]))
 }
 
-function sharedAssets(): Plugin {
+function standIn(): Plugin {
   return {
-    name: 'cometa-shared-assets',
+    name: 'cometa-without-a-core',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const path = (req.url ?? '').split('?')[0]
         const lang = /^\/i18n\/(\w+)\.json$/.exec(path)?.[1]
-        if (lang && !APP) return void res.end(JSON.stringify(catalog(lang)))
-        const base = Object.keys(SHARED).find((prefix) => path.startsWith(prefix))
-        const file = base && resolve(SHARED[base], path.slice(base.length))
-        if (!file || !existsSync(file)) return next()
-        createReadStream(file).pipe(res)
+        if (lang) return void res.end(JSON.stringify(catalog(lang)))
+        const sheet = path.startsWith('/world/') && resolve(WORLD, path.slice(7))
+        if (sheet && existsSync(sheet)) return void createReadStream(sheet).pipe(res)
+        next()
       })
     },
   }
 }
 
 export default defineConfig({
-  plugins: [tailwindcss(), sharedAssets()],
+  // The address of the page carries a secret folder, so everything is relative to it.
+  base: './',
+  // Fonts and pictures are already in the binary: the app serves them next to the bundle.
+  publicDir: `${CRATE}/assets`,
+  plugins: [tailwindcss(), APP ? [] : standIn()],
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
   build: {
-    outDir: `${CRATE}/cometa/assets/ui`,
+    copyPublicDir: false,
+    outDir: `${CRATE}/assets/ui`,
     emptyOutDir: true,
     target: ['chrome120', 'safari17'],
     // Fixed names: the bundle is committed so that `cargo build` needs no Node.
@@ -67,9 +57,11 @@ export default defineConfig({
   server: APP
     ? {
         proxy: {
-          '^/(ws|tiles|media|i18n|thumb)': {
-            target: `http://${APP}`,
+          '^/(ws|i18n|world|mini|tiles|media|thumb)': {
+            target: APP.origin,
+            changeOrigin: true,
             ws: true,
+            rewrite: (path) => APP.pathname.slice(0, -1) + path,
           },
         },
       }

@@ -33,6 +33,11 @@ function Diagnosis({ onClose }: { onClose: () => void }) {
           </div>
         ))}
       </dl>
+      {found?.notes.map((note) => (
+        <p key={note} class="pt-3 text-paper-2 text-sm">
+          {note}
+        </p>
+      ))}
       <button
         type="button"
         onClick={() => ask('page', { to: 'settings', at: 'log' })}
@@ -50,7 +55,16 @@ function Status() {
   if (flight.source === 'none') return <span />
   const { gps, link } = flight
   return (
-    <div class="relative flex justify-end">
+    <div class="relative flex justify-end gap-2">
+      <button
+        type="button"
+        aria-label={t('Solo la imagen (F8)')}
+        title={t('Solo la imagen (F8)')}
+        onClick={() => ask('viewer')}
+        class={cx(PLATE, 'w-11 shrink-0 justify-center hover:bg-plate-2')}
+      >
+        <Icon name="maximize" size={18} />
+      </button>
       <button
         type="button"
         aria-expanded={open}
@@ -100,7 +114,7 @@ export function Topbar() {
               aria-pressed={mode.sport}
               aria-disabled={!mode.can}
               title={mode.why ?? undefined}
-              onClick={() => ask('mode')}
+              onClick={() => ask('mode', { sport: !mode.sport })}
               class={cx(
                 'h-8 whitespace-nowrap px-2.5 text-sm hover:bg-plate-3',
                 mode.sport ? 'font-semibold text-amber' : 'font-normal text-paper-2',

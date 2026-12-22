@@ -5,7 +5,7 @@ import { TEXT } from '../kit/layout'
 import { Num } from '../kit/Num'
 import { Thread } from '../kit/Thread'
 import { cx, figure } from '../lib/format'
-import { t } from '../lib/t'
+import { msg, t } from '../lib/t'
 
 /** One stick: what is being sent to the aircraft right now. */
 function Stick({ side }: { side: 0 | 2 }) {
@@ -24,11 +24,11 @@ function Stick({ side }: { side: 0 | 2 }) {
 }
 
 const READINGS: Record<Reading, { label: string; unit: string; digits: number; plus?: boolean }> = {
-  height: { label: 'Altura', unit: 'm', digits: 1 },
-  speed: { label: 'Velocidad', unit: 'km/h', digits: 1 },
-  climb: { label: 'Vertical', unit: 'm/s', digits: 1, plus: true },
-  distance: { label: 'Distancia', unit: 'm', digits: 0 },
-  throttle: { label: 'Gas', unit: '%', digits: 0 },
+  height: { label: msg('Altura'), unit: 'm', digits: 1 },
+  speed: { label: msg('Velocidad'), unit: 'km/h', digits: 1 },
+  climb: { label: msg('Vertical'), unit: 'm/s', digits: 1, plus: true },
+  distance: { label: msg('Distancia'), unit: 'm', digits: 0 },
+  throttle: { label: msg('Gas'), unit: '%', digits: 0 },
 }
 
 function Figure({ kind }: { kind: Reading }) {

@@ -17,6 +17,15 @@ let sequence = 0
 
 /** `false` while the core does not answer: the page covers itself and says so. */
 export const linked = signal(false)
+/** Cometa is closing: this page has to say so and never try to come back. */
+export const leaving = signal(false)
+
+/** One press of the gamepad inside the page. */
+export type Nav = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back'
+let steer: ((way: Nav) => void) | undefined
+export function onNav(sink: typeof steer) {
+  steer = sink
+}
 
 function cell(name: string): Signal<unknown> {
   let found = store.get(name)
@@ -98,7 +107,7 @@ export function postBinary(data: ArrayBuffer | Uint8Array<ArrayBuffer>) {
 export function connect(): Promise<void> {
   return new Promise((ready) => {
     const open = () => {
-      const ws = new WebSocket(`ws://${location.host}/ws${location.search}`)
+      const ws = new WebSocket(new URL('ws', document.baseURI.replace(/^http/, 'ws')))
       ws.binaryType = 'arraybuffer'
       socket = ws
       ws.onopen = () => post({ t: 'sub', k: [...subscribers.keys()] })
@@ -113,9 +122,13 @@ export function connect(): Promise<void> {
         } else if (message.t === 'r') {
           waiting.get(message.id)?.(message)
           waiting.delete(message.id)
+        } else if (message.t === 'nav') {
+          steer?.(message.d)
         } else if (message.t === 'ready') {
           linked.value = true
           ready()
+        } else if (message.t === 'bye') {
+          leaving.value = true
         }
       }
       ws.onclose = ({ code }) => {
@@ -123,7 +136,7 @@ export function connect(): Promise<void> {
         for (const settle of waiting.values()) settle({ ok: false, e: 'offline' })
         waiting.clear()
         // 4001: another window took over. Two pages must never fly at once.
-        if (code !== 4001) setTimeout(open, 250)
+        if (code !== 4001 && !leaving.value) setTimeout(open, 250)
       }
     }
     open()

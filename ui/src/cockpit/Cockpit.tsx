@@ -1,7 +1,9 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { ask, slice } from '../bridge/client'
 import type { Part } from '../bridge/types'
 import { INSET } from '../bridge/video'
 import { Button } from '../kit/controls'
+import { TEXT } from '../kit/layout'
 import { Num } from '../kit/Num'
 import { clock, cx, figure } from '../lib/format'
 import { t } from '../lib/t'
@@ -15,13 +17,19 @@ import { Stage, Video } from './Stage'
 import { Strip } from './Strip'
 import { Topbar } from './Topbar'
 
-/** The second camera of a dual setup. */
+/** The second camera of a dual setup. Pressing it swaps the two. */
 function Inset({ label }: { label: string }) {
   return (
-    <figure class="cut edge absolute bottom-12 left-3 z-10 h-50 w-88 bg-night compact:bottom-9 compact:h-34 compact:w-60">
+    <button
+      type="button"
+      title={t('Intercambiar (V)')}
+      aria-label={t('Intercambiar (V)')}
+      onClick={() => ask('swap')}
+      class="cut edge h-50 w-88 bg-night compact:h-34 compact:w-60"
+    >
       <Video channel={INSET} fill />
-      <figcaption class="absolute top-0 right-0 bg-night px-2 text-xs">{label}</figcaption>
-    </figure>
+      <span class="absolute top-0 right-0 bg-night px-2 text-xs">{label}</span>
+    </button>
   )
 }
 
@@ -35,11 +43,39 @@ function NoPicture({ title, detail }: { title: string; detail: string }) {
   )
 }
 
-/** F8: the picture, and only the instruments the pilot chose. */
+/** True for a moment after the pointer moves or a finger touches. */
+function useAwake() {
+  const [awake, setAwake] = useState(true)
+  const sleep = useRef(0)
+  useEffect(() => {
+    const wake = () => {
+      setAwake(true)
+      clearTimeout(sleep.current)
+      sleep.current = window.setTimeout(() => setAwake(false), 2500)
+    }
+    wake()
+    for (const kind of ['pointermove', 'pointerdown']) addEventListener(kind, wake)
+    return () => {
+      clearTimeout(sleep.current)
+      for (const kind of ['pointermove', 'pointerdown']) removeEventListener(kind, wake)
+    }
+  }, [])
+  return awake
+}
+
+/**
+ * F8: the picture, and only the instruments the pilot chose. Whose picture it
+ * is, a recording and a low battery are always there.
+ */
 function Viewer({ parts }: { parts: Part[] }) {
   const motion = slice('motion').value
   const flight = slice('flight').value
+  const { record } = slice('deck').value
+  const awake = useAwake()
   const has = (part: Part) => parts.includes(part)
+  const { battery, link } = flight
+  const low =
+    battery && (battery.tone === 'warn' || battery.tone === 'danger' || (battery.percent ?? 100) <= 30)
   const corner = 'on-video absolute grid gap-1'
   return (
     <>
@@ -54,28 +90,42 @@ function Viewer({ parts }: { parts: Part[] }) {
         {has('summary') && <Big value={figure(motion.distance)} unit="m" label={t('Distancia')} />}
       </div>
       <div class={cx(corner, 'top-5 right-8 grid-flow-col items-center gap-6 text-right')}>
-        {has('link') && flight.link.age && (
+        {record?.on && (
+          <span class="flex items-center gap-2 font-medium tabular-nums">
+            <span class="size-2.5 rounded-full bg-red-solid" />
+            <span class="sr-only">{t('Grabando')}</span>
+            {clock(record.since)}
+          </span>
+        )}
+        {has('link') && link.age && (
           <span class="font-medium tabular-nums">
-            {t('Enlace')} {flight.link.age}
+            {t('Enlace')} {link.age}
           </span>
         )}
         {has('summary') && flight.airborne != null && (
           <span class="font-medium tabular-nums">{clock(flight.airborne)}</span>
         )}
-        {has('battery') && flight.battery && (
+        {battery && (has('battery') || low) && (
           <Num
-            value={
-              flight.battery.percent != null
-                ? `${figure(flight.battery.percent)} %`
-                : `${figure(flight.battery.volts, 2)} V`
-            }
-            class="text-d2"
+            value={battery.percent != null ? `${figure(battery.percent)} %` : `${figure(battery.volts, 2)} V`}
+            class={cx('text-d2', low && TEXT[battery.tone === 'ok' ? 'warn' : battery.tone])}
           />
         )}
       </div>
-      {has('map') && <MiniMap class="right-8 bottom-6" />}
-      <div class="absolute top-3 left-3 opacity-0 transition-opacity focus-within:opacity-100 hover:opacity-100">
-        <Button icon="minimize" onClick={() => ask('viewer')}>
+      {has('map') && (
+        <div class="absolute right-8 bottom-6">
+          <MiniMap />
+        </div>
+      )}
+      <div class="absolute top-5 left-8 grid justify-items-start gap-3">
+        <span class={cx('on-video font-medium', link.tone !== 'ok' && TEXT[link.tone])}>
+          {link.text || flight.name}
+        </span>
+        <Button
+          icon="minimize"
+          class={cx('focus-visible:opacity-100', !awake && 'pointer-events-none opacity-0')}
+          onClick={() => ask('viewer')}
+        >
           {t('Salir del visor')}
         </Button>
       </div>
@@ -114,13 +164,15 @@ export function Cockpit() {
         <Stage>{view.hud && <Horizon />}</Stage>
         {!picture.live && <NoPicture title={picture.title} detail={picture.detail} />}
         {picture.credit && (
-          <span class="on-video absolute bottom-10 left-3.5 text-xs compact:bottom-8">{picture.credit}</span>
+          <span class="on-video absolute right-3.5 bottom-10 text-xs compact:bottom-8">{picture.credit}</span>
         )}
-        {picture.inset && <Inset label={picture.inset.label} />}
         <Topbar />
         <LeftRail />
         <RightRail />
-        {view.hud && <MiniMap class="right-3 bottom-12 compact:bottom-9" />}
+        <div class="absolute bottom-12 left-3 z-10 flex items-end gap-3 compact:bottom-9">
+          {view.hud && <MiniMap />}
+          {picture.inset && <Inset label={picture.inset.label} />}
+        </div>
         <PracticeBar />
         <AlertLane class={lane} />
         <Pause />

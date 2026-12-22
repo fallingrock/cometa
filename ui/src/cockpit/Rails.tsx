@@ -9,7 +9,7 @@ import { Num } from '../kit/Num'
 import { clamp, clock, cx, figure } from '../lib/format'
 import { t } from '../lib/t'
 
-const RAIL = 'cut edge absolute top-30 w-26 bg-plate compact:top-19 compact:w-23'
+const RAIL = 'cut edge absolute top-24 w-26 bg-plate compact:top-19 compact:w-23'
 const CELL =
   'group relative flex h-17 w-full flex-col items-center justify-center gap-1.5 px-2 text-center font-medium text-sm leading-[1.15] transition-colors compact:h-14 compact:gap-1 compact:text-xs'
 /** Thin line between two cells that share the plate. */
@@ -24,6 +24,7 @@ function Cell({
   icon,
   glyph,
   order,
+  args,
   look = 'plain',
   rule = true,
   pressed,
@@ -32,6 +33,8 @@ function Cell({
   icon?: IconName
   glyph?: ComponentChildren
   order: string
+  /** What the pilot wants, never «the other way round» (see `Deck`). */
+  args?: Record<string, unknown>
   look?: 'plain' | 'primary' | 'warn' | 'danger'
   rule?: boolean
   pressed?: boolean
@@ -48,7 +51,7 @@ function Cell({
       aria-disabled={!act.can}
       aria-pressed={pressed}
       title={act.why ?? undefined}
-      onClick={() => ask(order)}
+      onClick={() => ask(order, args)}
       class={cx(
         CELL,
         act.can ? looks[look] : cx('text-paper-3 hover:bg-plate-2', look === 'plain' && rule && RULE),
@@ -106,15 +109,10 @@ function ForceCell({ act }: { act: Act }) {
 }
 
 export function LeftRail() {
-  const deck = slice('deck').value
-  const { safe, main, home, force, input } = deck
-  if (!safe && !main && !home && !force && !input) return null
-  const icons = {
-    takeoff: 'plane-takeoff',
-    land: 'plane-landing',
-    arm: 'power',
-    disarm: 'power',
-  } as const
+  const { safe, main, arm, home, force, input } = slice('deck').value
+  if (!safe && !main && !arm && !home && !force && !input) return null
+  // The button that would get it flying, and what is in its way.
+  const first = main ?? arm
   return (
     <div class="absolute top-0 left-3">
       <div class={cx(RAIL, 'left-0')} role="toolbar" aria-label={t('Vuelo')}>
@@ -122,24 +120,50 @@ export function LeftRail() {
           <Cell
             act={safe}
             order="safe"
+            args={{ on: !safe.on }}
             icon={safe.on ? 'lock' : 'lock-open'}
             pressed={safe.on}
             rule={false}
           />
         )}
-        {main && <Cell act={main} order="main" icon={icons[main.does]} look={main.kind} />}
+        {main && (
+          <Cell
+            act={main}
+            order="main"
+            args={{ does: main.does }}
+            icon={main.does === 'land' ? 'plane-landing' : 'plane-takeoff'}
+            look={main.kind}
+          />
+        )}
+        {arm && (
+          <Cell
+            act={arm}
+            order="arm"
+            args={{ on: !arm.on }}
+            icon="power"
+            look={main ? 'plain' : 'primary'}
+            rule={false}
+          />
+        )}
         {home && <Cell act={home} order="home" icon="house" rule={!main} />}
-        {input && <Cell act={input} order="input" icon={input.now === 'pad' ? 'gamepad-2' : 'keyboard'} />}
+        {input && (
+          <Cell
+            act={input}
+            order="input"
+            args={{ to: input.now === 'pad' ? 'keys' : 'pad' }}
+            icon={input.now === 'pad' ? 'gamepad-2' : 'keyboard'}
+          />
+        )}
         {force && <ForceCell act={force} />}
       </div>
-      {main && !main.can && main.why && (
+      {first && !first.can && first.why && (
         <p
           class={cx(
             'cut cut-8 absolute left-28 flex w-60 items-center bg-plate px-4 py-2.5 text-paper-2 text-sm compact:left-25 compact:w-52',
             safe ? 'top-48 compact:top-33' : 'top-31 compact:top-20',
           )}
         >
-          {main.why}
+          {first.why}
         </p>
       )}
     </div>
@@ -160,26 +184,26 @@ function Record({ on }: { on: boolean }) {
   )
 }
 
-const LOW = 0
-const HIGH = 118
-/** Camera angle. Press or drag on the ruler. */
+/** Degrees at both ends of the ruler, and its length. */
+const UP = 10
+const DOWN = -90
+const LONG = 118
+/**
+ * Camera angle. Press or drag on the ruler: the order leaves on release. On the
+ * ground it leaves too, and the core answers why the camera does not move.
+ */
 function Gimbal({ can, target }: { can: boolean; target: number }) {
   const angle = slice('motion').value.gimbal
   const draft = useSignal<number | null>(null)
   const ruler = useRef<HTMLDivElement>(null)
-  const sent = useRef(0)
   const wanted = draft.value ?? target
   const shown = draft.value ?? angle ?? target
-  const y = (degrees: number) => LOW + (clamp(-degrees, 0, 90) / 90) * (HIGH - LOW)
+  const y = (degrees: number) => (clamp(UP - degrees, 0, UP - DOWN) / (UP - DOWN)) * LONG
   const move = (event: PointerEvent) => {
     const box = ruler.current?.getBoundingClientRect()
     if (!box) return
-    draft.value = -Math.round(clamp((event.clientY - box.top - 8) / (box.height - 16), 0, 1) * 90)
-    // Half-way angles are welcome here, but not at the rate of the mouse.
-    if (event.timeStamp - sent.current > 60) {
-      sent.current = event.timeStamp
-      ask('gimbal', { target: draft.value })
-    }
+    const part = clamp((event.clientY - box.top - 8) / (box.height - 16), 0, 1)
+    draft.value = Math.round(UP - part * (UP - DOWN))
   }
   return (
     <div class="flex flex-col items-center gap-1 border-line border-t pt-3 pb-2">
@@ -189,13 +213,12 @@ function Gimbal({ can, target }: { can: boolean; target: number }) {
         class={cx('h-33 w-full touch-none compact:h-24', !can && 'opacity-40')}
         role="slider"
         aria-label={t('Cámara')}
-        aria-valuemin={-90}
-        aria-valuemax={0}
+        aria-valuemin={DOWN}
+        aria-valuemax={UP}
         aria-valuenow={Math.round(shown)}
         aria-disabled={!can}
         tabIndex={-1}
         onPointerDown={(event) => {
-          if (!can) return
           event.currentTarget.setPointerCapture(event.pointerId)
           move(event)
         }}
@@ -205,9 +228,9 @@ function Gimbal({ can, target }: { can: boolean; target: number }) {
           draft.value = null
         }}
       >
-        <svg class="h-full w-full" viewBox={`0 -8 104 ${HIGH + 16}`} aria-hidden="true">
-          <path d={`M44 ${LOW}V${HIGH}`} stroke="var(--color-line-2)" stroke-width="2" />
-          <path d={`M44 ${LOW}V${y(shown)}`} stroke="var(--color-paper)" stroke-width="2" />
+        <svg class="h-full w-full" viewBox={`0 -8 104 ${LONG + 16}`} aria-hidden="true">
+          <path d={`M44 0V${LONG}`} stroke="var(--color-line-2)" stroke-width="2" />
+          <path d={`M44 ${y(0)}V${y(shown)}`} stroke="var(--color-paper)" stroke-width="2" />
           {[0, 30, 60, 90].map((mark) => (
             <g key={mark}>
               <path d={`M54 ${y(-mark)}h8`} stroke="var(--color-paper-3)" />
@@ -233,6 +256,7 @@ export function RightRail() {
         <Cell
           act={record.on ? { ...record, label: clock(record.since) } : record}
           order="record"
+          args={{ on: !record.on }}
           glyph={<Record on={record.on} />}
           pressed={record.on}
           rule={false}
@@ -240,7 +264,13 @@ export function RightRail() {
       )}
       {photo && <Cell act={photo} order="photo" icon="camera" rule={!!record} />}
       {vision && (
-        <Cell act={vision} order="vision" icon={vision.on ? 'scan-eye' : 'scan'} pressed={vision.on} />
+        <Cell
+          act={vision}
+          order="vision"
+          args={{ on: !vision.on }}
+          icon={vision.on ? 'scan-eye' : 'scan'}
+          pressed={vision.on}
+        />
       )}
       {capture && <Cell act={capture} order="capture" icon="video" pressed={capture.on} />}
       {stream && <Cell act={stream} order="stream" icon="radio" pressed={stream.on} />}

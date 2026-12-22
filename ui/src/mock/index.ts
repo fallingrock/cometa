@@ -1,6 +1,6 @@
 import { feed, setSlice, setStandIn } from '../bridge/client'
-import type { Page, Slices } from '../bridge/types'
-import { MAIN } from '../bridge/video'
+import type { Page, SettingsPage, Slices } from '../bridge/types'
+import { HEADER, INSET, MAIN } from '../bridge/video'
 import type { Family } from '../connect/types'
 import type { Lang } from '../lib/t'
 import { connect, family } from './connect'
@@ -34,6 +34,7 @@ const flying = !ground && !off
 export const state: Slices = {
   view: {
     page: (query.get('page') as Page | null) ?? null,
+    at: (query.get('at') as SettingsPage | null) ?? (query.get('page') === 'settings' ? 'flight' : null),
     lang: (query.get('lang') as Lang | null) ?? 'es',
     viewer: has('viewer'),
     hud: true,
@@ -41,6 +42,7 @@ export const state: Slices = {
     parts: ['heading', 'horizon', 'speed', 'height', 'battery', 'summary', 'link', 'map'],
     still: false,
     unseen: has('unseen') ? 2 : 0,
+    update: has('update') ? '1.15.0' : null,
     version: '1.14.0',
     os: 'mac',
   },
@@ -72,7 +74,13 @@ export const state: Slices = {
     throttle: 42,
   },
   deck: {
-    safe: has('safe') ? { ...act('Seguro'), on: true } : { ...act('Mandos activos'), on: false },
+    safe:
+      off || whoop
+        ? null
+        : has('safe')
+          ? { ...act('Seguro'), on: true }
+          : { ...act('Mandos activos'), on: false },
+    arm: whoop ? { ...act('Desarmar'), on: true } : null,
     main: off
       ? null
       : ground
@@ -85,17 +93,19 @@ export const state: Slices = {
             does: 'takeoff',
             kind: 'primary',
           }
-        : { ...act('Aterrizar'), does: 'land', kind: 'primary' },
-    home: ground ? null : act('Volver a casa'),
-    force: ground ? null : act('Aterrizar ya'),
-    input: ground ? { ...act('Mando'), now: 'pad' } : null,
-    mode: { ...act('Modo normal'), sport: false },
+        : whoop
+          ? { ...act('Gas mínimo'), does: 'land', kind: 'warn' }
+          : { ...act('Aterrizar'), does: 'land', kind: 'primary' },
+    home: ground || whoop ? null : act('Volver a casa'),
+    force: ground || whoop ? null : act('Aterrizar ya'),
+    input: ground && !whoop ? { ...act('Mando'), now: 'pad' } : null,
+    mode: whoop ? null : { ...act('Modo normal'), sport: false },
     photo: act('Foto'),
     record: { ...act('Grabar'), on: has('rec'), since: has('rec') ? 42 : null },
     capture: has('capture') ? { ...act('HDMI'), on: true } : null,
     stream: has('stream') ? { ...act('Emitiendo'), on: true } : null,
     vision: { ...act('Visión'), on: has('vision') },
-    gimbal: { can: true, target: -15 },
+    gimbal: whoop ? null : { can: !ground, target: -15 },
   },
   hold: has('hold') ? 0.6 : 0,
   alerts: {
@@ -138,10 +148,23 @@ export const state: Slices = {
   },
   boxes: has('vision')
     ? [
-        { x: 0.68, y: 0.5, w: 0.09, h: 0.16, label: 'Persona 87 %', tone: 'warn' },
+        { x: 0.68, y: 0.5, w: 0.09, h: 0.16, label: 'Persona 87 %', tone: 'danger' },
         { x: 0.42, y: 0.43, w: 0.06, h: 0.07, label: 'Jabalí 61 %', tone: 'warn' },
+        { x: 0.22, y: 0.55, w: 0.05, h: 0.09, label: '+ Corzo 92 %', tone: 'ok' },
       ]
     : [],
+  aim: has('aim')
+    ? {
+        x: 0.52,
+        y: 0.62,
+        label: 'Punto de observación',
+        tone: 'info',
+        ring: Array.from({ length: 48 }, (_, i) => [
+          0.52 + 0.14 * Math.cos((i / 24) * Math.PI),
+          0.62 + 0.08 * Math.sin((i / 24) * Math.PI),
+        ]),
+      }
+    : null,
   trace: {
     heights: ground || off ? [] : heights(),
     top: 32,
@@ -156,10 +179,17 @@ export const state: Slices = {
         : [[0.22, 0.56]],
   },
   mini: {
-    src: '/world/demo-ortho-z17.jpg',
+    ground: { src: 'world/demo-ortho-z17.jpg', x: -0.6, y: -1.1, w: 2.4, h: 3.2 },
     scale: '50 m',
-    credit: '',
     note: '',
+    lost: lost ? 'Sin enlace, hace 6 s' : '',
+    route: has('route')
+      ? [
+          [0.35, 0.7],
+          [0.75, 0.75],
+          [0.85, 0.3],
+        ]
+      : [],
     trail: ground
       ? []
       : [
@@ -170,8 +200,16 @@ export const state: Slices = {
           [0.67, 0.33],
         ],
     marks: [
-      { kind: 'home', x: 0.35, y: 0.7, turn: null, label: 'Casa', stale: false },
-      { kind: 'drone', x: ground ? 0.35 : 0.67, y: ground ? 0.7 : 0.33, turn: 42, label: '', stale: lost },
+      { kind: 'home', x: 0.35, y: 0.7, turn: null, label: '', stale: false },
+      { kind: 'pilot', x: 0.28, y: 0.8, turn: null, label: '136 m NE', stale: false },
+      {
+        kind: lost ? 'last' : 'drone',
+        x: ground ? 0.35 : 0.67,
+        y: ground ? 0.7 : 0.33,
+        turn: 42,
+        label: '',
+        stale: lost,
+      },
     ],
   },
   around: {
@@ -183,9 +221,10 @@ export const state: Slices = {
     : {
         paused: has('paused'),
         clip: has('clip')
-          ? { chapter: 1, chapters: ['Costa', 'Bosque', 'Embalse'], at: 34, length: 92 }
+          ? { paused: false, chapter: 1, chapters: ['Bosque', 'Fauna', 'Incendio'], at: 14, length: 30 }
           : null,
-        scene: 'Encinar de Prat de Comte, al atardecer',
+        scene: 'Encinar de Prat de Comte',
+        crashed: has('crashed'),
         lesson: has('lesson')
           ? {
               state: 'ready',
@@ -200,7 +239,8 @@ export const state: Slices = {
           ? {
               step: 1,
               label: 'Avanza 4 m al norte',
-              detail: '1,4 de 3 s, quedan 38 s',
+              detail: '3,0 m adelante, 1,2 m a la izquierda',
+              time: '38 s',
               progress: 0.48,
               done: false,
             }
@@ -214,6 +254,7 @@ export const state: Slices = {
       { label: 'Punto de casa', value: 'Fijado', tone: 'ok' },
       { label: 'Mando', value: 'Xbox Wireless Controller', tone: 'ok' },
     ],
+    notes: [],
   },
   connect,
 }
@@ -232,12 +273,10 @@ setStandIn((name, args) => {
 })
 
 /** The still picture goes through the same path as the video. */
-async function picture() {
+async function picture(channel: number, src: string, w: number, h: number) {
   const image = new Image()
-  image.src = has('forest') ? '/img/Encinar.png' : '/img/Embalse.jpg'
+  image.src = src
   await image.decode()
-  const w = 1280
-  const h = 720
   const canvas = new OffscreenCanvas(w, h)
   const pen = canvas.getContext('2d')
   if (!pen) return
@@ -250,19 +289,21 @@ async function picture() {
     image.height * scale,
   )
   const rgba = pen.getImageData(0, 0, w, h).data
-  const out = new Uint8Array(24 + w * h * 3)
+  const out = new Uint8Array(HEADER + w * h * 3)
   const head = new DataView(out.buffer)
   head.setUint16(4, w, true)
   head.setUint16(6, h, true)
-  head.setUint8(16, MAIN)
-  for (let i = 0, j = 24; i < rgba.length; i += 4) {
+  head.setUint8(8, channel)
+  for (let i = 0, j = HEADER; i < rgba.length; i += 4) {
     out[j++] = rgba[i] ?? 0
     out[j++] = rgba[i + 1] ?? 0
     out[j++] = rgba[i + 2] ?? 0
   }
   setInterval(() => feed(out.buffer), 200)
 }
-if (!has('novideo')) picture()
+const LAKE = 'grafito/Embalse.jpg'
+if (!has('novideo')) picture(MAIN, has('forest') ? 'grafito/Encinar.png' : LAKE, 1280, 720)
+if (has('inset')) picture(INSET, LAKE, 640, 360)
 
 if (has('move')) {
   const start = performance.now()

@@ -5,16 +5,16 @@ import { Video } from './cockpit/Stage'
 import { Icon, type IconName, Mark } from './kit/Icon'
 import { FILL, TEXT } from './kit/layout'
 import { clock, cx, figure } from './lib/format'
-import { t } from './lib/t'
+import { msg, t } from './lib/t'
 
 const PAGES: { to: Page; label: string; icon: IconName; key: string }[] = [
-  { to: 'connect', label: 'Conexión', icon: 'link', key: 'F1' },
-  { to: 'maps', label: 'Mapas', icon: 'map', key: '⇧M' },
-  { to: 'flights', label: 'Vuelos', icon: 'history', key: 'F4' },
-  { to: 'vision', label: 'Visión', icon: 'scan-eye', key: 'F2' },
-  { to: 'autopilot', label: 'Autopilot', icon: 'route', key: 'F10' },
-  { to: 'assistant', label: 'Asistente', icon: 'message-square', key: 'F6' },
-  { to: 'settings', label: 'Ajustes', icon: 'settings-2', key: 'F7' },
+  { to: 'connect', label: msg('Conexión'), icon: 'link', key: 'F1' },
+  { to: 'maps', label: msg('Mapas'), icon: 'map', key: '⇧M' },
+  { to: 'flights', label: msg('Vuelos'), icon: 'history', key: 'F4' },
+  { to: 'vision', label: msg('Visión'), icon: 'scan-eye', key: 'F2' },
+  { to: 'autopilot', label: msg('Autopilot'), icon: 'route', key: 'F10' },
+  { to: 'assistant', label: msg('Asistente'), icon: 'message-square', key: 'F6' },
+  { to: 'settings', label: msg('Ajustes'), icon: 'settings-2', key: 'F7' },
 ]
 
 /**
@@ -35,7 +35,7 @@ function SmallCockpit() {
         onClick={() => ask('menu')}
         aria-label={t('Volver a la cabina')}
         title={t('Volver a la cabina')}
-        class="group cut cut-8 edge relative block aspect-video w-full bg-plate"
+        class="group cut cut-8 edge relative block aspect-16/9 w-full bg-plate"
       >
         <Video channel={MAIN} fill />
         <span class="absolute inset-0 flex items-center justify-center bg-night/60 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
@@ -56,7 +56,7 @@ function SmallCockpit() {
       {main && lands && (
         <button
           type="button"
-          onClick={() => ask('main')}
+          onClick={() => ask('main', { does: 'land' })}
           aria-disabled={!main.can}
           title={main.why ?? undefined}
           class="cut cut-8 flex h-11 w-full items-center justify-center gap-2.5 bg-paper font-semibold text-ink hover:bg-paper-2"
@@ -70,7 +70,7 @@ function SmallCockpit() {
 }
 
 export function Sidebar({ page }: { page: Page }) {
-  const { unseen } = slice('view').value
+  const { unseen, update } = slice('view').value
   return (
     <aside class="flex w-53 shrink-0 flex-col border-line border-r bg-plate compact:w-22">
       <div class="flex h-22 shrink-0 items-center gap-3 px-5 compact:h-16 compact:justify-center compact:px-0">
@@ -108,6 +108,17 @@ export function Sidebar({ page }: { page: Page }) {
           )
         })}
       </nav>
+      {update && (
+        <button
+          type="button"
+          title={t('Actualizar a la versión ~', update)}
+          onClick={() => ask('page', { to: 'settings', at: 'system' })}
+          class="flex h-11 shrink-0 items-center gap-3 px-5 text-left text-paper-2 text-sm hover:bg-plate-2 hover:text-paper compact:justify-center compact:px-1"
+        >
+          <Icon name="download" size={18} class="text-ice" />
+          <span class="truncate compact:sr-only">{t('Actualizar a ~', update)}</span>
+        </button>
+      )}
       <SmallCockpit />
     </aside>
   )

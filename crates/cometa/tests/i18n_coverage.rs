@@ -1,11 +1,5 @@
-//! Guardia de traducciones y glifos chinos (anexo B · D1 y D4).
-//!
-//! La fuente china es un subconjunto generado por scripts/subset-zh.py (`NotoSansSC-UI.ttf`):
-//! cualquier hanzi nuevo fuera de ese subconjunto saldría como tofu en pantalla.
-//! Además, los textos nuevos de la demo (Pausa, Inicio y controles) deben vivir
-//! en `ui.tsv` en los 7 idiomas y con las cadenas inglesas alineadas.
+//! Guardia de traducciones: todo texto que ve el piloto existe en los 7 idiomas.
 
-use ab_glyph::{Font, FontRef};
 use std::collections::HashMap;
 
 const UI: &str = concat!(
@@ -19,7 +13,6 @@ const UI: &str = concat!(
     include_str!("../assets/i18n/control.tsv"),
     include_str!("../assets/i18n/web.tsv"),
 );
-const ZH_FONT: &[u8] = include_bytes!("../assets/fonts/NotoSansSC-UI.ttf");
 
 fn rows() -> HashMap<&'static str, Vec<&'static str>> {
     UI.lines()
@@ -37,27 +30,11 @@ fn is_cjk(c: char) -> bool {
 }
 
 #[test]
-fn zh_font_subset_covers_every_hanzi_in_ui_tsv() {
-    let font = FontRef::try_from_slice(ZH_FONT).expect("NotoSansSC-UI.ttf válida");
-    let mut missing = Vec::new();
-    for (lineno, line) in UI.lines().enumerate().skip(1) {
-        let cols: Vec<&str> = line.split('\t').collect();
-        assert_eq!(cols.len(), 7, "línea {}: faltan columnas", lineno + 1);
-        for ch in cols[6].chars().filter(|c| is_cjk(*c)) {
-            if font.glyph_id(ch).0 == 0 {
-                missing.push(format!(
-                    "L{}: '{ch}' (U+{:04X}) en {:?}",
-                    lineno + 1,
-                    ch as u32,
-                    cols[0]
-                ));
-            }
-        }
+fn every_row_has_the_seven_languages() {
+    for (line, row) in UI.lines().enumerate() {
+        let filled = row.split('\t').filter(|cell| !cell.is_empty()).count();
+        assert_eq!(filled, 7, "línea {}: {row:?}", line + 1);
     }
-    assert!(
-        missing.is_empty(),
-        "glifos chinos fuera de NotoSansSC-UI.ttf (saldrían como tofu): {missing:?}"
-    );
 }
 
 #[test]

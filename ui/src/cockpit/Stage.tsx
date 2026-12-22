@@ -1,8 +1,9 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { slice } from '../bridge/client'
-import type { Box } from '../bridge/types'
+import type { Box, Aim as Reference } from '../bridge/types'
 import { MAIN, playVideo } from '../bridge/video'
+import { FILL, TEXT } from '../kit/layout'
 import { cx } from '../lib/format'
 
 /** A picture from the core. It keeps its shape: `fill` crops, otherwise it shows whole. */
@@ -47,7 +48,7 @@ export function Boxes({ boxes }: { boxes: Box[] }) {
       {boxes.map((box) => (
         <div
           key={`${box.label}${box.x}${box.y}`}
-          class="absolute border-2 border-amber shadow-[0_0_0_1px_rgb(0_0_0/.5)]"
+          class={cx('absolute border-2 border-current shadow-[0_0_0_1px_rgb(0_0_0/.5)]', TEXT[box.tone])}
           style={{
             left: `${box.x * 100}%`,
             top: `${box.y * 100}%`,
@@ -57,7 +58,8 @@ export function Boxes({ boxes }: { boxes: Box[] }) {
         >
           <span
             class={cx(
-              'absolute left-[-2px] whitespace-nowrap bg-amber px-1.5 font-semibold text-ink text-xs',
+              'absolute left-[-2px] whitespace-nowrap px-1.5 font-semibold text-ink text-xs',
+              FILL[box.tone],
               box.y > 0.05 ? 'bottom-full' : 'top-0',
             )}
           >
@@ -69,13 +71,49 @@ export function Boxes({ boxes }: { boxes: Box[] }) {
   )
 }
 
-/** `children` go between the picture and what vision marks on it. */
+/** What a guided manoeuvre wants the pilot to look at. Never something vision found. */
+function Aim({ x, y, label, tone, ring }: Reference) {
+  return (
+    <div class={cx('absolute inset-0', TEXT[tone])}>
+      {ring && (
+        <svg
+          class="absolute inset-0 h-full w-full"
+          viewBox="0 0 1 1"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <polygon
+            points={ring.map((point) => point.join()).join(' ')}
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-dasharray="6 5"
+            vector-effect="non-scaling-stroke"
+          />
+        </svg>
+      )}
+      {x >= 0 && x <= 1 && y >= 0 && y <= 1 && (
+        <span
+          class="absolute grid -translate-x-1/2 -translate-y-full justify-items-center gap-1 pb-1"
+          style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
+        >
+          <span class="on-video whitespace-nowrap font-medium text-sm">{label}</span>
+          <span class="size-2 rotate-45 bg-current" />
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** `children` go between the picture and what is marked on it. */
 export function Stage({ children }: { children?: ComponentChildren }) {
   const picture = slice('picture').value
   const boxes = slice('boxes').value
+  const aim = slice('aim').value
   return (
     <Video channel={MAIN} fill={picture.fill} class={cx(!picture.live && '[&_canvas]:opacity-35')}>
       {children}
+      {aim && <Aim {...aim} />}
       <Boxes boxes={boxes} />
     </Video>
   )
