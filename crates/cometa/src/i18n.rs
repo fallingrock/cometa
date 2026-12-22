@@ -31,6 +31,7 @@ const UI: &str = concat!(
     include_str!("../assets/i18n/web-vision.tsv"),
     include_str!("../assets/i18n/web-world.tsv"),
     include_str!("../assets/i18n/web-pilot.tsv"),
+    include_str!("../assets/i18n/web-links.tsv"),
     include_str!("../assets/i18n/web-settings.tsv"),
 );
 static LANGUAGE: AtomicUsize = AtomicUsize::new(0);

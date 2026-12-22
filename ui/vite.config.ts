@@ -61,7 +61,7 @@ export default defineConfig({
     ? {
         proxy: {
           // What the core serves: its first folder is the name each zone lends (`Host::lend`).
-          '^/(ws|i18n|world|mini|tiles|airspace|flight|model|sheet)(/|$|\\?)': {
+          '^/(ws|i18n|world|mini|tiles|airspace|flight|model|sheet|scene)(/|$|\\?)': {
             target: APP.origin,
             changeOrigin: true,
             ws: true,

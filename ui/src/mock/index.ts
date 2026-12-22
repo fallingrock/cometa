@@ -6,6 +6,7 @@ import type { Lang } from '../lib/t'
 import * as bench from './bench'
 import { connect, family } from './connect'
 import * as flights from './flights'
+import * as links from './links'
 import * as maps from './maps'
 import * as pilot from './pilot'
 import * as settings from './settings'
@@ -300,6 +301,7 @@ export const state: Slices = {
   ...bench.slices,
   ...flights.slices,
   ...maps.slices,
+  ...links.slices,
   ...pilot.slices,
   ...settings.slices,
   ...vision.slices,
@@ -317,7 +319,7 @@ setStandIn((name, args) => {
     setSlice('view', state.view)
   }
   if (name === 'connect.family') setSlice('connect', family(args.to as Family))
-  for (const page of [bench, flights, maps, pilot, settings, vision, world]) {
+  for (const page of [bench, flights, links, maps, pilot, settings, vision, world]) {
     const answer = page.answer(name, args)
     if (answer !== undefined) return answer
   }
