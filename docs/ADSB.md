@@ -4,7 +4,7 @@
 
 ## De dónde sale
 
-En **F7 → Zonas UAS** puedes apuntar a un receptor local tipo readsb (`aircraft.json`). Solo se acepta `http` hacia loopback o la red local, sin redirecciones, sin usuario ni clave en la URL. El periodo previsto es 1 s, el tiempo de espera 1 s, y los topes son 2 MB y 2.000 aeronaves. Si no hay receptor, el estado es «receptor ausente». La demo no abre un socket.
+En **F7 → Zonas UAS** puedes apuntar a un receptor local tipo readsb (`aircraft.json`). Solo se acepta `http` hacia loopback o la red local, sin redirecciones, sin usuario ni clave en la URL. El periodo previsto es 1 s, el tiempo de espera 1 s, y los topes son 2 MB y 2.000 aeronaves. Si no hay receptor, el estado es «receptor ausente». Tras 20 s sin datos nuevos se quitan los aviones del mapa y el estado pasa a «receptor rechazado». La demo no abre un socket.
 
 La nube es otro interruptor. Solo `https://api.adsb.lol` en el puerto 443, y solo si lo activas. La clave vive en el ajuste, no en el programa ni en la URL. Se rechazan OpenSky, adsb.fi, airplanes.live, HTTP hacia la nube, otro puerto y direcciones de metadatos de enlace local. Revisa las condiciones de uso y la licencia ODbL del proveedor antes de activarla.
 
@@ -32,7 +32,7 @@ Las pruebas de esta versión usan datos de ejemplo y un receptor simulado. No ha
 
 ADS-B is off until you opt in. It is information for the pilot. It is not a clearance, and Cometa never paints it green or “safe”.
 
-**F7 → UAS zones** can poll a local readsb-style `aircraft.json`. Only plain `http` to loopback or the LAN is accepted, with no redirects and no user or key in the URL. The planned poll is 1 s, the timeout is 1 s, and the caps are 2 MB and 2,000 aircraft. With no receiver the status is “absent”. The demo opens no socket.
+**F7 → UAS zones** can poll a local readsb-style `aircraft.json`. Only plain `http` to loopback or the LAN is accepted, with no redirects and no user or key in the URL. The planned poll is 1 s, the timeout is 1 s, and the caps are 2 MB and 2,000 aircraft. With no receiver the status is “absent”. After 20 s without new data the aircraft are removed and the status turns to “rejected”. The demo opens no socket.
 
 Cloud feed is a separate switch: `https://api.adsb.lol` on port 443 only, and only when you enable it. The key stays in settings, not in the binary and not in the URL. OpenSky, adsb.fi, airplanes.live, plain HTTP to the cloud, any other port, and link-local metadata addresses are rejected. Read the provider’s terms and ODbL notice before turning it on.
 
