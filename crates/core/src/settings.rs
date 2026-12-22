@@ -672,6 +672,8 @@ impl Settings {
             .and_then(|x| x.as_str())
             .map(str::trim)
             .filter(|s| s.starts_with("udpin:") || s.starts_with("udpout:"))
+            // The old default sits in every saved file though nobody typed it.
+            .filter(|s| *s != "udpin:127.0.0.1:14550")
             .unwrap_or(DEFAULT_MAVLINK_ENDPOINT)
             .to_string();
         data.dronebridge_host = obj
@@ -1221,6 +1223,12 @@ mod tests {
         assert_eq!(
             (s.crsf_baud, s.crsf_arm_channel),
             (crate::crsf::BAUD_ALT, 6)
+        );
+        // The old default, written by every save, gives way to the new one.
+        std::fs::write(&p, r#"{"mavlink_endpoint":"udpin:127.0.0.1:14550"}"#).unwrap();
+        assert_eq!(
+            Settings::load(&p).mavlink_endpoint,
+            DEFAULT_MAVLINK_ENDPOINT
         );
         // A SITL endpoint does not erase the bridge IP.
         let mut s = s;
