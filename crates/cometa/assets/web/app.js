@@ -1655,10 +1655,10 @@ function bindFlightVideo(v) {
   v.addEventListener('error', () => { if (FL.video !== v) return; FL.videoBad = true; FL.clipDur = NaN; setClipOut(false); clipUi(); renderRates(); toast(videoFailText(v)); });
 }
 
-// MediaError 4 = the browser has no decoder for the file (old MPEG-4 Part 2 recordings): say so and point to the download.
+// MediaError 4 covers both an undecodable file (old MPEG-4 Part 2 recordings) and a failed request: blame neither.
 function videoFailText(v) {
   return v.error && v.error.code === 4
-    ? L('Este navegador no puede reproducir el códec de este vídeo (grabado con una versión antigua de Cometa). Descarga el archivo para verlo en otro reproductor.')
+    ? L('No se pudo cargar el vídeo. Si es una grabación antigua, descarga el archivo para verlo en otro reproductor.')
     : L('No se pudo cargar el vídeo.');
 }
 
