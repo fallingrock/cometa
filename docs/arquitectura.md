@@ -10,7 +10,8 @@ Convenciones de nombre: el producto es **Cometa**. `cometa-rs` solo aparece en l
 Cargo.toml            workspace (edition 2021, GPL-3.0-only)
 crates/
   core/               cometa-core (lib): protocolo + motor de sesión, sin UI
-  cometa/             binario `cometa`: UI egui/eframe sobre glow
+  cometa/             binario `cometa`: ventana, estado, órdenes y CLI
+ui/                   la interfaz: página en Preact y TypeScript, compilada en crates/cometa/assets/ui
 models/manifest.json  catálogo de modelos ONNX (los .onnx no están en el repo)
 scripts/verify.sh     verificación local completa
 .github/workflows/release.yml
@@ -66,7 +67,8 @@ docs/                 documentación
 
 | Módulo | Responsabilidad |
 |---|---|
-| `main` | Arranque: CLI, instancia única, ventana eframe, modos sin GUI |
+| `main`, `shell` | Arranque: CLI, instancia única, modos sin ventana. `shell` es la ventana nativa que enseña la página |
+| `bridge` | Puente entre la app y la página: servidor local, rebanadas de estado, órdenes, imágenes y teclado. Ver [interfaz.md](interfaz.md) |
 | `cli` | Parseo manual de argumentos (sin `clap`) |
 | `controller` | Hilo de conexión y acciones: BLE, Wi-Fi, UDP, CRSF, REC, foto, remux |
 | `app` | Estado de la UI, bucle de pintado, teclado y mando, raíles y barra superior |
@@ -86,8 +88,8 @@ docs/                 documentación
 ## 3. Hilos y flujo de datos
 
 ```
-                 ┌────────────── hilo de UI (eframe, ~60 fps) ──────────────┐
- teclado ───────►│ app.rs: lee Snapshot, pinta HUD/menú, encola acciones    │
+                 ┌──────────────── hilo de la app (60 Hz) ──────────────────┐
+ página (ui/) ──►│ app.rs: lee Snapshot, envía estado, encola acciones      │
  mando ─────┐    └───────┬───────────────────────▲───────────────┬──────────┘
             │            │ acciones              │ Snapshot      │ último frame RGB
             │            ▼                       │ (cada tick)   │ (slot compartido)
@@ -110,7 +112,7 @@ docs/                 documentación
  └──────────────────┘                          └─────────────────────────┘
 ```
 
-- **Hilo de UI.** egui repinta con `request_repaint_after(16 ms)`. No toca sockets: lee el `Snapshot` más reciente y escribe acciones y controles.
+- **Hilo de la app** (`bridge`). Gira a 60 Hz. No toca el enlace con el dron: lee el `Snapshot` más reciente, envía a la página lo que cambió y escribe acciones y controles. La ventana vive en el hilo principal y la página, en su propio proceso: si se cuelga, el vuelo sigue. Ver [interfaz.md](interfaz.md).
 - **Hilo de sesión `cometa-session`** (`drivers/neo.rs`). Es dueño del enlace UDP y del estado; hace un tick con pausa de 3 ms. Los envíos van a ritmos propios: ACK tipo 4 a ~30 Hz, HELLO a 2 Hz, presencia a 5 Hz, CAM a ~3 Hz, modo Manual a 10 Hz y sticks a 20 Hz. En cada tick publica un `Snapshot`.
 - **Hilo `cometa-hevc`** (`video.rs`). Cola con `Condvar`; la cola de decodificación está acotada a 8 trozos. El resultado es el último frame RGB en un slot compartido.
 - **Escritor de REC** (hilo aparte, `mpsc`). Tope de 64 MiB pendientes: con el disco atascado se tiran trozos y se cuenta (`recdrop`).

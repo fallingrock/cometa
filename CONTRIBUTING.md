@@ -2,7 +2,7 @@
 
 [En castellano](#en-castellano)
 
-Cometa has two Rust crates. `crates/cometa` contains the desktop UI, and `crates/core` contains the drivers, flight engine, video and detection code.
+Cometa has two Rust crates and a web interface. `crates/core` contains the drivers, flight engine, video and detection code. `crates/cometa` is the app: its window, its state and every decision. `ui` is the page that window shows (Preact, TypeScript and Tailwind). The built page is committed, so you only need Node to change it. [How the interface works](docs/interfaz.md) (in Spanish).
 
 ## Set up and check a change
 
@@ -14,6 +14,14 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 python3 -X utf8 -B scripts/verify_flight_review.py
 cargo run -p cometa --release -- --demo
+```
+
+If you touch `ui/`, with Node 24 and pnpm:
+
+```sh
+cd ui && pnpm install --frozen-lockfile
+pnpm check && pnpm test && pnpm build   # commit crates/cometa/assets/ui too
+pnpm screens                            # every screen, seven languages, three sizes; needs Chrome
 ```
 
 The [offline flight check](docs/flight-review.md#run-the-automated-check) needs Python 3, FFprobe
@@ -36,7 +44,9 @@ Cometa controla un dron real. Un fallo en el código de vuelo no es solo un fall
 Workspace de Rust con dos crates:
 
 - `crates/core` (`cometa-core`): protocolo, motor de sesión, drivers, vídeo y detección. Sin interfaz.
-- `crates/cometa`: el binario `cometa`, con la interfaz egui/eframe.
+- `crates/cometa`: el binario `cometa`: la ventana, el estado y todas las decisiones.
+
+La interfaz es una página web (`ui/`, Preact con TypeScript y Tailwind) que esa ventana enseña y que va dentro del ejecutable. Está compilada en el repositorio: solo necesitas Node 24 y pnpm si vas a cambiarla. Cómo funciona y cómo se prueba: [docs/interfaz.md](docs/interfaz.md).
 
 El motor del DJI Neo vive en `crates/core/src/drivers/neo.rs`; su banco de failsafes, en `drivers/neo_firefight.rs`. Más detalle en [docs/arquitectura.md](docs/arquitectura.md).
 
@@ -69,7 +79,7 @@ cargo build --release
 
 ### Linux
 
-Instala los paquetes de desarrollo de FFmpeg, `pkg-config` y `libclang` de tu distribución. Linux no se ha probado: puede requerir paquetes adicionales (p. ej. D-Bus para BLE) y las features x11/wayland de eframe. El Wi-Fi automático hacia el dron no está soportado (hay que usar `--no-wifi` y conectar a mano), y varias piezas son solo de Windows: BLE por WinRT, HID de la Legion Go, lectura de credenciales por USB y decodificación D3D11VA.
+Instala los paquetes de desarrollo de FFmpeg, `pkg-config` y `libclang` de tu distribución. Linux no se ha probado: puede requerir paquetes adicionales (p. ej. D-Bus para BLE) y WebKitGTK para la ventana. El Wi-Fi automático hacia el dron no está soportado (hay que usar `--no-wifi` y conectar a mano), y varias piezas son solo de Windows: BLE por WinRT, HID de la Legion Go, lectura de credenciales por USB y decodificación D3D11VA.
 
 ### Sin FFmpeg
 
