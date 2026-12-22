@@ -39,6 +39,8 @@ cd ../app
 pnpm install
 pnpm run typecheck
 pnpm run build
+# Obligatorio antes de desplegar: sin las migraciones pendientes (p. ej. 0004) falla la subida de vídeos.
+pnpm exec cf d1 migrations apply 8e44d025-71df-436e-bfe0-aa65f969b6c0
 pnpm exec cf deploy --secrets-file /ruta/privada/cometa-cloud.env
 ```
 
