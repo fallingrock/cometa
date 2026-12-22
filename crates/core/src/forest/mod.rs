@@ -8,7 +8,7 @@ pub mod report;
 
 use std::path::{Path, PathBuf};
 
-use georef::{crs_is_wgs84, find_world_file, Crs, Georef, WorldFile};
+use georef::{find_world_file, Georef, WorldFile};
 use health::{crop_stats, excess_green, ndvi_proxy, percentile_rank, vigor_label};
 use serde::{Deserialize, Serialize};
 
@@ -314,13 +314,8 @@ pub fn analyze_flight(
         Some(p) => Some(WorldFile::from_path(p)?),
         None => None,
     };
-    if let Some(world) = &world {
-        // EPSG:3857 se reproyecta a WGS84 aquí; un .prj desconocido se asume
-        // WGS84 y se avisa para revisarlo antes de exportar el GeoJSON.
-        let geo = Georef::new(rgb_path, *world);
-        if geo.crs() != Crs::WebMercator && crs_is_wgs84(rgb_path) == Some(false) {
-            warnings.push("El .prj no parece WGS84; revisa el GeoJSON antes de usarlo.".into());
-        }
+    let geo = world.and_then(|world| Georef::new(rgb_path, world));
+    if let Some(geo) = &geo {
         for crown in crowns.iter_mut() {
             crown.polygon = Some(geo.polygon(crown.bbox_px));
             let (lon, lat) = geo.center(crown.bbox_px);
@@ -328,9 +323,17 @@ pub fn analyze_flight(
             crown.center_lat = Some(lat);
             crown.area_m2 = Some(geo.area_m2(crown.bbox_px));
         }
+    } else if world.is_some() {
+        warnings.push(
+            "Sistema de coordenadas no reconocido (UTM, o metros sin .prj): no se genera \
+             georreferenciación. Reproyecta la ortofoto a WGS84 (EPSG:4326) o a EPSG:3857 \
+             con su .prj."
+                .into(),
+        );
     } else {
         warnings.push("Sin world file: no se genera georreferenciación.".into());
     }
+    let world = geo.map(|geo| *geo.world());
 
     if let Some(ir) = &ir {
         let ndvi = ndvi_proxy(ir.as_raw(), w, h);
@@ -540,5 +543,46 @@ mod tests {
         let cos2 = gps[0].to_radians().cos().powi(2);
         assert!((crown.area_m2.unwrap() - 100.0 * cos2).abs() < 0.5);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn analyze_flight_does_not_georeference_an_unknown_crs() {
+        let dir = tempfile::tempdir().unwrap();
+        let rgb = dir.path().join("ortho.png");
+        image::RgbImage::from_pixel(64, 64, image::Rgb([10, 20, 30]))
+            .save(&rgb)
+            .unwrap();
+        // Barcelona in UTM 31N: 0.5 m per pixel.
+        std::fs::write(
+            dir.path().join("ortho.tfw"),
+            "0.5\n0\n0\n-0.5\n430000\n4581000\n",
+        )
+        .unwrap();
+        let pred = dir.path().join("pred.json");
+        std::fs::write(
+            &pred,
+            r#"{"detections":[{"xmin":0,"ymin":0,"xmax":20,"ymax":20,"score":0.9}]}"#,
+        )
+        .unwrap();
+        let utm = r#"PROJCS["ETRS89 / UTM zone 31N",GEOGCS["ETRS89"],PROJECTION["Transverse_Mercator"],AUTHORITY["EPSG","25831"]]"#;
+        for prj in [None, Some(utm), Some("LOCAL_CS[\"site\"]")] {
+            if let Some(prj) = prj {
+                std::fs::write(dir.path().join("ortho.prj"), prj).unwrap();
+            }
+            let analysis = analyze_flight(&rgb, None, None, &pred, 0.3, None).unwrap();
+            assert!(!analysis.with_geo, "{prj:?}");
+            assert!(analysis.world.is_none());
+            assert!(analysis.area_m2_total.is_none());
+            let crown = &analysis.crowns[0];
+            assert!(crown.center_lat.is_none() && crown.polygon.is_none());
+            assert!(
+                analysis
+                    .warnings
+                    .iter()
+                    .any(|w| w.contains("no se genera georreferenciación")),
+                "{:?}",
+                analysis.warnings
+            );
+        }
     }
 }

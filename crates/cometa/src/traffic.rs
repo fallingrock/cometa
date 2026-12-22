@@ -1,10 +1,8 @@
 //! ADS-B opt-in para el mapa. Apagado no abre sockets. La demo tampoco.
 //!
-//! El pitido queda armado en [`Traffic::beep_ready`] y no se reproduce: hace
-//! falta un `AlertCue::Traffic` en `crates/core/src/audio.rs` (fuera de este
-//! cambio), con prioridad por debajo de `AlertCue::LinkLost`. El hueco de 15 s
-//! y el silencio con el enlace perdido ya los aplica `Engine::take_beep`.
-//! Este módulo no reproduce otro aviso sonoro.
+//! El núcleo decide cuándo pitar (uno cada 15 s como mucho, callado sin enlace)
+//! y [`tick`] pide el aviso a `app.alerts`. Sin altura comparable el aviso va
+//! por distancia horizontal y dice «altura desconocida».
 
 use crate::app::CometaApp;
 use crate::i18n::{t, text};
@@ -28,6 +26,8 @@ pub const MAX_SYMBOLS: usize = 40;
 /// Aviso fijo del mapa. No es una autorización.
 pub const NOTICE: &str = "Informativo, no sustituye al piloto";
 const KEY_FILE: &str = "traffic.key";
+/// Without new data for this long, the aircraft on screen are no longer current.
+const STALE_AFTER: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Plan {
@@ -135,6 +135,23 @@ pub fn band_color(band: Option<Band>) -> Color32 {
     }
 }
 
+/// Height text for a contact; the frames of both heights must be comparable.
+fn height_label(contact: &Contact) -> String {
+    match contact.alt_m {
+        Some(m) if contact.datum_mark != "?" => format!("{m:.0} m · {}", contact.datum_mark),
+        _ => t("altura desconocida").to_string(),
+    }
+}
+
+/// True when every aircraft behind the warning is there by horizontal distance only.
+fn warns_without_height(snapshot: &Snapshot) -> bool {
+    snapshot
+        .contacts
+        .iter()
+        .filter(|c| c.audible)
+        .all(|c| c.vertical_m.is_none())
+}
+
 pub fn read_key(path: &std::path::Path) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;
     let key = text.lines().next()?.trim().to_string();
@@ -166,6 +183,8 @@ pub struct Traffic {
     url_draft: Option<String>,
     url_rejected: bool,
     last_body: Option<String>,
+    /// Arrival time of `last_body`.
+    last_ok: Option<Instant>,
     finger: Option<Finger>,
     worker_url: Option<String>,
     gen: u64,
@@ -195,6 +214,7 @@ impl Default for Traffic {
             url_draft: None,
             url_rejected: false,
             last_body: None,
+            last_ok: None,
             finger: None,
             worker_url: None,
             gen: 0,
@@ -228,6 +248,12 @@ impl Traffic {
             self.gen = self.gen.wrapping_add(1);
             cometa_core::logbuf::info("traffic", "poll_stopped");
         }
+    }
+
+    /// The last answer no longer belongs to the current source.
+    fn drop_feed(&mut self) {
+        self.last_body = None;
+        self.last_ok = None;
     }
 
     fn spawn(&mut self, url: String, cloud: bool) {
@@ -281,6 +307,7 @@ impl Traffic {
             Plan::Idle => self.stop(),
             Plan::Absent => {
                 self.stop();
+                self.drop_feed();
                 if self.mode != Mode::Absent {
                     cometa_core::logbuf::info("traffic", "receiver_absent");
                     self.snapshot = blank(ReceiverStatus::Absent);
@@ -290,12 +317,14 @@ impl Traffic {
             }
             Plan::Rejected(code) => {
                 self.stop();
+                self.drop_feed();
                 self.fault = Some(code);
                 self.snapshot = blank(ReceiverStatus::Rejected);
                 self.mode = Mode::Rejected;
             }
             Plan::NoKey => {
                 self.stop();
+                self.drop_feed();
                 if self.mode != Mode::NoKey {
                     cometa_core::logbuf::info("traffic", "cloud_key_absent");
                     self.mode = Mode::NoKey;
@@ -308,7 +337,11 @@ impl Traffic {
                 if self.worker_url.as_deref() != Some(url.as_str()) {
                     self.spawn(url, cloud);
                 }
-                self.mode = Mode::Live;
+                // Coming from the demo or a fault: nothing on screen is from this source.
+                if self.mode != Mode::Live {
+                    self.snapshot = blank(ReceiverStatus::Absent);
+                    self.mode = Mode::Live;
+                }
             }
         }
     }
@@ -329,6 +362,8 @@ impl Traffic {
         let demo = app.demo.is_some();
         if demo {
             self.stop();
+            self.drop_feed();
+            self.finger = None;
             self.mode = Mode::Demo;
             self.fault = None;
             self.snapshot = demo_snapshot(now_s());
@@ -337,6 +372,8 @@ impl Traffic {
         }
         if !app.settings.traffic_enabled {
             self.stop();
+            self.drop_feed();
+            self.finger = None;
             if self.mode != Mode::Off {
                 self.snapshot = blank(ReceiverStatus::Off);
                 self.mode = Mode::Off;
@@ -374,6 +411,7 @@ impl Traffic {
             ));
         }
         let historical = app.missions.replay_cursor().is_some();
+        self.expire(Instant::now());
         self.drain(app, historical);
     }
 
@@ -394,6 +432,7 @@ impl Traffic {
                 Ok(body) => {
                     self.fault = None;
                     self.last_body = Some(body);
+                    self.last_ok = Some(Instant::now());
                     self.ingest_latest(app, historical);
                 }
                 Err(err) => {
@@ -408,6 +447,21 @@ impl Traffic {
             return;
         }
         self.hold_picture(app, historical);
+    }
+
+    /// Empties the picture when the receiver has been silent for [`STALE_AFTER`].
+    /// The failure stays in the status.
+    fn expire(&mut self, now: Instant) {
+        if self
+            .last_ok
+            .is_none_or(|at| now.saturating_duration_since(at) <= STALE_AFTER)
+        {
+            return;
+        }
+        self.drop_feed();
+        self.snapshot = blank(ReceiverStatus::Rejected);
+        self.fault.get_or_insert("stale");
+        self.beep_ready = false;
     }
 
     fn hold_picture(&mut self, app: &CometaApp, historical: bool) {
@@ -461,7 +515,9 @@ pub fn tick(app: &mut CometaApp) {
     traffic.tick_inner(app);
     if traffic.beep_ready {
         traffic.beep_ready = false;
-        app.alerts.traffic(Instant::now(), &app.settings);
+        let no_height = warns_without_height(&traffic.snapshot);
+        let now = Instant::now();
+        app.alerts.traffic(now, &app.settings, no_height);
     }
     app.traffic = traffic;
 }
@@ -789,15 +845,7 @@ fn draw_tip(painter: &egui::Painter, rect: Rect, at: Pos2, contact: &Contact) {
         .distance_m
         .map(crate::minimap::distance)
         .unwrap_or_else(|| "—".into());
-    let alt = if contact.datum_mark == "?" {
-        "?".to_string()
-    } else {
-        contact
-            .alt_m
-            .map(|m| format!("{m:.0} m"))
-            .unwrap_or_else(|| "?".into())
-    };
-    let line = format!("{name}\n{range} · {alt} · {}", contact.datum_mark);
+    let line = format!("{name}\n{range} · {}", height_label(contact));
     let galley = painter.layout_no_wrap(line, proportional(FONT_SMALL), TXT);
     let mut origin = at + Vec2::new(SPACE_3, SPACE_3);
     if origin.x + galley.size().x + SPACE_2 > rect.right() {
@@ -1027,6 +1075,53 @@ mod tests {
         assert!(!csv.to_ascii_lowercase().contains("adsb"));
         assert!(!csv.contains("hex"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn turning_the_layer_off_and_on_asks_again() {
+        let (mut app, _) = crate::app::interaction::isolated_app();
+        app.settings.traffic_enabled = true;
+        tick(&mut app);
+        assert_eq!(app.traffic.snapshot.status, ReceiverStatus::Absent);
+        app.settings.traffic_enabled = false;
+        tick(&mut app);
+        assert_eq!(app.traffic.snapshot.status, ReceiverStatus::Off);
+        app.settings.traffic_enabled = true;
+        tick(&mut app);
+        assert_eq!(app.traffic.snapshot.status, ReceiverStatus::Absent);
+    }
+
+    #[test]
+    fn a_height_that_cannot_be_compared_is_said_in_words() {
+        let mut unknown = contact("abc123", 1.0, Some(Band::Near));
+        unknown.audible = true;
+        assert_eq!(height_label(&unknown), t("altura desconocida"));
+        let mut snapshot = demo_snapshot(0.0);
+        snapshot.contacts = vec![unknown.clone()];
+        assert!(warns_without_height(&snapshot));
+        let mut known = unknown;
+        known.datum_mark = "msl";
+        known.alt_m = Some(700.0);
+        known.vertical_m = Some(50.0);
+        assert_eq!(height_label(&known), "700 m · msl");
+        snapshot.contacts.push(known);
+        assert!(!warns_without_height(&snapshot));
+    }
+
+    #[test]
+    fn contacts_expire_after_twenty_seconds_without_data() {
+        let mut traffic = Traffic::default();
+        let received = Instant::now();
+        traffic.snapshot = demo_snapshot(now_s());
+        traffic.last_body = Some("{}".into());
+        traffic.last_ok = Some(received);
+        traffic.expire(received + Duration::from_secs(19));
+        assert!(!traffic.snapshot.contacts.is_empty());
+        traffic.expire(received + Duration::from_secs(21));
+        assert!(traffic.snapshot.contacts.is_empty());
+        assert_eq!(traffic.snapshot.status, ReceiverStatus::Rejected);
+        assert_eq!(traffic.fault, Some("stale"));
+        assert!(traffic.last_body.is_none());
     }
 
     #[test]

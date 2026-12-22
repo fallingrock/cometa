@@ -25,6 +25,7 @@ enum Reason {
     Fauna,
     Test,
     Traffic,
+    TrafficNoHeight,
 }
 
 impl Reason {
@@ -45,6 +46,12 @@ impl Reason {
             Self::Fauna => ("Avistamiento", "fauna", AlertCue::Fauna, 0),
             Self::Test => ("Prueba de sonido", "test", AlertCue::Fauna, 0),
             Self::Traffic => ("Tráfico cercano", "traffic", AlertCue::Traffic, 1),
+            Self::TrafficNoHeight => (
+                "Tráfico cercano · altura desconocida",
+                "traffic",
+                AlertCue::Traffic,
+                1,
+            ),
         }
     }
 }
@@ -275,10 +282,14 @@ impl AlertManager {
 
     /// One ADS-B traffic beep when the core marks it due. The core already
     /// enforces the 15 s global gap and silences it when the link is lost.
-    pub(crate) fn traffic(&mut self, now: Instant, settings: &Settings) {
+    pub(crate) fn traffic(&mut self, now: Instant, settings: &Settings, no_height: bool) {
         self.request(
             now,
-            Reason::Traffic,
+            if no_height {
+                Reason::TrafficNoHeight
+            } else {
+                Reason::Traffic
+            },
             false,
             settings.alert_sound,
             settings.sound_volume,

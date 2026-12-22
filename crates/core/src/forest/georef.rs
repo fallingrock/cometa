@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 pub const WORLD_SUFFIXES: [&str; 4] = [".pgw", ".jgw", ".tfw", ".wld"];
 
-/// Afín de un world file. Se asume WGS84 (EPSG:4326) en la salida.
+/// Afín de un world file, en las coordenadas de su CRS (ver [`detect_crs`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorldFile {
     pub pixel_size_x: f64,
@@ -137,29 +137,25 @@ pub enum Crs {
     WebMercator,
 }
 
-/// Detecta el CRS del world file: primero el .prj hermano (3857/Pseudo-Mercator
-/// antes que WGS84, porque el WKT de 3857 también menciona WGS 84/4326), y si
-/// no hay .prj reconocible, la magnitud de las coordenadas (>180 ⇒ metros).
-pub fn detect_crs(image_path: &Path, world: &WorldFile) -> Crs {
+/// CRS of a world file: the sibling .prj (3857 first, its WKT also mentions
+/// WGS 84) or, without one, coordinates that fit in degrees. `None` for
+/// anything else (UTM, metres without .prj): guessing puts the crowns in the
+/// wrong place.
+pub fn detect_crs(image_path: &Path, world: &WorldFile) -> Option<Crs> {
+    let degrees = world.origin_x.abs() <= 180.0 && world.origin_y.abs() <= 90.0;
     if let Ok(text) = std::fs::read_to_string(image_path.with_extension("prj")) {
         let upper = text.to_uppercase();
-        if upper.contains("3857")
-            || upper.contains("PSEUDO-MERCATOR")
-            || upper.contains("PSEUDO_MERCATOR")
+        if ["3857", "PSEUDO-MERCATOR", "PSEUDO_MERCATOR", "WEB_MERCATOR"]
+            .iter()
+            .any(|mark| upper.contains(mark))
         {
-            return Crs::WebMercator;
+            return Some(Crs::WebMercator);
         }
-        if upper.contains("WGS 84") || upper.contains("4326") {
-            return Crs::Wgs84;
+        if crs_is_wgs84(image_path) != Some(true) {
+            return None;
         }
-        // .prj desconocido (p. ej. UTM): se asume WGS84 y analyze_flight avisa.
-        return Crs::Wgs84;
     }
-    if world.origin_x.abs() > 180.0 || world.origin_y.abs() > 180.0 {
-        Crs::WebMercator
-    } else {
-        Crs::Wgs84
-    }
+    degrees.then_some(Crs::Wgs84)
 }
 
 /// World file + CRS detectado, con la geometría siempre salida en WGS84.
@@ -170,9 +166,9 @@ pub struct Georef {
 }
 
 impl Georef {
-    pub fn new(image_path: &Path, world: WorldFile) -> Self {
-        let crs = detect_crs(image_path, &world);
-        Self { world, crs }
+    pub fn new(image_path: &Path, world: WorldFile) -> Option<Self> {
+        let crs = detect_crs(image_path, &world)?;
+        Some(Self { world, crs })
     }
 
     pub fn crs(&self) -> Crs {
@@ -291,14 +287,11 @@ mod tests {
         )
         .unwrap();
         let world = WorldFile::from_path(&pgw).unwrap();
-        // Sin .prj: la magnitud (>180 m) delata Web Mercator.
-        assert_eq!(
-            detect_crs(&dir.join("ortho-3857.png"), &world),
-            Crs::WebMercator
-        );
+        // Metres without .prj could just as well be UTM.
+        assert_eq!(detect_crs(&dir.join("ortho-3857.png"), &world), None);
         // El WKT oficial de 3857 también se detecta (aunque mencione WGS 84).
         std::fs::write(dir.join("ortho-3857.prj"), crate::atlas::PRJ_3857).unwrap();
-        let geo = Georef::new(&dir.join("ortho-3857.png"), world);
+        let geo = Georef::new(&dir.join("ortho-3857.png"), world).unwrap();
         assert_eq!(geo.crs(), Crs::WebMercator);
         // Centro de una caja de 100×100 px ≈ el origen del world file.
         let (lon, lat) = geo.center((0.0, 0.0, 100.0, 100.0));
@@ -321,7 +314,7 @@ mod tests {
         let wgs = dir.join("wgs.pgw");
         std::fs::write(&wgs, "0.00001\n0.0\n0.0\n-0.00001\n2.17\n41.38\n").unwrap();
         let wgs_world = WorldFile::from_path(&wgs).unwrap();
-        let geo_wgs = Georef::new(&dir.join("no-prj.png"), wgs_world);
+        let geo_wgs = Georef::new(&dir.join("no-prj.png"), wgs_world).unwrap();
         assert_eq!(geo_wgs.crs(), Crs::Wgs84);
         assert_eq!(
             geo_wgs.polygon((0.0, 0.0, 10.0, 10.0)),

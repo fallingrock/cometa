@@ -6,6 +6,9 @@ use std::path::{Path, PathBuf};
 /// Tope de seguridad para rejillas patológicas (polígonos en espiral, etc.).
 pub const MAX_WAYPOINTS: usize = 5_000;
 
+/// Largest GPX accepted: far above [`MAX_WAYPOINTS`] points written by Cometa.
+pub const MAX_GPX_BYTES: usize = 4 * 1024 * 1024;
+
 /// Un waypoint de misión. `alt_m` es la altura relativa al origen del plan,
 /// `hold_s` el tiempo de hovered y `photo` si dispara al llegar.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -252,8 +255,8 @@ impl MissionPlan {
                 lon.insert(0, '-');
             }
             out.push_str(&format!(
-                "    <rtept lat=\"{:.7}\" lon=\"{lon}\">{ele}<name>WP{}</name><extensions><cometa:relativeHeightM>{}</cometa:relativeHeightM></extensions></rtept>\n",
-                wp.lat,i+1,wp.alt_m
+                "    <rtept lat=\"{:.7}\" lon=\"{lon}\">{ele}<name>WP{}</name><extensions><cometa:relativeHeightM>{}</cometa:relativeHeightM><cometa:holdS>{}</cometa:holdS><cometa:photo>{}</cometa:photo></extensions></rtept>\n",
+                wp.lat,i+1,wp.alt_m,wp.hold_s,wp.photo
             ));
         }
         out.push_str("  </rte>\n</gpx>\n");
@@ -313,8 +316,13 @@ pub fn plans_dir(flights_dir: &Path) -> PathBuf {
 }
 
 /// Lee los puntos `<wpt>` y `<rtept>` de un GPX 1.1 sin dependencia de XML:
-/// lee la extensión de altura relativa. Una elevación absoluta requiere conversión previa.
+/// lee las extensiones `cometa:` de altura relativa (obligatoria), espera y foto
+/// (opcionales: sin ellas, 0 s y sin foto). Una elevación absoluta requiere
+/// conversión previa. Los errores van en español, listos para mostrar.
 pub fn import_gpx(text: &str) -> Result<Vec<Waypoint>, String> {
+    if text.len() > MAX_GPX_BYTES {
+        return Err("El GPX es demasiado grande (máximo 4 MB)".into());
+    }
     let mut out = Vec::new();
     for tag in ["wpt", "rtept"] {
         let mut rest = text;
@@ -336,12 +344,22 @@ pub fn import_gpx(text: &str) -> Result<Vec<Waypoint>, String> {
                 return Err("Puntos GPX no válidos".into());
             }
             if let (Some(Ok(lat)), Some(Ok(lon))) = (attr(head, "lat"), attr(head, "lon")) {
-                let relative = element
-                    .split_once("<cometa:relativeHeightM>")
-                    .and_then(|(_, v)| v.split_once("</cometa:relativeHeightM>"))
-                    .and_then(|(v, _)| v.trim().parse::<f64>().ok())
+                let relative = extension(element, "relativeHeightM")?
+                    .and_then(|v| v.parse::<f64>().ok())
                     .filter(|v| v.is_finite())
                     .ok_or("Falta la altura relativa al origen")?;
+                let hold_s = match extension(element, "holdS")? {
+                    Some(v) => v
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite() && *v >= 0.0)
+                        .ok_or("Tiempo de espera GPX no válido")?,
+                    None => 0.0,
+                };
+                let photo = match extension(element, "photo")? {
+                    Some(v) => v.parse().map_err(|_| "Marca de foto GPX no válida")?,
+                    None => false,
+                };
                 if !(-90.0..=90.0).contains(&lat)
                     || !(-180.0..=180.0).contains(&lon)
                     || out.len() >= MAX_WAYPOINTS
@@ -352,8 +370,8 @@ pub fn import_gpx(text: &str) -> Result<Vec<Waypoint>, String> {
                     lat,
                     lon,
                     alt_m: relative,
-                    hold_s: 0.0,
-                    photo: false,
+                    hold_s,
+                    photo,
                 });
             } else {
                 return Err("Puntos GPX no válidos".into());
@@ -365,6 +383,17 @@ pub fn import_gpx(text: &str) -> Result<Vec<Waypoint>, String> {
         return Err("El GPX no contiene puntos".into());
     }
     Ok(out)
+}
+
+/// Text of a `<cometa:name>` extension inside one point, if present.
+fn extension<'a>(element: &'a str, name: &str) -> Result<Option<&'a str>, String> {
+    let Some((_, value)) = element.split_once(&format!("<cometa:{name}>")) else {
+        return Ok(None);
+    };
+    let (value, _) = value
+        .split_once(&format!("</cometa:{name}>"))
+        .ok_or("Puntos GPX no válidos")?;
+    Ok(Some(value.trim()))
 }
 
 /// Valor de un atributo XML en la cabecera de una etiqueta. El nombre debe
@@ -679,6 +708,27 @@ mod tests {
     }
 
     #[test]
+    fn gpx_import_rejects_bad_hold_photo_and_oversized_files() {
+        let point = |extra: &str| {
+            format!(
+                r#"<rtept lat="1" lon="2"><extensions><cometa:relativeHeightM>30</cometa:relativeHeightM>{extra}</extensions></rtept>"#
+            )
+        };
+        let plain = import_gpx(&point("")).unwrap();
+        assert_eq!((plain[0].hold_s, plain[0].photo), (0., false));
+        for bad in [
+            "<cometa:holdS>-1</cometa:holdS>",
+            "<cometa:holdS>NaN</cometa:holdS>",
+            "<cometa:holdS>1",
+            "<cometa:photo>quizá</cometa:photo>",
+        ] {
+            assert!(import_gpx(&point(bad)).is_err(), "{bad}");
+        }
+        let huge = point("") + &" ".repeat(MAX_GPX_BYTES);
+        assert!(import_gpx(&huge).unwrap_err().contains("demasiado grande"));
+    }
+
+    #[test]
     fn plan_save_load_and_gpx_kml_roundtrip() {
         let dir = temp("roundtrip");
         let wps = vec![
@@ -722,7 +772,8 @@ mod tests {
         assert!((imported[0].lat - wps[0].lat).abs() < 1e-7);
         assert!((imported[0].lon - wps[0].lon).abs() < 1e-7);
         assert!((imported[0].alt_m - 60.).abs() < 0.05);
-        assert!(!imported[0].photo);
+        assert!(imported[0].photo && !imported[1].photo);
+        assert_eq!(imported[1].hold_s, 2.5);
 
         // KML 2.2: coordenadas lon,lat,alt.
         let kml = plan.export_kml(&dir.join("route.kml"), Some(120.)).unwrap();
