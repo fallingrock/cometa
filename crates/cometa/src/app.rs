@@ -5497,6 +5497,13 @@ impl RailPlan {
 }
 
 impl CometaApp {
+    /// A picture that somebody watches with the hands on a controller.
+    pub(crate) fn watched(&self) -> bool {
+        self.controller.session.is_some()
+            || self.capture.is_some()
+            || (self.demo.is_some() && !self.demo_paused)
+    }
+
     /// One turn of the app. The page only draws what `bridge` tells it.
     pub(crate) fn web_tick(&mut self, ctx: &egui::Context) {
         self.pending_ctx = Some(ctx.clone());
@@ -7222,11 +7229,13 @@ pub(crate) mod interaction {
             "Esc no cierra Cometa en la demo"
         );
         assert!(app.demo_paused, "Esc abre la Pausa");
+        assert!(!app.watched(), "en Pausa la pantalla puede apagarse");
         assert!(app.demo.is_some(), "la demo sigue abierta");
         // En F8 con la Pausa abierta, Esc cierra primero la Pausa.
         app.immersive = true;
         assert!(!run_escape(&mut app, &ctx));
         assert!(!app.demo_paused, "Esc cierra Pausa antes que F8");
+        assert!(app.watched(), "volando, no");
         assert!(app.immersive);
         // Al salir de la demo, Esc mantiene el cierre habitual fuera de vuelo.
         key(&mut app, &ctx, Key::F9);

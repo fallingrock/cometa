@@ -60,7 +60,6 @@ mod flight_report_tests {
             st: State::new(true),
             csv: None,
             method: String::new(),
-            awake: false,
         }
     }
 

@@ -1774,7 +1774,6 @@ struct Engine {
     st: State,
     csv: Option<TelemetryCsv>,
     method: String,
-    awake: bool,
 }
 
 fn run_engine(sh: Arc<Shared>, stop: Arc<AtomicBool>, cfg: SessionConfig) {
@@ -1787,7 +1786,6 @@ fn run_engine(sh: Arc<Shared>, stop: Arc<AtomicBool>, cfg: SessionConfig) {
         st: State::new(cfg.dry),
         csv: None,
         method: cfg.method.clone(),
-        awake: false,
     };
     eng.st.session_t0 = Instant::now();
     eng.run();
@@ -1902,34 +1900,6 @@ impl Engine {
             .as_ref()
             .map(|o| o.motors_running())
             .unwrap_or(false)
-    }
-
-    fn stay_awake(&mut self) {
-        #[cfg(windows)]
-        if !self.awake {
-            use windows_sys::Win32::System::Power::{
-                SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
-            };
-            unsafe {
-                SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
-            }
-            self.awake = true;
-        }
-        #[cfg(not(windows))]
-        {
-            self.awake = true;
-        }
-    }
-
-    fn allow_sleep(&mut self) {
-        #[cfg(windows)]
-        if self.awake {
-            use windows_sys::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS};
-            unsafe {
-                SetThreadExecutionState(ES_CONTINUOUS);
-            }
-        }
-        self.awake = false;
     }
 
     fn session_summary(&self) -> String {
@@ -2485,7 +2455,6 @@ impl Engine {
     // ------------------------------------------------------------------
 
     fn run(&mut self) {
-        self.stay_awake();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run_inner()))
             .unwrap_or_else(|p| {
                 let msg = p
@@ -2517,7 +2486,6 @@ impl Engine {
             ));
         }
         self.link.close();
-        self.allow_sleep();
         self.stop.store(true, Ordering::SeqCst); // para la sonda RF también en salidas naturales
         if let Err(e) = result {
             self.set_stage(Stage::Error, &format!("Error de sesión: {e}"), &e);
@@ -4539,7 +4507,6 @@ mod tests {
             st: eng_state,
             csv: None,
             method: String::new(),
-            awake: false,
         };
         // Primer tick con teclado neutro: arranca el reloj de neutral, sigue bloqueado.
         let (chans, _) = eng.compute_controls();
@@ -4623,7 +4590,6 @@ mod tests {
             st,
             csv: None,
             method: String::new(),
-            awake: false,
         };
         let (chans, _) = eng.compute_controls();
         assert_eq!(chans, THROTTLE_MIN_STICKS);
@@ -4783,7 +4749,6 @@ mod safety_tests {
             st,
             csv: None,
             method: "ble".into(),
-            awake: false,
         }
     }
 

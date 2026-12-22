@@ -7,6 +7,7 @@
 
 pub mod atlas;
 pub mod audio;
+pub mod awake;
 pub mod batteries;
 /// Banco USB de solo lectura para FC Betaflight (página «Banco»).
 pub mod bench;

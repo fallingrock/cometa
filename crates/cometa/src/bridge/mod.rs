@@ -21,6 +21,7 @@ pub(crate) use server::REPLAY;
 use crate::app::{AppOptions, CometaApp};
 use crate::shell::ShellEvent;
 use crate::theme::Tone;
+use cometa_core::awake::Awake;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -374,6 +375,7 @@ struct Desk {
     born: Option<Instant>,
     zoom: f32,
     finished: bool,
+    awake: Awake,
 }
 
 impl Desk {
@@ -388,6 +390,7 @@ impl Desk {
             born: Some(Instant::now()),
             zoom: 1.,
             finished: false,
+            awake: Awake::default(),
         }
     }
 
@@ -498,6 +501,7 @@ impl Desk {
             self.zoom = zoom;
             app.host.window(ShellEvent::Zoom(zoom.into()));
         }
+        self.awake.set(app.watched());
         self.push(app, false);
     }
 

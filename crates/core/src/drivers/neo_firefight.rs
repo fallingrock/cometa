@@ -151,7 +151,6 @@ fn bench_engine(pad: Arc<FakePad>, log: Arc<LogSink>) -> Engine {
         st,
         csv: None,
         method: "firefight".into(),
-        awake: false,
     };
     // Evita el aviso one-shot de «sin vídeo» (irrelevante en el banco): el dron ya envió.
     eng.link.rx_types.insert(T_VIDEO, 1);
