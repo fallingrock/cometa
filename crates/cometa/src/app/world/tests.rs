@@ -118,22 +118,28 @@ fn pictures_of_the_page_are_only_taken_whole_in_order_and_recent() {
     assert_eq!(taken(&app), None);
     message(&mut app, &picture(10, 4, whole));
     assert_eq!(taken(&app), Some(4));
+    let arrives = |app: &mut CometaApp, now: Instant, age: u64, shade: u8| {
+        app.page_picture(now, Duration::from_millis(age), &vec![shade; whole]);
+    };
     let frame = app.last_rgb.as_ref().unwrap();
     assert_eq!((frame.width, frame.height), FPV_SIZE);
     // One drawn before the one already taken arrives late.
-    message(&mut app, &picture(500, 5, whole));
+    let newest = app.renderer.newest.unwrap();
+    arrives(&mut app, newest + TRANSIT, 1, 5);
     assert_eq!(taken(&app), Some(4));
     // One drawn before the flight started again shows another flight.
-    std::thread::sleep(Duration::from_millis(2));
     app.restart_demo(false);
     app.last_rgb = None;
-    message(&mut app, &picture(0, 6, whole));
+    let start = app.renderer.since.unwrap();
+    arrives(&mut app, start + TRANSIT, 1, 6);
     assert_eq!(taken(&app), None);
+    arrives(&mut app, start + TRANSIT, 0, 6);
+    assert_eq!(taken(&app), Some(6));
     // The core camera takes over: the page's pictures no longer count.
     say(&mut app, r#"{"state":"off"}"#);
     app.tend_camera();
-    std::thread::sleep(TRANSIT * 2);
-    message(&mut app, &picture(0, 7, whole));
+    app.last_rgb = None;
+    arrives(&mut app, Instant::now() + TRANSIT * 2, 0, 7);
     assert_eq!(taken(&app), None);
 }
 

@@ -105,7 +105,7 @@ pub(crate) fn message(app: &mut CometaApp, bytes: &[u8]) {
         }
         [2, _, _, _, a, b, c, d, rgba @ ..] => {
             let age = u32::from_le_bytes([*a, *b, *c, *d]);
-            app.page_picture(Duration::from_millis(age.into()), rgba);
+            app.page_picture(Instant::now(), Duration::from_millis(age.into()), rgba);
         }
         _ => {}
     }
@@ -237,12 +237,12 @@ impl CometaApp {
 
     /// A picture drawn by the page, for recording, detection or streaming. It
     /// counts as taken when it was drawn, never later.
-    fn page_picture(&mut self, age: Duration, rgba: &[u8]) {
+    fn page_picture(&mut self, now: Instant, age: Duration, rgba: &[u8]) {
         let fits = rgba.len() == PICTURE_BYTES && age < Duration::from_secs(1);
         if !(fits && self.page_draws() && self.need_gpu_readback()) {
             return;
         }
-        let Some(at) = Instant::now().checked_sub(age + TRANSIT) else {
+        let Some(at) = now.checked_sub(age + TRANSIT) else {
             return;
         };
         let renderer = &mut self.renderer;
