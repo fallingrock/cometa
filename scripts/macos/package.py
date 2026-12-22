@@ -143,8 +143,6 @@ plist = {
     "CFBundleShortVersionString": version,
     "CFBundleDevelopmentRegion": "en",
     "NSHighResolutionCapable": True,
-    # The interface is a page that the app serves to itself on 127.0.0.1.
-    "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
     # A covered window is still flying: the system must not slow its timers down.
     "LSAppNapIsDisabled": True,
     "LSMinimumSystemVersion": ".".join(map(str, minimum)),

@@ -1,0 +1,80 @@
+// Every screen with pretend data, in the seven languages and at three sizes:
+// nothing cut, nothing outside, no control without a name and no errors.
+//   pnpm screens [text in the address]
+import { createServer } from 'vite'
+import { openChrome, PROBE, READY } from './chrome.mjs'
+
+const SIZES = ['960x600', '1280x800', '1920x1080']
+const LANGUAGES = ['es', 'en', 'fr', 'de', 'ru', 'ca', 'zh']
+const SCREENS = [
+  'flying',
+  'ground',
+  'ground,blocked',
+  'flying,confirm',
+  'flying,confirm,keys',
+  'flying,low,vision,rec,inset',
+  'flying,lost,toast',
+  'flying,viewer',
+  'flying,paused',
+  'flying,clip',
+  'flying,lesson',
+  'flying,drill',
+  'flying,crashed',
+  'flying,route,zone,hold',
+  'whoop',
+  'neo,novideo',
+  'ground&page=connect',
+  'off&page=connect',
+  'ground&page=maps',
+  'ground,maps&page=maps',
+]
+
+const only = process.argv[2] ?? ''
+const server = await createServer({ logLevel: 'error', server: { port: 0 } })
+await server.listen()
+const base = server.resolvedUrls.local[0]
+const chrome = await openChrome()
+const queue = SCREENS.filter((screen) => screen.includes(only)).flatMap((screen) =>
+  SIZES.map((size) => [screen, size]),
+)
+const found = new Map()
+let looked = 0
+
+async function look(screen, size) {
+  const page = await chrome.page(...size.split('x'))
+  try {
+    await page.ask('Page.navigate', { url: `${base}?mock=${screen}` })
+    await page.run(READY)
+    for (const lang of LANGUAGES) {
+      await page.run(`inLanguage('${lang}')`)
+      for (const problem of [...page.problems.splice(0), ...(await page.run(PROBE))]) {
+        const where = `${screen} @ ${size}: ${problem}`
+        found.set(where, [...(found.get(where) ?? []), lang])
+      }
+      looked++
+    }
+  } finally {
+    await page.close()
+  }
+}
+
+try {
+  // The first screen also warms Vite up: alone, or every tab would wait for it.
+  await look(...queue[0]).catch(() => {})
+  found.clear()
+  looked = 0
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (queue.length) {
+        const [screen, size] = queue.shift()
+        await look(screen, size).catch((error) => found.set(`${screen} @ ${size}: ${error.message}`, []))
+      }
+    }),
+  )
+} finally {
+  await chrome.close()
+  await server.close()
+}
+for (const [where, langs] of found) console.log(`BAD ${where} [${langs.join(' ')}]`)
+console.log(`${looked} screens looked at, ${found.size} problems`)
+process.exit(found.size ? 1 : 0)

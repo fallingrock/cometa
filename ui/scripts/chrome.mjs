@@ -1,17 +1,24 @@
 // A Chrome without a window, driven through its own protocol. No dependencies.
-// CHROME is the path of the program.
+// CHROME is the path of the program, if it is not in one of the usual places.
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+const CHROME = [
+  process.env.CHROME,
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+].find((path) => path && existsSync(path))
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** `page()` opens a tab; `close()` leaves nothing behind. */
 export async function openChrome() {
-  if (!process.env.CHROME) throw new Error('CHROME=/path/to/chrome is missing')
+  if (!CHROME) throw new Error('CHROME=/path/to/chrome is missing')
   const profile = mkdtempSync(join(tmpdir(), 'cometa-chrome-'))
-  const chrome = spawn(process.env.CHROME, [
+  const chrome = spawn(CHROME, [
     '--headless=new',
     '--remote-debugging-port=0',
     '--no-first-run',
@@ -107,3 +114,35 @@ export async function openChrome() {
     },
   }
 }
+
+/** Text cut without an ellipsis, controls outside the window and controls without a name. */
+export const PROBE = `(() => {
+  const bad = []
+  for (const el of document.querySelectorAll('button, p, h1, h2, h3, label, dt, dd, span, legend')) {
+    const style = getComputedStyle(el)
+    const box = el.getBoundingClientRect()
+    if (box.width < 2 || style.visibility === 'hidden' || el.closest('.sr-only, [aria-hidden=true], .num')) continue
+    if (el.scrollWidth > el.clientWidth + 1 && style.overflowX !== 'visible' && style.textOverflow !== 'ellipsis' && style.display !== 'inline')
+      bad.push('cut: ' + el.textContent.trim().slice(0, 50))
+    const scrolls = el.closest('.overflow-y-auto, .overflow-x-auto, .overflow-auto')
+    if (!scrolls && (box.right > innerWidth + 1 || box.bottom > innerHeight + 1 || box.left < -1 || box.top < -1))
+      bad.push('outside: ' + el.textContent.trim().slice(0, 50))
+  }
+  for (const el of document.querySelectorAll('button, input, select, textarea, a[href], summary'))
+    if (el.checkVisibility() && !(el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.labels?.length || el.innerText?.trim()))
+      bad.push('no name: ' + el.outerHTML.slice(0, 80))
+  if (document.documentElement.scrollWidth > innerWidth) bad.push('page scrolls sideways')
+  return [...new Set(bad)]
+})()`
+
+/** Resolves when the screen has its fonts, its pictures and its first drawing. */
+export const READY = `(async () => {
+  const until = performance.now() + 15000
+  while (!document.querySelector('main, dialog') && performance.now() < until) await new Promise((r) => setTimeout(r, 50))
+  await document.fonts.ready
+  await Promise.all([...document.images].map((image) => image.decode().catch(() => {})))
+  await new Promise((r) => setTimeout(r, 900))
+  // A canvas is 300 pixels wide until its first picture; some screens never get one.
+  const blank = () => [...document.querySelectorAll('canvas')].some((c) => c.width === 300)
+  for (let i = 0; i < 40 && blank(); i++) await new Promise((r) => setTimeout(r, 50))
+})()`

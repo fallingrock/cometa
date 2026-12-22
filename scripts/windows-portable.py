@@ -33,6 +33,11 @@ ORT = {
 }
 
 
+def scratch():
+    # WebView2 may keep files of the profile open for a moment after closing.
+    return TemporaryDirectory(ignore_cleanup_errors=True)
+
+
 def package(dist, ffmpeg, wheel):
     if sha256(wheel.read_bytes()).hexdigest() != WHEEL_SHA:
         raise ValueError("Unexpected ONNX Runtime archive")
@@ -132,7 +137,21 @@ def exercise(fresh, root, expected_version, *, check_profile=False):
             )
     if any(root.rglob("*.onnx")):
         raise RuntimeError("Fresh profile should have no preinstalled weights")
+    if expected_version == version():
+        open_window(fresh, root, env)
     print(f"Cometa {expected_version} passed isolated version, video, UDP and ONNX Runtime checks.")
+
+
+def open_window(fresh, root, env):
+    """The demo opens its window and closes by itself. The log says whether
+    WebView2 loaded the interface and the interface reached the core."""
+    subprocess.run(
+        [fresh / EXE, "--demo"], cwd=fresh, check=True, timeout=120,
+        env=dict(env, COMETA_DEMO_CLOSE="12", COMETA_NO_AUDIO="1"),
+    )
+    log = (root / "home" / "cometa.log").read_text(encoding="utf-8", errors="replace")
+    if "[ui] page_ready" not in log:
+        raise RuntimeError("The interface never loaded:\n" + log[-4000:])
 
 
 def compare_payload(archive, installed):
@@ -194,7 +213,7 @@ def test_installer(dist, compiler):
     user, machine = winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE
     if installed.exists() or shortcut.exists() or registered(user) or registered(machine):
         raise RuntimeError("Refusing to touch an existing installation")
-    with TemporaryDirectory() as work:
+    with scratch() as work:
         root = Path(work)
         check_prerequisite(compiler, root, silent)
         if installed.exists() or shortcut.exists() or registered(user) or registered(machine):
@@ -340,11 +359,11 @@ def main():
         test_installer(Path("dist").resolve(), args.test_installer)
         return
     if args.check_upgrade_from:
-        with TemporaryDirectory() as work:
+        with scratch() as work:
             check_upgrade(args.check_upgrade_from, Path("dist"), Path(work))
         return
     print(f"Building unsigned Windows package for Cometa {version()}")
-    with TemporaryDirectory() as work:
+    with scratch() as work:
         root = Path(work)
         wheel = root / "ort.whl"
         with urlopen(WHEEL_URL, timeout=90) as response:

@@ -405,6 +405,7 @@ class ReleaseTests(unittest.TestCase):
                     release.main(["--check-tag", tag])
 
     def test_candidate_must_confirm_profile_loading_before_selftest(self):
+        self.workspace("1.1.0")
         portable = load_packager()
         for code, output in [
             (0, b"OK UPGRADE PROFILE\r\n"),
@@ -426,6 +427,7 @@ class ReleaseTests(unittest.TestCase):
                     patch.object(
                         subprocess, "run", side_effect=[probe, selftest]
                     ) as run,
+                    patch.object(portable, "open_window") as window,
                 ):
                     if code or not output:
                         with self.assertRaisesRegex(
@@ -442,6 +444,7 @@ class ReleaseTests(unittest.TestCase):
                         self.assertEqual(
                             run.call_args_list[1].args[0][-1], "--selftest"
                         )
+                        window.assert_called_once()
                     call = run.call_args_list[0]
                     self.assertEqual(
                         call.args[0],

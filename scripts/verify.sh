@@ -14,6 +14,13 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/cometa-verify.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 export COMETA_HOME="$scratch/tests/home" COMETA_MODELS_DIR="$scratch/tests/models" COMETA_FLIGHTS="$scratch/tests/flights"
+echo "== Interfaz =="
+pnpm --dir ui install --frozen-lockfile
+pnpm --dir ui check
+pnpm --dir ui test
+pnpm --dir ui build
+git diff --exit-code --stat -- crates/cometa/assets/ui
+pnpm --dir ui screens
 echo "== Pruebas =="
 cargo test --locked -p cometa-core --no-default-features
 cargo test --locked --workspace
@@ -27,8 +34,7 @@ export COMETA_HOME="$scratch/home" COMETA_MODELS_DIR="$scratch/models" COMETA_FL
 "$bin" --selftest | tee "$scratch/selftest"
 grep -q 'OK LOCAL' "$scratch/selftest"
 
-echo "== Demo en un perfil vacío =="
-export COMETA_SCREENSHOT="$scratch/demo.png"
-COMETA_DEMO_CLOSE=6 "$bin" --demo
-test -s "$COMETA_SCREENSHOT"
+echo "== Demo en un perfil vacío, con su ventana =="
+COMETA_DEMO_CLOSE=8 COMETA_NO_AUDIO=1 "$bin" --demo
+grep -F '[ui] page_ready' "$COMETA_HOME/cometa.log"
 echo "Verificación completa"

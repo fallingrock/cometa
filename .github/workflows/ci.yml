@@ -37,6 +37,36 @@ jobs:
           pnpm --dir cloud/app install --frozen-lockfile
           python3 -B scripts/verify_cloud.py
 
+  ui:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Node y dependencias fijadas
+        shell: bash
+        run: |
+          source "$NVM_DIR/nvm.sh"
+          nvm install 24
+          corepack enable
+          corepack install --global pnpm@12.30.1
+          pnpm --dir ui install --frozen-lockfile
+          dirname "$(command -v node)" >> "$GITHUB_PATH"
+      - name: Formato, tipos y pruebas
+        run: |
+          pnpm --dir ui check
+          pnpm --dir ui test
+      # The bundle travels in the repository so that cargo needs no Node.
+      - name: El paquete guardado es el de estas fuentes
+        run: |
+          pnpm --dir ui build
+          git diff --exit-code --stat -- crates/cometa/assets/ui
+          test -z "$(git status --porcelain -- crates/cometa/assets/ui)"
+      - name: Siete idiomas en tres tamaños
+        run: pnpm --dir ui screens
+
   mac:
     uses: ./.github/workflows/macos.yml
     permissions:
@@ -111,9 +141,6 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace --locked
-
-      - name: Seven languages at three screen sizes
-        run: python -X utf8 -B scripts/verify_ui.py
 
       - name: Revisar un vuelo de prueba y recuperar vídeo HEVC
         run: python -X utf8 -B scripts/verify_flight_review.py

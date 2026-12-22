@@ -2,7 +2,7 @@ import { feed, setSlice, setStandIn } from '../bridge/client'
 import type { Page, SettingsPage, Slices } from '../bridge/types'
 import { HEADER, INSET, MAIN } from '../bridge/video'
 import type { Family } from '../connect/types'
-import type { Lang } from '../lib/t'
+import { type Lang, setLanguage } from '../lib/t'
 import * as bench from './bench'
 import { connect, family } from './connect'
 import * as flights from './flights'
@@ -325,6 +325,16 @@ setStandIn((name, args) => {
     const answer = page.answer(name, args)
     if (answer !== undefined) return answer
   }
+})
+
+/** For `scripts/screens.mjs`: the same screen in another language, once it is drawn. */
+Object.assign(window, {
+  async inLanguage(lang: Lang) {
+    await setLanguage(lang)
+    state.view = { ...state.view, lang }
+    setSlice('view', state.view)
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+  },
 })
 
 /** The still picture goes through the same path as the video. */

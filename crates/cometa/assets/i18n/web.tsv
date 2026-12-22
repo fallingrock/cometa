@@ -199,7 +199,7 @@ Seguro activo con los motores en marcha	Safe mode on with the motors running	Sé
 Seleccionar todo	Select All	Tout sélectionner	Alles auswählen	Выбрать все	Selecciona-ho tot	全选
 Si el Bluetooth falla, escribe la red y la clave que muestra la app de DJI.	If Bluetooth fails, type the network and password shown in the DJI app.	Si le Bluetooth échoue, saisissez le réseau et le mot de passe affichés dans l'app DJI.	Wenn Bluetooth nicht klappt, Netz und Passwort aus der DJI-App eingeben.	Если Bluetooth не работает, введите сеть и пароль из приложения DJI.	Si el Bluetooth falla, escriu la xarxa i la clau que mostra l'app de DJI.	如果蓝牙连接失败，请输入 DJI 应用中显示的网络名称和密码。
 Si la radio muestra 10.0.0.1, reiníciala y vuelve a conectar en cuanto aparezca el puerto.	If the radio shows 10.0.0.1, restart it and connect again as soon as the port appears.	Si la radio affiche 10.0.0.1, redémarrez-la et reconnectez dès que le port apparaît.	Zeigt die Fernsteuerung 10.0.0.1, starte sie neu und verbinde erneut, sobald der Anschluss erscheint.	Если на пульте 10.0.0.1, перезапустите его и подключитесь снова, как только появится порт.	Si la ràdio mostra 10.0.0.1, reinicia-la i torna a connectar quan aparegui el port.	如果遥控器显示 10.0.0.1，请重启它，端口出现后立即重新连接。
-Sigue pulsando	Keep holding	Maintenez appuyé	Weiter halten	Удерживайте	Mantén premut	继续按住
+Sigue pulsando	Keep holding	Maintenez appuyé	Weiter halten	Держите	Mantén premut	继续按住
 Simulador SITL	SITL simulator	Simulateur SITL	SITL-Simulator	Симулятор SITL	Simulador SITL	SITL 模拟器
 Sin datos desde hace ~ s	No data for ~ s	Aucune donnée depuis ~ s	Seit ~ s keine Daten	Нет данных уже ~ с	Sense dades des de fa ~ s	已 ~ 秒无数据
 Sin dron	No drone	Pas de drone	Keine Drohne	Нет дрона	Sense dron	无无人机

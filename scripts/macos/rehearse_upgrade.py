@@ -47,7 +47,7 @@ def rehearse(archive, model, base, *, working_tree=False):
     # Let the bundle resolve models under COMETA_HOME on its own.
     env.update(COMETA_INSTALL_DIR=str(dest), COMETA_HOME=str(home),
                COMETA_FLIGHTS=str(base / "Flights"), COMETA_NO_AUDIO="1",
-               COMETA_MENU="autopilot", COMETA_DEMO_CLOSE="5", COMETA_SIZE="960x600")
+               COMETA_DEMO_CLOSE="8", COMETA_SIZE="960x600")
     app = dest / "Cometa.app"
     binary = app / "Contents/MacOS/Cometa"
 
@@ -72,9 +72,14 @@ def rehearse(archive, model, base, *, working_tree=False):
         result = run(binary, "--selftest")
         detector = re.search(r"DET: det [^\n]+? [0-9]+ ms", result)
         check("OK LOCAL" in result and detector, f"Model inference failed at {stage}")
-        image = base / f"{stage}.png"
-        run(binary, "--demo", COMETA_SCREENSHOT=str(image))
-        check(image.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", f"No demo frame at {stage}")
+        if stage == "candidate":
+            run(binary, "--demo")
+            check("[ui] page_ready" in (home / "cometa.log").read_text(), "The interface never loaded")
+        else:
+            # 1.3.0 draws by itself and can save what it drew.
+            image = base / f"{stage}.png"
+            run(binary, "--demo", COMETA_SCREENSHOT=str(image))
+            check(image.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", f"No demo frame at {stage}")
         profile_intact()
         print(stage, version, "min macOS", info.get("LSMinimumSystemVersion"),
               "binary", digest(binary)[:12], detector.group(), flush=True)

@@ -30,8 +30,6 @@ jobs:
           grep libx265 "$RUNNER_TEMP/encoders"
       - name: Test the workspace including HEVC recovery
         run: cargo test --workspace --locked
-      - name: Seven languages at three screen sizes
-        run: python3 -X utf8 -B scripts/verify_ui.py
       - name: Review a synthetic flight and recover HEVC video
         run: python3 -X utf8 -B scripts/verify_flight_review.py
       - name: Test without video dependencies
@@ -43,3 +41,11 @@ jobs:
           export COMETA_INSTALL_DIR="$RUNNER_TEMP/Local Applications"
           ./scripts/install-macos.sh
           codesign --verify --deep --strict "$COMETA_INSTALL_DIR/Cometa.app"
+      - name: Open the window and load the interface
+        env:
+          COMETA_DEMO_CLOSE: "12"
+          COMETA_NO_AUDIO: "1"
+        run: |
+          export COMETA_HOME="$RUNNER_TEMP/window" COMETA_FLIGHTS="$RUNNER_TEMP/window/flights"
+          "$RUNNER_TEMP/Local Applications/Cometa.app/Contents/MacOS/Cometa" --demo
+          grep -F '[ui] page_ready' "$COMETA_HOME/cometa.log"
