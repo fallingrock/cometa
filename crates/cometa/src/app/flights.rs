@@ -5,6 +5,7 @@ use crate::i18n::{fill, t};
 use crate::mission::Mission;
 use crate::player::Export;
 use crate::report::ReportFile;
+use cometa_core::file_set::check_path;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -95,6 +96,7 @@ fn json_loan(value: &impl serde::Serialize) -> Option<Loan> {
 
 /// A photo of the flight as the page shows it: small in the grid, whole when opened.
 fn picture(path: &Path, thumb: bool) -> Option<Vec<u8>> {
+    check_path(path, false).ok()?;
     let frame = crate::models::open_image(path).ok()?;
     let image = image::RgbImage::from_raw(frame.width, frame.height, frame.rgb)?;
     let image = image::DynamicImage::ImageRgb8(image);
@@ -352,7 +354,10 @@ fn target(app: &CometaApp, what: &str, n: usize) -> Result<Option<PathBuf>, Stri
             .and_then(|m| m.videos.get(n)?.primary())
             .filter(|track| track.is_current())
             .map(|track| track.path.clone()),
-        "photo" => chosen.and_then(|m| Some(m.photos.get(n)?.path.clone())),
+        // The folder may come from someone else: a link is never followed.
+        "photo" => chosen
+            .and_then(|m| Some(m.photos.get(n)?.path.clone()))
+            .filter(|path| check_path(path, false).is_ok()),
         "saved" => app
             .flights
             .saved
@@ -447,6 +452,16 @@ pub(crate) mod tests {
         }
     }
 
+    fn photo(path: &Path, m: &Mission) -> crate::mission::Photo {
+        crate::mission::Photo {
+            path: path.to_owned(),
+            gps: None,
+            model: String::new(),
+            confidence: None,
+            time: m.samples[1].time,
+        }
+    }
+
     /// The flight as the page leaves it after opening it: analysed and on screen.
     pub(crate) fn open(app: &mut CometaApp, m: Mission) {
         let review = Arc::new(crate::player::Review::new(&m));
@@ -495,18 +510,12 @@ pub(crate) mod tests {
     fn photos_are_only_lent_for_the_flight_on_screen() {
         let (mut app, _) = isolated_app();
         let dir = tempfile::tempdir().unwrap();
-        let photo = dir.path().join("foto.png");
+        let path = dir.path().join("foto.png");
         image::RgbImage::from_pixel(8, 8, image::Rgb([200, 10, 10]))
-            .save(&photo)
+            .save(&path)
             .unwrap();
         let mut m = flight(4);
-        m.photos = vec![crate::mission::Photo {
-            path: photo,
-            gps: None,
-            model: String::new(),
-            confidence: None,
-            time: m.samples[1].time,
-        }];
+        m.photos = vec![photo(&path, &m)];
         open(&mut app, m);
         app.missions.selection = 7;
         assert_eq!(review(&mut app)["data"], "flight/7/data.json");
@@ -522,6 +531,22 @@ pub(crate) mod tests {
         ] {
             assert!(!served(refused), "{refused}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_photo_that_is_a_link_is_neither_shown_nor_opened() {
+        let (mut app, _) = isolated_app();
+        let dir = tempfile::tempdir().unwrap();
+        let [real, link] = ["real.png", "link.png"].map(|name| dir.path().join(name));
+        image::RgbImage::new(8, 8).save(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let mut m = flight(4);
+        m.photos = [&real, &link].map(|path| photo(path, &m)).to_vec();
+        open(&mut app, m);
+        assert!(picture(&real, true).is_some() && picture(&link, true).is_none());
+        assert_eq!(target(&app, "photo", 0), Ok(Some(real)));
+        assert_eq!(target(&app, "photo", 1), Ok(None));
     }
 
     #[test]
