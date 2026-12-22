@@ -1,6 +1,6 @@
 // Every screen with pretend data, in the seven languages and at three sizes:
 // nothing cut, nothing outside, no control without a name and no errors.
-//   pnpm screens [text in the address]
+//   pnpm screens [text in the address | whole addresses, as in the list below]
 import { createServer } from 'vite'
 import { openChrome, PROBE, READY } from './chrome.mjs'
 
@@ -57,14 +57,15 @@ const SCREENS = [
   'maps,forest,nosheets&page=maps',
 ]
 
-const only = process.argv[2] ?? ''
+const asked = process.argv.slice(2)
+const screens = asked.some((text) => text.includes('page='))
+  ? asked
+  : SCREENS.filter((screen) => screen.includes(asked[0] ?? ''))
 const server = await createServer({ logLevel: 'error', server: { port: 0 } })
 await server.listen()
 const base = server.resolvedUrls.local[0]
 const chrome = await openChrome()
-const queue = SCREENS.filter((screen) => screen.includes(only)).flatMap((screen) =>
-  SIZES.map((size) => [screen, size]),
-)
+const queue = screens.flatMap((screen) => SIZES.map((size) => [screen, size]))
 const found = new Map()
 let looked = 0
 
