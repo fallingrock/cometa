@@ -9,6 +9,7 @@ import * as flights from './flights'
 import * as links from './links'
 import * as maps from './maps'
 import * as pilot from './pilot'
+import * as plan from './plan'
 import * as settings from './settings'
 import * as vision from './vision'
 import { act, has, query } from './words'
@@ -303,6 +304,7 @@ export const state: Slices = {
   ...maps.slices,
   ...links.slices,
   ...pilot.slices,
+  ...plan.slices,
   ...settings.slices,
   ...vision.slices,
   ...world.slices,
@@ -319,7 +321,7 @@ setStandIn((name, args) => {
     setSlice('view', state.view)
   }
   if (name === 'connect.family') setSlice('connect', family(args.to as Family))
-  for (const page of [bench, flights, links, maps, pilot, settings, vision, world]) {
+  for (const page of [bench, flights, links, maps, pilot, plan, settings, vision, world]) {
     const answer = page.answer(name, args)
     if (answer !== undefined) return answer
   }

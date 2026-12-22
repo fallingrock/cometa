@@ -27,6 +27,7 @@ const UI: &str = concat!(
     include_str!("../assets/i18n/web.tsv"),
     include_str!("../assets/i18n/web-bench.tsv"),
     include_str!("../assets/i18n/web-maps.tsv"),
+    include_str!("../assets/i18n/web-plan.tsv"),
     include_str!("../assets/i18n/web-flights.tsv"),
     include_str!("../assets/i18n/web-vision.tsv"),
     include_str!("../assets/i18n/web-world.tsv"),
