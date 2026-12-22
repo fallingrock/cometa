@@ -13,6 +13,9 @@ fn shape(value: &Value) -> Value {
             for c in text.chars() {
                 if !c.is_ascii_digit() {
                     out.push(c);
+                } else if out.ends_with("0.") || out.ends_with("0,") {
+                    // «950 ms» and «1.200 ms» are the same shape.
+                    out.pop();
                 } else if !out.ends_with('0') {
                     out.push('0');
                 }

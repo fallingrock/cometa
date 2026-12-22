@@ -18,6 +18,8 @@ pub const MAX_TILES: usize = 400;
 pub const TILE_PX: u32 = 256;
 /// Public Terrarium source (Mapzen terrain tiles on AWS).
 pub const SOURCE: &str = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium";
+/// What its licence asks to show next to a drawing of these heights in Europe.
+pub const CREDIT: &str = "Mapzen · EU-DEM, Copernicus · SRTM";
 /// Terrarium stores orthometric height on the EGM96 geoid, not the WGS84 ellipsoid.
 pub const VERTICAL_DATUM: &str = "EGM96";
 /// Nominal ground spacing quoted for zoom 12 (about 19 m/px; wider toward the equator).
@@ -201,6 +203,17 @@ impl DemStore {
 
     pub fn zoom(&self) -> u8 {
         self.zoom
+    }
+
+    /// What the archive says it covers.
+    pub fn area(&self) -> Area {
+        let h = self.reader.get_header();
+        Area::gps(
+            h.min_longitude,
+            h.min_latitude,
+            h.max_longitude,
+            h.max_latitude,
+        )
     }
 
     /// Ground spacing of the DEM grid, independent of the profile sampling step.

@@ -858,7 +858,7 @@ fn practice(app: &mut CometaApp) -> Value {
     json!({
         "paused": app.demo_paused,
         "clip": clip,
-        "scene": t("Encinar de Prat de Comte"),
+        "scene": "El Encinar",
         "lesson": app.lesson_view(),
         "drill": app.drill_view(),
         "crashed": !app.demo_paused && demo.fpv.is_some() && demo.sim.collided_recently(),
@@ -1112,6 +1112,7 @@ fn scenes() -> Vec<CometaApp> {
             app.snapshot.recording = true;
             app.rec_since = Some(Instant::now());
             app.toast("Foto guardada · Ver en Vuelos", Tone::Ok);
+            app.toasts[0].until += Duration::from_secs(600);
             app.snapshot.takeoff_refusal = "Sin GPS · Espera un momento".into();
             for recording in [false, true] {
                 app.trace.tick(

@@ -7,11 +7,13 @@ import { setLanguage } from './lib/t'
 
 const root = document.getElementById('app') as HTMLElement
 
-// `pnpm dev?mock=…` draws a screen without the core.
-if (import.meta.env.DEV && new URLSearchParams(location.search).has('mock')) await import('./mock')
+// `pnpm dev` with `?mock=…` draws a screen without the core, and `?mock&page=kit` the shared pieces.
+const query = new URLSearchParams(location.search)
+if (import.meta.env.DEV && query.has('mock')) await import('./mock')
 else await connect()
+const Root = import.meta.env.DEV && query.get('page') === 'kit' ? (await import('./mock/Kit')).default : App
 
 await setLanguage(slice('view').value.lang)
 slice('view').subscribe(({ lang }) => void (lang !== document.documentElement.lang && setLanguage(lang)))
 startKeyboard()
-render(<App />, root)
+render(<Root />, root)

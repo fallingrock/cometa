@@ -36,7 +36,8 @@ pub(crate) fn serve(listener: TcpListener, shared: Arc<Mutex<State>>, stop: Arc<
 }
 
 /// One thread per connection, never more than `MAX_CONNECTIONS` at once.
-/// Expects a non-blocking listener.
+/// With a blocking listener `stop` only counts after the next visit, and no
+/// visit has to wait for the next look.
 pub(crate) fn accept_loop(
     listener: &TcpListener,
     stop: &AtomicBool,

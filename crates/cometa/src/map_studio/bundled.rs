@@ -37,6 +37,12 @@ pub(crate) fn photo([x, y]: Point, wide: f64, high: f64) -> Option<(&'static str
     holds(WIDE_NW, side).then_some(("demo-ortho-z17.jpg", WIDE_NW, side))
 }
 
+/// Both photos with their north-west corner and their side, the finest first.
+pub(crate) const PHOTOS: [(&str, Point, f64, &[u8]); 2] = [
+    ("demo-ortho-z19.jpg", NW, SPAN, ORTHO),
+    ("demo-ortho-z17.jpg", WIDE_NW, 7. * WIDE_TILE, SURROUND),
+];
+
 /// The same photos for the page, under `world/`.
 pub(crate) fn lend(name: &str) -> Option<crate::bridge::Loan> {
     let jpeg = match name {

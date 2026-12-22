@@ -223,7 +223,7 @@ export const state: Slices = {
         clip: has('clip')
           ? { paused: false, chapter: 1, chapters: ['Bosque', 'Fauna', 'Incendio'], at: 14, length: 30 }
           : null,
-        scene: 'Encinar de Prat de Comte',
+        scene: 'El Encinar',
         crashed: has('crashed'),
         lesson: has('lesson')
           ? {
@@ -257,6 +257,18 @@ export const state: Slices = {
     notes: [],
   },
   connect,
+  basemap: {
+    revision: 1,
+    streets: has('maps') ? { deepest: 15, bounds: [-9.5, 35.9, 4.4, 43.9], credit: '© OpenStreetMap' } : null,
+    heights: {
+      deepest: 14,
+      bounds: [-3.99, 40.45, -3.29, 40.8],
+      credit: 'Mapzen · EU-DEM, Copernicus · SRTM',
+    },
+    aerial: has('maps') ? { deepest: 19, bounds: [-3.67, 40.6, -3.61, 40.65], credit: 'PNOA, IGN' } : null,
+    topo: has('maps') ? { deepest: 17, bounds: [-3.7, 40.58, -3.58, 40.67], credit: 'MTN, IGN' } : null,
+    forest: null,
+  },
 }
 
 for (const [name, value] of Object.entries(state)) setSlice(name as keyof Slices, value as never)

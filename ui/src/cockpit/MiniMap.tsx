@@ -2,6 +2,7 @@ import { slice } from '../bridge/client'
 import type { Around, MiniMap as Chart } from '../bridge/types'
 import { Icon } from '../kit/Icon'
 import { TEXT } from '../kit/layout'
+import { MarkShape } from '../kit/marks'
 import { cx } from '../lib/format'
 import { t } from '../lib/t'
 
@@ -125,28 +126,11 @@ function Ground({ map }: { map: Chart }) {
 }
 
 function Mark({ mark: { kind, x, y, turn, label, stale } }: { mark: Chart['marks'][number] }) {
-  const flies = kind === 'drone' || kind === 'traffic'
   return (
-    <g transform={`translate(${x * W} ${y * H})`} opacity={stale ? 0.55 : 1} stroke="#000">
-      {flies ? (
-        <path
-          d="M0-10 7 7 0 3-7 7z"
-          transform={`rotate(${turn ?? 0}) scale(${kind === 'drone' ? 1 : 0.8})`}
-          fill={kind === 'drone' ? 'var(--color-paper)' : 'var(--color-amber)'}
-          stroke-width="1.2"
-        />
-      ) : kind === 'last' ? (
-        <>
-          <path d="M-6-6 6 6M6-6-6 6" stroke-width="6" />
-          <path d="M-5-5 5 5M5-5-5 5" stroke="var(--color-paper)" stroke-width="2.5" />
-        </>
-      ) : (
-        <circle
-          r={kind === 'home' ? 4.5 : 3.5}
-          fill={kind === 'home' ? 'var(--color-paper)' : 'var(--color-ice)'}
-          stroke-width="1.5"
-        />
-      )}
+    <g transform={`translate(${x * W} ${y * H})`} opacity={stale ? 0.55 : 1}>
+      <g transform={`rotate(${turn ?? 0})`}>
+        <MarkShape kind={kind} />
+      </g>
       {label && (
         // On the side where it fits.
         <text
@@ -154,6 +138,7 @@ function Mark({ mark: { kind, x, y, turn, label, stale } }: { mark: Chart['marks
           y="4"
           text-anchor={x > 0.5 ? 'end' : 'start'}
           class="fill-paper text-xs"
+          stroke="#000"
           stroke-width="3"
           paint-order="stroke"
         >

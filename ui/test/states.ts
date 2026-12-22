@@ -7,14 +7,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "x": 0,
       "y": 0,
-      "label": "Piloto virtual, 0,0 m",
+      "label": "Piloto virtual, 0 m",
       "tone": "info",
       "ring": null
     },
     {
       "x": 0,
       "y": 0,
-      "label": "Punto de observación, 0,0 m",
+      "label": "Punto de observación, 0 m",
       "tone": "info",
       "ring": [
         [
@@ -93,7 +93,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "wind": {
-        "text": "0,0 m/s",
+        "text": "0 m/s",
         "from": 0,
         "tone": "ok"
       },
@@ -101,13 +101,95 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     },
     {
       "wind": {
-        "text": "0,0 m/s",
+        "text": "0 m/s",
         "from": 0,
         "tone": "ok"
       },
       "zone": {
         "text": "Zona sin comprobar",
         "tone": "idle"
+      }
+    }
+  ],
+  "basemap": [
+    null,
+    {
+      "revision": 0,
+      "streets": null,
+      "heights": {
+        "deepest": 0,
+        "bounds": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "credit": "Mapzen · EU-DEM, Copernicus · SRTM"
+      },
+      "aerial": {
+        "deepest": 0,
+        "bounds": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "credit": "PNOA · IGN / CNIG · CC BY 0 scne.es"
+      },
+      "topo": null,
+      "forest": null
+    },
+    {
+      "revision": 0,
+      "streets": {
+        "deepest": 0,
+        "bounds": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "credit": "© OpenStreetMap contributors · Protomaps"
+      },
+      "heights": {
+        "deepest": 0,
+        "bounds": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "credit": "Mapzen · EU-DEM, Copernicus · SRTM"
+      },
+      "aerial": {
+        "deepest": 0,
+        "bounds": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "credit": "PNOA · IGN / CNIG · CC BY 0 scne.es"
+      },
+      "topo": {
+        "deepest": 0,
+        "bounds": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "credit": "MTN · IGN / CNIG · CC BY 0 scne.es"
+      },
+      "forest": {
+        "deepest": 0,
+        "bounds": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "credit": "ICGC · Cobertes del sòl 0 · Catalunya · CC BY 0"
       }
     }
   ],
@@ -248,14 +330,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "manual": null
       },
       "mav": {
-        "endpoint": "udpin:0.0.0.0:0",
+        "endpoint": "udpin:0:0",
         "presets": [
           {
-            "value": "udpout:0.0.0.0:0",
+            "value": "udpout:0:0",
             "label": "DroneBridge"
           },
           {
-            "value": "udpin:0.0.0.0:0",
+            "value": "udpin:0:0",
             "label": "Simulador SITL"
           }
         ],
@@ -380,14 +462,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "manual": null
       },
       "mav": {
-        "endpoint": "udpin:0.0.0.0:0",
+        "endpoint": "udpin:0:0",
         "presets": [
           {
-            "value": "udpout:0.0.0.0:0",
+            "value": "udpout:0:0",
             "label": "DroneBridge"
           },
           {
-            "value": "udpin:0.0.0.0:0",
+            "value": "udpin:0:0",
             "label": "Simulador SITL"
           }
         ],
@@ -453,7 +535,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       ],
       "problem": {
         "title": "El dron se nivela solo, la altura la llevas tú",
-        "detail": "El gas mínimo no desarma. LB + RB durante 0,0 s desarma, también en vuelo.",
+        "detail": "El gas mínimo no desarma. LB + RB durante 0 s desarma, también en vuelo.",
         "tone": "info"
       },
       "offers": [],
@@ -515,14 +597,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "manual": null
       },
       "mav": {
-        "endpoint": "udpin:0.0.0.0:0",
+        "endpoint": "udpin:0:0",
         "presets": [
           {
-            "value": "udpout:0.0.0.0:0",
+            "value": "udpout:0:0",
             "label": "DroneBridge"
           },
           {
-            "value": "udpin:0.0.0.0:0",
+            "value": "udpin:0:0",
             "label": "Simulador SITL"
           }
         ],
@@ -639,14 +721,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "manual": null
       },
       "mav": {
-        "endpoint": "udpin:0.0.0.0:0",
+        "endpoint": "udpin:0:0",
         "presets": [
           {
-            "value": "udpout:0.0.0.0:0",
+            "value": "udpout:0:0",
             "label": "DroneBridge"
           },
           {
-            "value": "udpin:0.0.0.0:0",
+            "value": "udpin:0:0",
             "label": "Simulador SITL"
           }
         ],
@@ -767,14 +849,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "manual": null
       },
       "mav": {
-        "endpoint": "udpin:0.0.0.0:0",
+        "endpoint": "udpin:0:0",
         "presets": [
           {
-            "value": "udpout:0.0.0.0:0",
+            "value": "udpout:0:0",
             "label": "DroneBridge"
           },
           {
-            "value": "udpin:0.0.0.0:0",
+            "value": "udpin:0:0",
             "label": "Simulador SITL"
           }
         ],
@@ -909,14 +991,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "manual": null
       },
       "mav": {
-        "endpoint": "udpin:0.0.0.0:0",
+        "endpoint": "udpin:0:0",
         "presets": [
           {
-            "value": "udpout:0.0.0.0:0",
+            "value": "udpout:0:0",
             "label": "DroneBridge"
           },
           {
-            "value": "udpin:0.0.0.0:0",
+            "value": "udpin:0:0",
             "label": "Simulador SITL"
           }
         ],
@@ -1038,14 +1120,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "manual": null
       },
       "mav": {
-        "endpoint": "udpin:0.0.0.0:0",
+        "endpoint": "udpin:0:0",
         "presets": [
           {
-            "value": "udpout:0.0.0.0:0",
+            "value": "udpout:0:0",
             "label": "DroneBridge"
           },
           {
-            "value": "udpin:0.0.0.0:0",
+            "value": "udpin:0:0",
             "label": "Simulador SITL"
           }
         ],
@@ -1171,14 +1253,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "manual": null
       },
       "mav": {
-        "endpoint": "udpin:0.0.0.0:0",
+        "endpoint": "udpin:0:0",
         "presets": [
           {
-            "value": "udpout:0.0.0.0:0",
+            "value": "udpout:0:0",
             "label": "DroneBridge"
           },
           {
-            "value": "udpin:0.0.0.0:0",
+            "value": "udpin:0:0",
             "label": "Simulador SITL"
           }
         ],
@@ -1304,14 +1386,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "manual": null
       },
       "mav": {
-        "endpoint": "udpin:0.0.0.0:0",
+        "endpoint": "udpin:0:0",
         "presets": [
           {
-            "value": "udpout:0.0.0.0:0",
+            "value": "udpout:0:0",
             "label": "DroneBridge"
           },
           {
-            "value": "udpin:0.0.0.0:0",
+            "value": "udpin:0:0",
             "label": "Simulador SITL"
           }
         ],
@@ -1417,14 +1499,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "manual": null
       },
       "mav": {
-        "endpoint": "udpin:0.0.0.0:0",
+        "endpoint": "udpin:0:0",
         "presets": [
           {
-            "value": "udpout:0.0.0.0:0",
+            "value": "udpout:0:0",
             "label": "DroneBridge"
           },
           {
-            "value": "udpin:0.0.0.0:0",
+            "value": "udpin:0:0",
             "label": "Simulador SITL"
           }
         ],
@@ -1534,14 +1616,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "manual": null
       },
       "mav": {
-        "endpoint": "udpin:0.0.0.0:0",
+        "endpoint": "udpin:0:0",
         "presets": [
           {
-            "value": "udpout:0.0.0.0:0",
+            "value": "udpout:0:0",
             "label": "DroneBridge"
           },
           {
-            "value": "udpin:0.0.0.0:0",
+            "value": "udpin:0:0",
             "label": "Simulador SITL"
           }
         ],
@@ -1658,14 +1740,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "manual": null
       },
       "mav": {
-        "endpoint": "udpin:0.0.0.0:0",
+        "endpoint": "udpin:0:0",
         "presets": [
           {
-            "value": "udpout:0.0.0.0:0",
+            "value": "udpout:0:0",
             "label": "DroneBridge"
           },
           {
-            "value": "udpin:0.0.0.0:0",
+            "value": "udpin:0:0",
             "label": "Simulador SITL"
           }
         ],
@@ -1800,7 +1882,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "arm": {
         "label": "Desarmar",
         "can": true,
-        "why": "LB + RB, 0,0 s",
+        "why": "LB + RB, 0 s",
         "on": true
       },
       "home": null,
@@ -2083,56 +2165,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "rows": [
         {
           "label": "Enlace",
-          "value": "0,0 s",
-          "tone": "warn"
-        },
-        {
-          "label": "OSD",
-          "value": "0 ms",
-          "tone": "idle"
-        },
-        {
-          "label": "Batería",
-          "value": "0 ms",
-          "tone": "idle"
-        },
-        {
-          "label": "Vídeo",
-          "value": "0.0 fps",
-          "tone": "idle"
-        },
-        {
-          "label": "Último fotograma",
-          "value": "—",
-          "tone": "idle"
-        },
-        {
-          "label": "Decodificados",
-          "value": "0",
-          "tone": "idle"
-        },
-        {
-          "label": "Errores",
-          "value": "0",
-          "tone": "idle"
-        },
-        {
-          "label": "Descartados",
-          "value": "0",
-          "tone": "idle"
-        },
-        {
-          "label": "Descartados por antigüedad (>0 ms)",
-          "value": "0",
-          "tone": "idle"
-        }
-      ],
-      "notes": []
-    },
-    {
-      "rows": [
-        {
-          "label": "Enlace",
           "value": "0 ms",
           "tone": "idle"
         },
@@ -2148,7 +2180,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "label": "Vídeo",
-          "value": "0.0 fps",
+          "value": "0 fps",
           "tone": "idle"
         },
         {
@@ -2201,12 +2233,12 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "label": "Vídeo",
-          "value": "0.0 fps",
+          "value": "0 fps",
           "tone": "idle"
         },
         {
           "label": "Último fotograma",
-          "value": "0,0 s",
+          "value": "0 s",
           "tone": "idle"
         },
         {
@@ -2256,7 +2288,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "label": "Vídeo",
-          "value": "0.0 fps",
+          "value": "0 fps",
           "tone": "idle"
         },
         {
@@ -2311,7 +2343,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "label": "Vídeo",
-          "value": "0.0 fps",
+          "value": "0 fps",
           "tone": "idle"
         },
         {
@@ -2363,7 +2395,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "label": "Vídeo",
-          "value": "0.0 fps",
+          "value": "0 fps",
           "tone": "idle"
         },
         {
@@ -2415,7 +2447,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "label": "Vídeo",
-          "value": "0.0 fps",
+          "value": "0 fps",
           "tone": "idle"
         },
         {
@@ -2467,7 +2499,57 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "label": "Vídeo",
-          "value": "0.0 fps",
+          "value": "0 fps",
+          "tone": "idle"
+        },
+        {
+          "label": "Último fotograma",
+          "value": "—",
+          "tone": "idle"
+        },
+        {
+          "label": "Decodificados",
+          "value": "0",
+          "tone": "idle"
+        },
+        {
+          "label": "Errores",
+          "value": "0",
+          "tone": "idle"
+        },
+        {
+          "label": "Descartados",
+          "value": "0",
+          "tone": "idle"
+        },
+        {
+          "label": "Descartados por antigüedad (>0 ms)",
+          "value": "0",
+          "tone": "idle"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "rows": [
+        {
+          "label": "Enlace",
+          "value": "0 s",
+          "tone": "warn"
+        },
+        {
+          "label": "OSD",
+          "value": "0 ms",
+          "tone": "idle"
+        },
+        {
+          "label": "Batería",
+          "value": "0 ms",
+          "tone": "idle"
+        },
+        {
+          "label": "Vídeo",
+          "value": "0 fps",
           "tone": "idle"
         },
         {
@@ -2517,7 +2599,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         {
           "label": "Vídeo",
-          "value": "0.0 fps",
+          "value": "0 fps",
           "tone": "idle"
         },
         {
@@ -2719,7 +2801,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "stage": "lost",
         "text": "Sin señal",
         "tone": "danger",
-        "age": "0,0 s"
+        "age": "0 s"
       },
       "flying": true,
       "airborne": 0,
@@ -3139,7 +3221,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "detail": "",
       "fill": true,
       "inset": null,
-      "credit": "PNOA y MDT, IGN/CNIG, CC BY 0.0 scne.es"
+      "credit": "PNOA y MDT, IGN/CNIG, CC BY 0 scne.es"
     }
   ],
   "practice": [
@@ -3147,7 +3229,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "paused": false,
       "clip": null,
-      "scene": "Encinar de Prat de Comte",
+      "scene": "El Encinar",
       "lesson": null,
       "drill": null,
       "crashed": false
@@ -3155,7 +3237,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "paused": false,
       "clip": null,
-      "scene": "Encinar de Prat de Comte",
+      "scene": "El Encinar",
       "lesson": null,
       "drill": {
         "step": 0,
@@ -3170,7 +3252,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "paused": false,
       "clip": null,
-      "scene": "Encinar de Prat de Comte",
+      "scene": "El Encinar",
       "lesson": {
         "state": "ready",
         "title": "Buscar",
@@ -3189,12 +3271,12 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "paused": false,
       "clip": null,
-      "scene": "Encinar de Prat de Comte",
+      "scene": "El Encinar",
       "lesson": {
         "state": "running",
         "title": "Sígueme",
         "status": "Simulación local",
-        "detail": "0,0 s",
+        "detail": "0 s",
         "tone": "info",
         "start": null
       },
@@ -3204,12 +3286,12 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "paused": false,
       "clip": null,
-      "scene": "Encinar de Prat de Comte",
+      "scene": "El Encinar",
       "lesson": {
         "state": "running",
         "title": "Vigilar",
         "status": "Simulación local",
-        "detail": "0,0 s",
+        "detail": "0 s",
         "tone": "info",
         "start": null
       },
@@ -3229,7 +3311,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "at": 0,
         "length": 0
       },
-      "scene": "Encinar de Prat de Comte",
+      "scene": "El Encinar",
       "lesson": null,
       "drill": null,
       "crashed": false
@@ -3280,7 +3362,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0.0.0",
+      "version": "0",
       "os": "mac"
     },
     {
@@ -3303,7 +3385,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0.0.0",
+      "version": "0",
       "os": "mac"
     },
     {
@@ -3326,7 +3408,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "still": false,
       "unseen": 0,
       "update": null,
-      "version": "0.0.0",
+      "version": "0",
       "os": "mac"
     }
   ]

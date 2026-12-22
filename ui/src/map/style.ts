@@ -1,0 +1,380 @@
+import type {
+  ExpressionSpecification,
+  FilterSpecification,
+  LayerSpecification,
+  SourceSpecification,
+  StyleSpecification,
+} from 'maplibre-gl'
+import type { Basemap, Ground } from '../bridge/types'
+
+/** What lies under everything else. */
+export type Base = 'streets' | 'aerial' | 'topo' | 'forest'
+
+export interface Look {
+  base: Base
+  /** Light from the north-west over the heights. */
+  relief?: boolean
+  /** The ground in three dimensions. */
+  raised?: boolean
+}
+
+/** What a page adds to the map. A change of data keeps the camera and the tiles. */
+export interface Over {
+  sources?: Record<string, SourceSpecification>
+  /** Under the names of the places: zones, coverages. */
+  ground?: LayerSpecification[]
+  /** Over everything: routes. */
+  layers?: LayerSpecification[]
+}
+
+/** MapLibre cannot read the variables of app.css: the ones that are tokens keep their value. */
+const INK = {
+  sea: '#0a1317',
+  river: '#21404d',
+  shore: '#2f5160',
+  land: '#181816',
+  coast: '#3a3835',
+  green: '#1a231b',
+  field: '#1f1e17',
+  town: '#22211f',
+  works: '#262523',
+  building: '#33312d',
+  wall: '#45423c',
+  path: '#6b675e',
+  minor: '#4a4741',
+  major: '#6f6a5e',
+  motorway: '#968b74',
+  rail: '#57534a',
+  border: '#7d786d',
+  paper: '#f7f6f2',
+  soft: '#c5c3bd',
+  dim: '#a5a39b',
+  water: '#7fa9bb',
+  halo: '#0b0b0b',
+}
+const FONT = ['Geist Medium', 'Geist']
+
+type Stops = [number, number][]
+/** A width that grows with the zoom. */
+const grow = (...stops: Stops): ExpressionSpecification => [
+  'interpolate',
+  ['exponential', 1.5],
+  ['zoom'],
+  ...(stops.flat() as [number, number]),
+]
+const kind = (...kinds: string[]): FilterSpecification => ['in', ['get', 'kind'], ['literal', kinds]]
+const all = (...filters: FilterSpecification[]) => ['all', ...filters] as FilterSpecification
+
+const root = () => new URL('.', document.baseURI).href
+const tiles = (layer: string, revision: number) => [`${root()}tiles/${layer}/${revision}/{z}/{x}/{y}`]
+
+function sources(has: Basemap, base: Base): Record<string, SourceSpecification> {
+  const heights = {
+    type: 'raster-dem' as const,
+    tiles: tiles('heights', has.revision),
+    encoding: 'terrarium' as const,
+    tileSize: 256,
+    minzoom: 8,
+    maxzoom: has.heights.deepest,
+  }
+  const out: Record<string, SourceSpecification> = {
+    world: { type: 'geojson', data: `${root()}tiles/world`, tolerance: 0.6 },
+    // Shadows only where there is data. The ground goes on, flat, beyond it.
+    heights: { ...heights, bounds: has.heights.bounds },
+    ground: heights,
+  }
+  if (has.streets)
+    out.streets = {
+      type: 'vector',
+      tiles: tiles('streets', has.revision),
+      maxzoom: has.streets.deepest,
+      bounds: has.streets.bounds,
+      // A map of the country and a detailed one of the field: between them, the coarser one is drawn.
+      sparse: true,
+    }
+  const photo = base === 'streets' ? null : has[base]
+  if (photo)
+    out[base] = {
+      type: 'raster',
+      tiles: tiles(base, has.revision),
+      tileSize: 256,
+      minzoom: 4,
+      maxzoom: photo.deepest,
+      bounds: photo.bounds,
+    }
+  return out
+}
+
+const GREEN = kind(
+  'forest',
+  'wood',
+  'park',
+  'nature_reserve',
+  'national_park',
+  'protected_area',
+  'garden',
+  'grass',
+  'grassland',
+  'meadow',
+  'scrub',
+  'golf_course',
+  'wetland',
+)
+const LINES = kind('river', 'stream', 'canal', 'ditch', 'drain')
+
+function fields(): LayerSpecification[] {
+  const fill = (id: string, layer: string, color: string, filter?: FilterSpecification) =>
+    ({
+      id,
+      type: 'fill',
+      source: 'streets',
+      'source-layer': layer,
+      ...(filter && { filter }),
+      paint: { 'fill-color': color, 'fill-antialias': false },
+    }) as LayerSpecification
+  return [
+    fill('earth', 'earth', INK.land),
+    fill('cover', 'landcover', INK.green, kind('forest', 'scrub', 'grassland', 'wetland')),
+    fill('town', 'landuse', INK.town, kind('residential', 'commercial', 'urban_area', 'school', 'hospital')),
+    fill('field', 'landuse', INK.field, kind('farmland', 'farm', 'orchard', 'vineyard', 'farmyard')),
+    fill('green', 'landuse', INK.green, GREEN),
+    fill('works', 'landuse', INK.works, kind('industrial', 'aerodrome', 'railway', 'quarry', 'military')),
+    fill('water', 'water', INK.sea, ['==', ['geometry-type'], 'Polygon']),
+  ]
+}
+
+function roads(): LayerSpecification[] {
+  const line = (
+    id: string,
+    layer: string,
+    color: string,
+    width: ExpressionSpecification,
+    filter?: FilterSpecification,
+    more: { minzoom?: number; dash?: number[] } = {},
+  ) =>
+    ({
+      id,
+      type: 'line',
+      source: 'streets',
+      'source-layer': layer,
+      ...(more.minzoom && { minzoom: more.minzoom }),
+      ...(filter && { filter }),
+      layout: { 'line-cap': more.dash ? 'butt' : 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': color,
+        'line-width': width,
+        ...(more.dash && { 'line-dasharray': more.dash }),
+      },
+    }) as LayerSpecification
+  return [
+    line('shore', 'water', INK.shore, grow([8, 0.4], [16, 1.2]), ['==', ['geometry-type'], 'Polygon']),
+    line('river', 'water', INK.river, grow([8, 0.6], [14, 1.6], [18, 5]), LINES),
+    {
+      id: 'building',
+      type: 'fill',
+      source: 'streets',
+      'source-layer': 'buildings',
+      minzoom: 13,
+      paint: { 'fill-color': INK.building, 'fill-outline-color': INK.wall },
+    },
+    line('border', 'boundaries', INK.border, grow([4, 0.6], [12, 1.4]), undefined, { dash: [4, 3] }),
+    line('rail', 'roads', INK.rail, grow([9, 0.6], [16, 2]), kind('rail'), { dash: [3, 2] }),
+    line('path', 'roads', INK.path, grow([12, 0.6], [16, 1.4], [19, 3]), kind('path'), {
+      minzoom: 12,
+      dash: [3, 2],
+    }),
+    line('minor', 'roads', INK.minor, grow([10, 0.5], [14, 1.6], [18, 9]), kind('minor_road', 'other')),
+    line('major', 'roads', INK.major, grow([7, 0.6], [14, 2.6], [18, 13]), kind('major_road')),
+    line('motorway', 'roads', INK.motorway, grow([5, 0.7], [14, 3.4], [18, 16]), kind('highway')),
+  ]
+}
+
+/** The names of the places. `sheet` is a paper map with its own ones. */
+function names(lang: string, over: boolean, sheet?: Ground | null): LayerSpecification[] {
+  const local: ExpressionSpecification = [
+    'coalesce',
+    ['get', `name:${lang}`],
+    ['get', 'name:latin'],
+    ['get', 'name'],
+  ]
+  const text = (
+    id: string,
+    layer: string,
+    color: string,
+    size: number | ExpressionSpecification,
+    filter: FilterSpecification,
+    layout: object = {},
+    minzoom = 0,
+  ) =>
+    ({
+      id,
+      type: 'symbol',
+      source: 'streets',
+      'source-layer': layer,
+      minzoom,
+      filter,
+      layout: {
+        'text-field': local,
+        'text-font': FONT,
+        'text-size': size,
+        'text-max-width': 8,
+        'text-padding': 6,
+        ...layout,
+      },
+      paint: {
+        'text-color': over ? INK.paper : color,
+        'text-halo-color': INK.halo,
+        'text-halo-width': over ? 1.8 : 1.2,
+      },
+    }) as LayerSpecification
+  const outside = (layer: LayerSpecification): LayerSpecification => {
+    if (!sheet || layer.type !== 'symbol') return layer
+    const [w, s, e, n] = sheet.bounds
+    const ring = [[w, s], [e, s], [e, n], [w, n], [w, s]] // biome-ignore format: a square
+    return {
+      ...layer,
+      filter: all(layer.filter ?? true, ['!', ['within', { type: 'Polygon', coordinates: [ring] }]]),
+    }
+  }
+  const along = { 'symbol-placement': 'line', 'text-max-angle': 35, 'symbol-spacing': 320 }
+  const city: ExpressionSpecification = ['==', ['get', 'kind_detail'], 'city']
+  return [
+    text('street-name', 'roads', INK.dim, 12, ['has', 'name'], along, 14),
+    text('river-name', 'water', INK.water, 12, all(LINES, ['has', 'name']), along, 11),
+    text('water-name', 'water', INK.water, 12, ['==', ['geometry-type'], 'Point'], {}, 6),
+    text('peak', 'pois', INK.dim, 12, kind('peak'), { 'text-anchor': 'bottom' }, 11),
+    text('quarter', 'places', INK.dim, 12, kind('macrohood', 'neighbourhood'), {}, 13),
+    text('village', 'places', INK.soft, grow([8, 12], [16, 16]), all(kind('locality'), ['!', city])),
+    text('region', 'places', INK.dim, 13, kind('region'), {}, 5),
+    text('city', 'places', INK.paper, grow([6, 13], [14, 20]), all(kind('locality'), city)),
+  ].map(outside)
+}
+
+/** Natural Earth: what there is to see before any map has been downloaded. */
+function world(lang: string, over: boolean): [LayerSpecification[], LayerSpecification[]] {
+  const name: ExpressionSpecification = ['get', lang === 'es' ? 'name' : 'name:en']
+  const text = (id: string, color: string, size: ExpressionSpecification, filter: FilterSpecification) =>
+    ({
+      id,
+      type: 'symbol',
+      source: 'world',
+      filter,
+      layout: {
+        'text-field': name,
+        'text-font': FONT,
+        'text-size': size,
+        'text-max-width': 8,
+        'text-padding': 8,
+        // The largest towns take their place first; countries before any town.
+        'symbol-sort-key': ['case', ['<', ['get', 'people'], 0], -1e9, ['-', 0, ['get', 'people']]],
+      },
+      paint: {
+        'text-color': over ? INK.paper : color,
+        'text-halo-color': INK.halo,
+        'text-halo-width': over ? 1.8 : 1.2,
+      },
+    }) as LayerSpecification
+  const people: ExpressionSpecification = ['get', 'people']
+  return [
+    [
+      {
+        id: 'world',
+        type: 'fill',
+        source: 'world',
+        filter: ['==', ['geometry-type'], 'Polygon'],
+        paint: { 'fill-color': INK.land, 'fill-antialias': false },
+      },
+      {
+        id: 'coast',
+        type: 'line',
+        source: 'world',
+        filter: ['==', ['geometry-type'], 'Polygon'],
+        paint: { 'line-color': INK.coast, 'line-width': 1 },
+      },
+    ],
+    [
+      { ...text('country', INK.dim, grow([3, 12], [6, 16]), ['<', people, 0]), maxzoom: 7 },
+      text('town', INK.soft, grow([4, 12], [12, 16]), [
+        '>',
+        people,
+        ['step', ['zoom'], 3e6, 5, 4e5, 6, 1e5, 7, 0],
+      ]),
+    ].map((layer) => ({ ...layer, id: `world-${layer.id}` })) as LayerSpecification[],
+  ]
+}
+
+/** The whole map as one value: what is on the disk, how the pilot wants it and what the page adds. */
+export function mapStyle(has: Basemap, look: Look, lang: string, over: Over = {}): StyleSpecification {
+  const photo = look.base !== 'streets' && !!has[look.base]
+  const [land, towns] = world(lang, photo)
+  const streets = !!has.streets
+  return {
+    version: 8,
+    // Changing what is under it must not blink.
+    transition: { duration: 0, delay: 0 },
+    sources: { ...sources(has, look.base), ...over.sources },
+    ...(look.raised && { terrain: { source: 'ground', exaggeration: 1.15 } }),
+    ...(look.raised && {
+      sky: {
+        'sky-color': '#0b1216',
+        'horizon-color': '#1c2529',
+        'fog-color': '#0b0b0b',
+        'fog-ground-blend': 0.6,
+      },
+    }),
+    layers: [
+      { id: 'sea', type: 'background', paint: { 'background-color': INK.sea } },
+      ...land,
+      ...(streets ? fields() : []),
+      ...(look.relief && !photo ? [shade(0.5)] : []),
+      ...(streets ? roads() : []),
+      ...(photo
+        ? [
+            {
+              id: 'photo',
+              type: 'raster',
+              source: look.base,
+              paint: {
+                'raster-fade-duration': 120,
+                // White paper would hide what is drawn over it, and the eyes are used to the dark.
+                'raster-brightness-max': look.base === 'topo' ? 0.8 : 0.92,
+                'raster-saturation': -0.12,
+              },
+            } as LayerSpecification,
+          ]
+        : []),
+      ...(look.relief && photo && look.base !== 'topo' ? [shade(0.35)] : []),
+      ...(over.ground ?? []),
+      ...towns,
+      ...(streets ? names(lang, photo, look.base === 'topo' ? has.topo : null) : []),
+      ...(over.layers ?? []),
+    ],
+  }
+}
+
+function shade(strength: number): LayerSpecification {
+  return {
+    id: 'relief',
+    type: 'hillshade',
+    source: 'heights',
+    paint: {
+      'hillshade-exaggeration': strength,
+      'hillshade-shadow-color': '#000',
+      'hillshade-highlight-color': 'rgb(247 246 242 / 0.4)',
+      'hillshade-accent-color': 'rgb(0 0 0 / 0.4)',
+    },
+  }
+}
+
+/** Who made what is on the screen, in the order it is drawn. */
+export function credits(has: Basemap, look: Look): string {
+  const shown: (Ground | null | false | undefined)[] = [
+    has.streets,
+    look.base !== 'streets' && has[look.base],
+    (look.relief || look.raised) && has.heights,
+  ]
+  return shown
+    .filter((ground) => !!ground)
+    .map((ground) => ground.credit)
+    .join(' · ')
+}

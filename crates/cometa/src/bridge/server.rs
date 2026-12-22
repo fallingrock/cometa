@@ -36,6 +36,8 @@ const REPLACED: u16 = 4001;
 
 pub(crate) const MAIN: usize = 0;
 pub(crate) const INSET: usize = 1;
+/// The film of a flight that is being reviewed.
+pub(crate) const REPLAY: usize = 2;
 
 /// What the app answers for an address it lends.
 pub(crate) enum Loan {
@@ -57,7 +59,6 @@ struct Shared {
 /// Starts the server and returns the address of the page.
 pub(crate) fn start(app: Sender<Msg>, lent: Lent) -> std::io::Result<String> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    listener.set_nonblocking(true)?;
     let port = listener.local_addr()?.port();
     let secret = random_hex(32);
     let url = format!("http://127.0.0.1:{port}/{secret}/");
@@ -81,7 +82,7 @@ pub(crate) fn start(app: Sender<Msg>, lent: Lent) -> std::io::Result<String> {
 fn mime(name: &str) -> &'static str {
     match name.rsplit('.').next() {
         Some("html") => "text/html; charset=utf-8",
-        Some("js") => "text/javascript; charset=utf-8",
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
@@ -211,7 +212,7 @@ pub(crate) struct Outbox {
 struct Queue {
     slices: Vec<(&'static str, String)>,
     replies: VecDeque<String>,
-    pictures: [Channel; 2],
+    pictures: [Channel; 3],
     closed: Option<u16>,
 }
 

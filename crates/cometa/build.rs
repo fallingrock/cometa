@@ -20,9 +20,11 @@ fn main() {
             .map(|entry| entry.expect("recurso").path())
             .filter(|path| {
                 path.extension().is_some_and(|ext| {
-                    ["html", "js", "css", "svg", "png", "jpg", "ttf", "woff2"]
-                        .iter()
-                        .any(|kind| ext == *kind)
+                    [
+                        "html", "js", "mjs", "css", "svg", "png", "jpg", "ttf", "woff2",
+                    ]
+                    .iter()
+                    .any(|kind| ext == *kind)
                 })
             })
             .collect();

@@ -504,6 +504,7 @@ pub struct CometaApp {
     pending_ctx: Option<egui::Context>,
     /// The window and the page server, as seen from here.
     pub(crate) host: crate::bridge::Host,
+    pub(crate) basemap: Arc<crate::basemap::Shelf>,
     pub(crate) page: crate::bridge::Page,
     /// Size of the picture on screen, frozen or not.
     pub(crate) shown: Option<(u32, u32)>,
@@ -872,6 +873,7 @@ impl CometaApp {
             input_neutral_since: None,
             pending_ctx: None,
             host: crate::bridge::Host::idle(),
+            basemap: crate::basemap::Shelf::new(cometa_core::cred::config_dir().join("maps")),
             page: Default::default(),
             shown: None,
             trace: Default::default(),

@@ -14,6 +14,9 @@ mod input;
 mod server;
 
 pub(crate) use server::{Loan, Outbox, INSET, MAIN};
+// The zone of the flights sends its film here.
+#[allow(unused_imports)]
+pub(crate) use server::REPLAY;
 
 use crate::app::{AppOptions, CometaApp};
 use crate::shell::ShellEvent;
@@ -150,7 +153,11 @@ pub(crate) struct Zone {
     pub(crate) scenes: fn() -> Vec<CometaApp>,
 }
 
-const ZONES: &[Zone] = &[crate::app::cockpit::ZONE, crate::app::connect::ZONE];
+const ZONES: &[Zone] = &[
+    crate::app::cockpit::ZONE,
+    crate::app::connect::ZONE,
+    crate::basemap::ZONE,
+];
 
 /// The names of the tones in `ui/src/bridge/types.ts`.
 pub(crate) fn tone(tone: Tone) -> &'static str {
@@ -308,6 +315,9 @@ fn run(opts: AppOptions, host: Host, inbox: &Receiver<Msg>) {
     app.host = host;
     app.host
         .lend("world", |name, _| crate::map_studio::bundled::lend(name));
+    let shelf = Arc::clone(&app.basemap);
+    app.host
+        .lend("tiles", move |address, _| shelf.lend(address));
     let mut desk = Desk::new(ctx);
     let mut due = Instant::now();
     while !desk.finished {

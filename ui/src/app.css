@@ -315,6 +315,40 @@
     opacity: 0.4;
   }
 
+  /* The part of maplibre-gl.css that a map without its own controls needs. */
+  .maplibregl-canvas-container,
+  .maplibregl-canvas {
+    position: absolute;
+    inset: 0;
+  }
+  .maplibregl-canvas-container.maplibregl-interactive {
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+  }
+  .maplibregl-canvas-container.maplibregl-interactive:active {
+    cursor: grabbing;
+  }
+  .maplibregl-marker {
+    position: absolute;
+    top: 0;
+    left: 0;
+    will-change: transform;
+  }
+  .maplibregl-crosshair,
+  .maplibregl-crosshair .maplibregl-interactive {
+    cursor: crosshair;
+  }
+  .maplibregl-boxzoom {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    border: 1px solid var(--color-paper);
+    background: rgb(247 246 242 / 0.12);
+  }
+
   dialog {
     color: inherit;
     background: none;

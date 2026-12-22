@@ -4,6 +4,8 @@ import { linked, onBinary, post } from './client'
 export const HEADER = 12
 export const MAIN = 0
 export const INSET = 1
+/** The film of a flight that is being reviewed. */
+export const REPLAY = 2
 
 const VERTEX = `#version 300 es
 out vec2 uv;

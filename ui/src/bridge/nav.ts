@@ -94,6 +94,9 @@ function adjust(el: Element, by: 1 | -1): boolean {
 
 export function navigate(way: Nav) {
   document.documentElement.classList.add('pad')
+  // What has the focus may want the cross for itself: a map, once it is held.
+  const own = new CustomEvent('nav', { detail: way, bubbles: true, cancelable: true })
+  if (document.activeElement && !document.activeElement.dispatchEvent(own)) return
   if (way === 'back') {
     if (closeOwn()) return
     for (const d of [true, false]) post({ t: 'key', k: 'Escape', d })

@@ -54,6 +54,7 @@ Conectando por Bluetooth	Connecting over Bluetooth	Connexion par Bluetooth	Verbi
 Conectar a mano	Connect by hand	Connexion manuelle	Von Hand verbinden	Подключить вручную	Connecta a mà	手动连接
 Conectar por Wi-Fi	Connect over Wi-Fi	Connecter en Wi-Fi	Per Wi-Fi verbinden	Подключить по Wi-Fi	Connecta per Wi-Fi	通过 Wi-Fi 连接
 Cortar	Cut	Couper	Ausschneiden	Вырезать	Retalla	剪切
+Cruceta: mover el mapa · B: soltarlo	D-pad: move the map · B: let go	Croix : déplacer la carte · B : la lâcher	Steuerkreuz: Karte bewegen · B: loslassen	Крестовина: двигать карту · B: отпустить	Creueta: moure el mapa · B: deixar-lo anar	方向键：移动地图 · B：松开
 Decodificador	Decoder	Décodeur	Decoder	Декодер	Descodificador	解码器
 Desarmar puede parar los motores. Hazlo solo con el dron en tierra.	Disarming can stop the motors. Only do it with the drone on the ground.	Le désarmement peut couper les moteurs. Ne le faites qu’avec le drone au sol.	Entschärfen kann die Motoren stoppen. Nur tun, wenn die Drohne am Boden steht.	Отключение может остановить моторы. Делайте это, только когда дрон на земле.	Desarmar pot aturar els motors. Fes-ho només amb el dron a terra.	上锁可能会停转电机。仅在无人机着地时操作。
 Descenso sin terminar	Descent not finished	Descente non terminée	Sinkflug nicht beendet	Снижение не завершено	Descens sense acabar	下降未完成
@@ -84,6 +85,7 @@ El dron ya responde. La imagen tarda unos segundos.	The drone is responding. The
 El gas mínimo no desarma.	Minimum throttle does not disarm.	Les gaz au minimum ne désarment pas.	Minimales Gas entschärft nicht.	Минимальный газ не отключает моторы.	El gas mínim no desarma.	最低油门不会上锁。
 El gas mínimo no desarma. LB + RB durante 0,3 s desarma, también en vuelo.	Minimum throttle does not disarm. LB + RB for 0.3 s disarms, even in flight.	Les gaz au minimum ne désarment pas. LB + RB pendant 0,3 s désarme, même en vol.	Minimales Gas entschärft nicht. LB + RB für 0,3 s entschärft, auch im Flug.	Минимальный газ не отключает моторы. LB + RB на 0,3 с отключает их, в том числе в полёте.	El gas mínim no desarma. LB + RB durant 0,3 s desarma, també en vol.	最低油门不会上锁。按住 LB + RB 0.3 秒会上锁，飞行中也有效。
 El gas se queda donde lo dejas, como en la radio.	The throttle stays where you leave it, as on the radio.	Les gaz restent où vous les laissez, comme sur la radio.	Das Gas bleibt, wo du es lässt, wie an der Fernsteuerung.	Газ остаётся там, где вы его оставили, как на пульте.	El gas es queda on el deixes, com a la ràdio.	油门停在您松开的位置，与遥控器相同。
+El sistema no deja usar la tarjeta gráfica. Reinicia Cometa o actualiza sus controladores.	The system does not allow the graphics card to be used. Restart Cometa or update its drivers.	Le système ne permet pas d’utiliser la carte graphique. Redémarre Cometa ou mets ses pilotes à jour.	Das System gibt die Grafikkarte nicht frei. Starte Cometa neu oder aktualisiere ihre Treiber.	Система не даёт использовать видеокарту. Перезапусти Cometa или обнови её драйверы.	El sistema no deixa fer servir la targeta gràfica. Reinicia Cometa o actualitza’n els controladors.	系统不允许使用显卡。请重启 Cometa 或更新显卡驱动。
 Elige el puerto de la radio.	Choose the radio's port.	Choisissez le port de la radio.	Wähle den Anschluss der Fernsteuerung.	Выберите порт пульта.	Tria el port de la ràdio.	请选择遥控器的端口。
 Elige una	Choose one	Choisissez-en un	Bitte wählen	Выберите	Tria'n una	请选择
 ELRS y HDMI	ELRS and HDMI	ELRS et HDMI	ELRS und HDMI	ELRS и HDMI	ELRS i HDMI	ELRS 和 HDMI
@@ -94,7 +96,6 @@ En marcha.	Running.	En cours.	Läuft.	Запущено.	En marxa.	运行中。
 En pausa	Paused	En pause	Pause	Пауза	En pausa	已暂停
 En una mesa nivelada, los dos se acercan a 0°: alabeo ~, cabeceo ~.	On a level table both are close to 0°: roll ~, pitch ~.	Sur une table de niveau, les deux sont proches de 0° : roulis ~, tangage ~.	Auf einem ebenen Tisch liegen beide nahe 0°: Rollen ~, Nicken ~.	На ровном столе оба близки к 0°: крен ~, тангаж ~.	En una taula anivellada, tots dos s'acosten a 0°: balanceig ~, capcineig ~.	放在水平桌面上时两者都接近 0°：横滚 ~，俯仰 ~。
 Enciende el dron y comprueba que está emparejado con esta radio.	Turn the drone on and check that it is bound to this radio.	Allumez le drone et vérifiez qu’il est appairé à cette radio.	Schalte die Drohne ein und prüfe, ob sie mit dieser Fernsteuerung gebunden ist.	Включите дрон и проверьте, что он сопряжён с этим пультом.	Encén el dron i comprova que està aparellat amb aquesta ràdio.	打开无人机，并确认它已与此遥控器对频。
-Encinar de Prat de Comte	Holm oak wood, Prat de Comte	Chênaie de Prat de Comte	Steineichenwald, Prat de Comte	Дубрава Прат-де-Комте	Alzinar de Prat de Comte	普拉特德孔特圣栎林
 Enciéndelo y ponlo en el suelo. Cometa se conecta sola.	Turn it on and put it on the ground. Cometa connects by itself.	Allumez-le et posez-le au sol. Cometa se connecte toute seule.	Schalte sie ein und stelle sie auf den Boden. Cometa verbindet sich selbst.	Включите его и поставьте на землю. Cometa подключится сама.	Encén-lo i posa’l a terra. Cometa es connecta sola.	打开电源并放在地面上。Cometa 会自动连接。
 Escucha a cualquier dron con ArduPilot o PX4.	Listens to any drone running ArduPilot or PX4.	Écoute tout drone sous ArduPilot ou PX4.	Empfängt jede Drohne mit ArduPilot oder PX4.	Принимает любой дрон с ArduPilot или PX4.	Escolta qualsevol dron amb ArduPilot o PX4.	可接收任何使用 ArduPilot 或 PX4 的无人机。
 Eso es la controladora, no la radio	That is the flight controller, not the radio	C’est le contrôleur de vol, pas la radio	Das ist der Flugcontroller, nicht die Fernsteuerung	Это полётный контроллер, а не пульт	Això és la controladora, no la ràdio	这是飞控，不是遥控器
@@ -150,7 +151,9 @@ No hay ninguna radio conectada.	No radio is connected.	Aucune radio n'est connec
 No podemos confirmar que mantenga la posición	We cannot confirm that it holds its position	Nous ne pouvons pas confirmer qu’il tient sa position	Wir können nicht bestätigen, dass sie die Position hält	Мы не можем подтвердить, что он держит позицию	No podem confirmar que mantingui la posició	无法确认它能保持位置
 No puede despegar	It cannot take off	Il ne peut pas décoller	Start nicht möglich	Взлёт невозможен	No es pot enlairar	无法起飞
 No se pudo conectar	Could not connect	Connexion impossible	Verbindung fehlgeschlagen	Не удалось подключиться	No s’ha pogut connectar	无法连接
+No se puede dibujar el mapa	The map cannot be drawn	Impossible de dessiner la carte	Die Karte kann nicht gezeichnet werden	Не удаётся нарисовать карту	No es pot dibuixar el mapa	无法绘制地图
 Nombre de la capturadora	Capture device name	Nom du boîtier de capture	Name des Aufnahmegeräts	Имя устройства захвата	Nom de la capturadora	采集卡名称
+Norte arriba	North up	Nord en haut	Norden oben	Север вверху	Nord a dalt	正北朝上
 O	W	O	W	З	O	西
 Ocultar Cometa	Hide Cometa	Masquer Cometa	Cometa ausblenden	Скрыть Cometa	Amaga Cometa	隐藏 Cometa
 Ocultar la clave	Hide the password	Masquer le mot de passe	Passwort verbergen	Скрыть пароль	Amaga la clau	隐藏密码

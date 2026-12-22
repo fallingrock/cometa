@@ -208,6 +208,13 @@ impl Pack {
             size: file.len(),
         })
     }
+    /// One vector tile, inflated. The archive is only open while it is read:
+    /// on Windows an open file cannot be replaced by a newer map.
+    pub fn tile(&self, z: u8, x: u32, y: u32) -> Option<Vec<u8>> {
+        let coord = TileCoord::new(z, x, y).ok()?;
+        let reader = PmTilesReader::new_with_path(&self.path).ok()?;
+        inflate(&reader.get_tile(coord).ok()??).ok()
+    }
     pub fn remove(&self, dir: &Path) -> Result<()> {
         if self.path != dir.join(self.selection.filename()) {
             return Err(INVALID.into());

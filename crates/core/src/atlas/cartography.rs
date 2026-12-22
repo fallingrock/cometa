@@ -6,6 +6,7 @@ use super::{
 };
 use fast_mvt::{MvtGeometry as Geo, MvtLineString, MvtReaderRef, MvtValueRef};
 use pmtiles::{PmTilesReader, TileCoord};
+use serde_json::json;
 use std::sync::OnceLock;
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
@@ -53,6 +54,34 @@ fn base() -> &'static Base {
             .map(|p| (fold(&format!("{}|{}", p.0, p.1)), p))
             .collect();
         Base { shapes, places }
+    })
+}
+/// The outline of the world and its towns as GeoJSON, for the maps of the page.
+/// Towns say how many people live there; countries, a rank below zero.
+pub fn outline() -> &'static [u8] {
+    static GEOJSON: OnceLock<Vec<u8>> = OnceLock::new();
+    GEOJSON.get_or_init(|| {
+        let lon_lat = |point: &[i32; 2]| {
+            let [lat, lon] = super::unproject(point.map(f64::from));
+            // One metre: finer than the drawing itself.
+            [lon, lat].map(|n| (n * 1e5).round() / 1e5)
+        };
+        let land = base().shapes.iter().map(|(_, (_, ring))| {
+            let ring: Vec<_> = ring.iter().chain(ring.first()).map(lon_lat).collect();
+            json!({"type": "Feature", "properties": {},
+                   "geometry": {"type": "Polygon", "coordinates": [ring]}})
+        });
+        let towns = base()
+            .places
+            .iter()
+            .map(|(_, (name, english, _, at, people))| {
+                json!({"type": "Feature",
+                   "properties": {"name": name, "name:en": english, "people": people},
+                   "geometry": {"type": "Point", "coordinates": lon_lat(at)}})
+            });
+        let features: Vec<_> = land.chain(towns).collect();
+        serde_json::to_vec(&json!({"type": "FeatureCollection", "features": features}))
+            .unwrap_or_default()
     })
 }
 /// Matches with the width in metres to frame: a city, or a whole country.
@@ -480,6 +509,24 @@ mod tests {
             .iter()
             .any(|p| p[..3] == [53, 72, 61]));
         assert!(c.detail.is_none());
+    }
+    #[test]
+    fn the_outline_is_geojson_in_degrees_with_closed_rings() {
+        let world: serde_json::Value = serde_json::from_slice(outline()).unwrap();
+        let features = world["features"].as_array().unwrap();
+        assert_eq!(features.len(), base().shapes.len() + base().places.len());
+        let ring = features[0]["geometry"]["coordinates"][0]
+            .as_array()
+            .unwrap();
+        assert!(ring.len() > 3 && ring.first() == ring.last());
+        let madrid = features
+            .iter()
+            .find(|town| town["properties"]["name"] == "Madrid")
+            .unwrap();
+        let at = &madrid["geometry"]["coordinates"];
+        assert!((at[0].as_f64().unwrap() + 3.7).abs() < 0.1, "{at}");
+        assert!((at[1].as_f64().unwrap() - 40.4).abs() < 0.1, "{at}");
+        assert!(madrid["properties"]["people"].as_i64().unwrap() > 1_000_000);
     }
     #[test]
     fn render_scaled_handles_4k_and_beyond() {

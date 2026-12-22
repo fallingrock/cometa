@@ -263,6 +263,25 @@ export interface Practice {
   crashed: boolean
 }
 
+/** One layer of the maps on this computer. */
+export interface Ground {
+  /** Beyond this zoom there is nothing finer to ask for. */
+  deepest: number
+  /** West, south, east, north, in degrees. */
+  bounds: [number, number, number, number]
+  credit: string
+}
+/** What the maps can be drawn from. The addresses are `tiles/<layer>/<revision>/{z}/{x}/{y}`. */
+export interface Basemap {
+  /** Changes when a map is added or deleted. */
+  revision: number
+  streets: Ground | null
+  heights: Ground
+  aerial: Ground | null
+  topo: Ground | null
+  forest: Ground | null
+}
+
 export interface Slices {
   view: View
   flight: Flight
@@ -280,4 +299,6 @@ export interface Slices {
   practice: Practice | null
   /** Only while the link panel is open. */
   diagnosis: Diagnosis
+  /** Null while the folder is being read. */
+  basemap: Basemap | null
 }

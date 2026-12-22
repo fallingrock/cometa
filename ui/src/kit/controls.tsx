@@ -163,14 +163,14 @@ export function Segmented<T extends string>({
 }) {
   const name = useId()
   return (
-    <fieldset class={cx('cut cut-8 edge flex h-11 bg-plate-2', cls)}>
+    <fieldset class={cx('cut cut-8 edge inline-grid h-11 auto-cols-fr grid-flow-col bg-plate-2', cls)}>
       <legend class="sr-only">{label}</legend>
       {options.map((option) => (
         <label
           key={option.value}
           title={option.hint}
           class={cx(
-            'relative flex min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap px-4 font-medium transition-colors',
+            'relative flex min-w-0 items-center justify-center gap-2 whitespace-nowrap px-4 font-medium transition-colors',
             'has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-flare',
             option.disabled
               ? 'text-paper-3/60'
