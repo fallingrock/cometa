@@ -9,10 +9,15 @@ use cometa_core::{
 use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
-const INK: &str = "0.065 0.086 0.082";
+// The colours of the app, on paper.
+const INK: &str = "0.043 0.039 0.031";
 const WHITE: &str = "1 1 1";
-const MUTED: &str = "0.32 0.37 0.36";
-const MINT: &str = "0.56 0.88 0.73";
+const MUTED: &str = "0.36 0.35 0.32";
+const LINE: &str = "0.86 0.85 0.83";
+const FLARE: &str = "1 0.353 0.165";
+const AMBER: &str = "1 0.706 0.361";
+const LEFT: f64 = 40.;
+const WIDTH: f64 = 515.;
 
 fn stream(attributes: &str, bytes: &[u8]) -> Vec<u8> {
     let mut blob = format!("<< {attributes} /Length {} >>\nstream\n", bytes.len()).into_bytes();
@@ -29,24 +34,21 @@ impl Page {
     fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, color: &str) {
         let _ = writeln!(self.body, "{color} rg {x:.2} {y:.2} {w:.2} {h:.2} re f");
     }
+    /// Points from the lower left corner; sizes from 11 up are bold.
     fn text(&mut self, x: f64, y: f64, size: u8, color: &str, text: &str) {
-        // WinAnsi has no curly quotes or dashes: fold them to ASCII first so
-        // they do not degrade into "-".
-        let folded: String = text
-            .chars()
-            .map(|ch| match ch {
-                '\u{2019}' | '\u{2018}' => '\'',
-                '\u{201c}' | '\u{201d}' => '"',
-                '\u{2014}' | '\u{2013}' => '-',
-                c => c,
-            })
-            .collect();
-        let safe: String = folded
+        let safe: String = text
             .chars()
             .map(|ch| match ch {
                 '(' | ')' | '\\' => format!("\\{ch}"),
                 ' '..='~' => ch.to_string(),
                 '\u{a0}'..='\u{ff}' => format!("\\{:03o}", ch as u32),
+                // WinAnsi keeps these outside Latin-1.
+                '‘' => "\\221".into(),
+                '’' => "\\222".into(),
+                '“' => "\\223".into(),
+                '”' => "\\224".into(),
+                '–' => "\\226".into(),
+                '—' => "\\227".into(),
                 _ => "-".to_string(),
             })
             .collect();
@@ -55,6 +57,41 @@ impl Page {
             self.body,
             "BT /{font} {size} Tf {color} rg {x:.1} {y:.1} Td ({safe}) Tj ET"
         );
+    }
+    fn dot(&mut self, x: f64, y: f64, r: f64, color: &str) {
+        let k = r * 0.5523;
+        let _ = writeln!(self.body, "{color} rg {:.2} {y:.2} m", x + r);
+        for [(ax, ay), (bx, by), (cx, cy)] in [
+            [(r, k), (k, r), (0., r)],
+            [(-k, r), (-r, k), (-r, 0.)],
+            [(-r, -k), (-k, -r), (0., -r)],
+            [(k, -r), (r, -k), (r, 0.)],
+        ] {
+            let _ = writeln!(
+                self.body,
+                "{:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c",
+                x + ax,
+                y + ay,
+                x + bx,
+                y + by,
+                x + cx,
+                y + cy
+            );
+        }
+        self.body.push_str("f\n");
+    }
+    /// The kite of the logo with flat faces. `y` is its top edge.
+    fn kite(&mut self, x: f64, y: f64, size: f64) {
+        let k = size / 116.;
+        let _ = writeln!(self.body, "q {k:.4} 0 0 {:.4} {x:.1} {y:.1} cm", -k);
+        self.body.push_str(concat!(
+            "0.02 0.58 0.88 rg 56.84 82.36 m 52.2 98.02 15.08 83.52 0 115.42 c ",
+            "20.3 95.12 48.14 110.2 56.84 82.36 c f\n",
+            "0.34 0.36 0.38 rg 87.58 31.32 m 115.42 46.4 l 55.68 84.68 l f\n",
+            "0.62 0.63 0.65 rg 60.9 15.08 m 87.58 31.32 l 55.68 84.68 l f\n",
+            "0.76 0.77 0.78 rg 106.72 0 m 115.42 46.4 l 87.58 31.32 l f\n",
+            "0.86 0.86 0.87 rg 60.9 15.08 m 106.72 0 l 87.58 31.32 l f\nQ\n",
+        ));
     }
     fn image(&mut self, img: &image::RgbImage, x: f64, y: f64, w: f64, h: f64) {
         let mut bytes = Vec::new();
@@ -122,17 +159,25 @@ pub fn bounds(m: &Mission) -> Option<(Point, Point)> {
 }
 
 fn draw_map(pdf: &mut Page, m: &Mission, cache: &Path, tr: &dyn Fn(&str) -> String) {
-    let (x, y, w, h) = (34., 327., 527., 260.);
+    let (x, y, w, h) = (LEFT, 414., WIDTH, 300.);
+    // The plate of the app: two corners cut on the diagonal.
+    let _ = writeln!(
+        pdf.body,
+        "q {} {} m {} {} l {} {} l {} {} l {x} {y} l {x} {} l W n",
+        x + 16.,
+        y + h,
+        x + w,
+        y + h,
+        x + w,
+        y + 16.,
+        x + w - 16.,
+        y,
+        y + h - 16.
+    );
     pdf.rect(x, y, w, h, INK);
     let Some((lo, hi)) = bounds(m) else {
-        pdf.text(56., 472., 15, WHITE, &tr("Sin posición GPS"));
-        pdf.text(
-            56.,
-            448.,
-            10,
-            MINT,
-            &tr("No se asignó ninguna ubicación a esta misión."),
-        );
+        pdf.text(x + 24., y + h / 2., 15, WHITE, &tr("Sin posición GPS"));
+        pdf.body.push_str("Q\n");
         return;
     };
     let mid = [(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.];
@@ -143,13 +188,6 @@ fn draw_map(pdf: &mut Page, m: &Mission, cache: &Path, tr: &dyn Fn(&str) -> Stri
             y + h / 2. + (b - mid[1]) * scale,
         )
     };
-    pdf.body.push_str("q 34 327 527 260 re W n\n");
-    for i in 1..=11 {
-        pdf.rect(x + 45. * i as f64, y, 0.35, h, "0.20 0.23 0.22");
-    }
-    for i in 1..=5 {
-        pdf.rect(x, y + 45. * i as f64, w, 0.35, "0.20 0.23 0.22");
-    }
     let mut sheets = atlas::list(cache);
     // Sharpest cached sheet first: resolution beats raw span.
     sheets.sort_by(|a, b| a.resolution_m_per_px().total_cmp(&b.resolution_m_per_px()));
@@ -170,14 +208,14 @@ fn draw_map(pdf: &mut Page, m: &Mission, cache: &Path, tr: &dyn Fn(&str) -> Stri
     }
     if !painted {
         // No WMS sheet covers the track: fall back to the offline vector map.
-        // 1581×780 matches the 527×260 pt frame exactly, so the chart aligns
-        // with the track projection when stretched over it.
+        // Three pixels per point: the same shape as the frame, so the chart
+        // lines up with the track drawn over it.
         let span = w / scale;
         let view = cartography::View {
             center: mid,
             span,
-            width: 1581,
-            height: 780,
+            width: (w * 3.) as u32,
+            height: (h * 3.) as u32,
         };
         if let Some(chart) = cartography::render_scaled(view, &packs::list(cache), 2.0) {
             let rgb: Vec<u8> = chart
@@ -198,42 +236,42 @@ fn draw_map(pdf: &mut Page, m: &Mission, cache: &Path, tr: &dyn Fn(&str) -> Stri
             }
         }
     }
-    for line in m.segments() {
+    let lines = m.segments();
+    for line in &lines {
         let mut path = String::new();
-        for (i, p) in line.into_iter().enumerate() {
-            let (x, y) = project(atlas::project(p));
+        for (i, p) in line.iter().enumerate() {
+            let (x, y) = project(atlas::project(*p));
             let _ = writeln!(path, "{x:.2} {y:.2} {}", if i == 0 { "m" } else { "l" });
-            if i == 0 {
-                pdf.rect(x - 4., y - 4., 8., 8., WHITE);
-            }
         }
         let _ = writeln!(
             pdf.body,
-            "1 J 1 j {INK} RG 5 w {path}S {MINT} RG 2.4 w {path}S"
+            "1 J 1 j {INK} RG 5 w {path}S {FLARE} RG 2.4 w {path}S"
         );
+    }
+    if let Some(start) = lines.first().and_then(|line| line.first()) {
+        let (x, y) = project(atlas::project(*start));
+        pdf.dot(x, y, 5.5, INK);
+        pdf.dot(x, y, 4., WHITE);
     }
     for pos in m.photos.iter().filter_map(|f| f.gps) {
         let (x, y) = project(atlas::project(pos));
-        pdf.rect(x - 5., y - 5., 10., 10., INK);
-        pdf.rect(x - 3.5, y - 3.5, 7., 7., "1 0.65 0.15");
+        pdf.dot(x, y, 5., INK);
+        pdf.dot(x, y, 3.5, AMBER);
     }
     pdf.body.push_str("Q\n");
+    let credit = format!("{credit} · {}", tr("Norte arriba"));
     pdf.text(x, y - 14., 8, MUTED, &credit);
-    pdf.text(
-        x + 353.,
-        y - 14.,
-        8,
-        MUTED,
-        &format!(
-            "{}     /     {}   {}",
-            tr("NORTE ARRIBA"),
-            tr("ÁMBAR"),
-            tr("Observaciones")
-        ),
-    );
 }
-fn format_num(n: Option<f64>, unit: &str) -> String {
-    n.map_or_else(|| "-".into(), |n| format!("{n:.1} {unit}"))
+/// With the decimal comma of the languages that use it, and never an invented zero.
+fn figure(n: Option<f64>, digits: usize, unit: &str, code: &str) -> String {
+    let Some(n) = n else {
+        return "—".into();
+    };
+    let mut n = format!("{n:.digits$}");
+    if !matches!(code, "en" | "ru" | "zh") {
+        n = n.replace('.', ",");
+    }
+    format!("{n} {unit}")
 }
 /// The built-in Helvetica only has Latin-1: Russian and Chinese stay in English.
 fn pdf_text(source: &str, code: &str) -> String {
@@ -252,66 +290,53 @@ pub fn render(m: &Mission, cache: &Path) -> Vec<u8> {
 fn render_in(m: &Mission, cache: &Path, code: &str) -> Vec<u8> {
     let tr = |key: &str| pdf_text(key, code);
     let mut p = Page::default();
-    p.rect(0., 731., 595., 111., INK);
+    p.kite(LEFT, 806., 20.);
+    p.text(LEFT + 28., 791., 13, INK, "Cometa");
+    p.text(LEFT, 749., 24, INK, &display(m.first()));
     p.text(
-        34.,
-        808.,
-        11,
-        MINT,
-        &format!("C O M E T A      /      {}", tr("INFORME DE CAMPO")),
+        LEFT,
+        730.,
+        10,
+        MUTED,
+        &format!("{} · {}", tr("Informe de vuelo"), m.source),
     );
-    p.text(34., 758., 23, WHITE, &display(m.first()));
-    p.text(
-        473.,
-        760.,
-        13,
-        MINT,
-        &m.source.chars().take(11).collect::<String>(),
-    );
+    draw_map(&mut p, m, cache, &tr);
+    let distance = m.distance();
+    let distance = match distance {
+        Some(d) if d >= 1000. => figure(Some(d / 1000.), 1, "km", code),
+        d => figure(d, 0, "m", code),
+    };
+    let speed = m.max_speed().map(|v| v * 3.6);
     for (i, (name, value)) in [
-        (tr("DURACIÓN"), m.duration()),
-        (tr("RECORRIDO"), format_num(m.distance(), "m")),
-        (tr("ALTURA MÁX."), format_num(m.max_alt(), "m")),
-        (tr("AVISTAMIENTOS"), m.sightings().to_string()),
+        ("Duración", m.duration()),
+        ("Recorrido", distance),
+        ("Altura máxima", figure(m.max_alt(), 1, "m", code)),
+        ("Velocidad máxima", figure(speed, 0, "km/h", code)),
+        ("Batería mínima", figure(m.min_battery(), 0, "%", code)),
+        ("Avistamientos", m.sightings().to_string()),
     ]
     .iter()
     .enumerate()
     {
-        let x = 34. + i as f64 * 134.;
-        p.text(x, 698., 9, MUTED, name);
-        p.text(x, 670., 17, INK, value);
+        let x = LEFT + (i % 3) as f64 * 175.;
+        let y = 368. - (i / 3) as f64 * 48.;
+        p.text(x, y, 9, MUTED, &tr(name));
+        p.text(x, y - 21., 18, INK, value);
     }
-    p.rect(34., 650., 527., 0.7, "0.77 0.80 0.79");
+    p.rect(LEFT, 280., WIDTH, 0.7, LINE);
+    let photos = match m.photos.len() {
+        0 => tr("Este vuelo no tiene fotos."),
+        n => format!("{} · {n}", tr("Fotos")),
+    };
     p.text(
-        34.,
-        623.,
-        10,
-        MUTED,
-        &format!(
-            "{} {}      /      {}   {}      /      {}   {}      /      {} {}",
-            m.samples.len(),
-            tr("muestras"),
-            tr("Batería mín."),
-            format_num(m.min_battery(), "%"),
-            tr("Velocidad máx."),
-            format_num(m.max_speed(), "m/s"),
-            m.photos.len(),
-            tr("fotos")
-        ),
+        LEFT,
+        256.,
+        if m.photos.is_empty() { 10 } else { 13 },
+        INK,
+        &photos,
     );
-    draw_map(&mut p, m, cache, &tr);
-    p.text(34., 275., 13, INK, &tr("Notas de campo"));
-    if m.photos.is_empty() {
-        p.text(
-            34.,
-            247.,
-            10,
-            MUTED,
-            &tr("No hay fotografías ni avistamientos registrados."),
-        );
-    }
     for (i, f) in m.photos.iter().take(3).enumerate() {
-        let x = 34. + i as f64 * 180.;
+        let x = LEFT + i as f64 * 174.;
         if let Ok(image) = crate::models::open_image(&f.path) {
             if let Some(rgb) = image::RgbImage::from_raw(image.width, image.height, image.rgb) {
                 let thumb = image::DynamicImage::ImageRgb8(rgb).resize_to_fill(
@@ -319,7 +344,7 @@ fn render_in(m: &Mission, cache: &Path, code: &str) -> Vec<u8> {
                     225,
                     image::imageops::FilterType::Triangle,
                 );
-                p.image(&thumb.into_rgb8(), x, 156., 167., 94.);
+                p.image(&thumb.into_rgb8(), x, 148., 167., 94.);
             }
         }
         let label = if f.model.is_empty() {
@@ -327,38 +352,33 @@ fn render_in(m: &Mission, cache: &Path, code: &str) -> Vec<u8> {
         } else {
             f.model.chars().take(24).collect()
         };
-        p.text(x, 137., 11, INK, &label);
+        p.text(x, 131., 11, INK, &label);
         let location = f
             .gps
             .map_or(tr("Sin GPS"), |[a, b]| format!("{a:.5}, {b:.5}"));
-        p.text(x, 118., 9, MUTED, &location);
+        p.text(x, 117., 9, MUTED, &location);
         if let Some(value) = f
             .confidence
             .filter(|_| !f.model.eq_ignore_ascii_case("manual"))
         {
             p.text(
                 x,
-                102.,
+                104.,
                 9,
                 MUTED,
-                &format!("{}   {:.0}%", tr("Puntuación del modelo"), value * 100.),
+                &format!("{} · {:.0} %", tr("Puntuación del modelo"), value * 100.),
             );
         }
     }
-    p.rect(34., 73., 527., 0.7, "0.77 0.80 0.79");
-    p.text(34., 52., 9, MUTED, &tr("Las estimaciones de los sensores y las predicciones del modelo requieren revisión. Comprueba los datos de ubicación antes de compartir."));
-    p.text(
-        34.,
-        32.,
-        8,
-        MUTED,
-        &format!(
-            "COMETA   {}    /    {}",
-            env!("CARGO_PKG_VERSION"),
-            tr("EXPORTACIÓN LOCAL")
-        ),
-    );
-    p.text(531., 32., 8, MUTED, "1 / 1");
+    p.rect(LEFT, 76., WIDTH, 0.7, LINE);
+    let notes = [
+        tr("Los datos son estimaciones de los sensores y del modelo: revísalos."),
+        tr("Este informe lleva la posición del vuelo: tenlo en cuenta antes de compartirlo."),
+        format!("Cometa {}", env!("CARGO_PKG_VERSION")),
+    ];
+    for (i, note) in notes.iter().enumerate() {
+        p.text(LEFT, 58. - i as f64 * 13., 8, MUTED, note);
+    }
     p.finish()
 }
 
@@ -437,7 +457,7 @@ fn report_dir(root: &Path, id: &str, create: bool) -> io::Result<PathBuf> {
 
 pub fn export(m: &Mission, root: &Path) -> Result<PathBuf, String> {
     if !valid_report_id(&m.id) {
-        return Err("ID inválido".into());
+        return Err("invalid report id".into());
     }
     let geo = serde_json::to_string_pretty(&m.geojson()).map_err(|e| e.to_string())?;
     let pdf = render(m, &cred::config_dir().join("maps"));
@@ -524,37 +544,29 @@ mod tests {
         buf.into_inner()
     }
     #[test]
-    fn typographic_quotes_are_folded() {
+    fn typographic_marks_survive_in_winansi() {
         let mut p = Page::default();
         p.text(0., 0., 10, INK, "d'Andrea — “quoted” a–b");
-        assert!(p.body.contains("d'Andrea"));
-        assert!(p.body.contains("\"quoted\""));
-        assert!(p.body.contains("a-b"));
+        assert!(p.body.contains("d'Andrea \\227 \\223quoted\\224 a\\226b"));
     }
     #[test]
     fn report_follows_the_app_language_within_latin_1() {
         let dir = temp("lang");
         let m = mission();
         let pdf = |code: &str| String::from_utf8_lossy(&render_in(&m, &dir, code)).into_owned();
-        // Accents go out as WinAnsi octal escapes: O acute = \323, E acute = \311.
+        // Accents go out as WinAnsi octal escapes: o acute = \363, e acute = \351.
         let es = pdf("es");
-        assert!(
-            es.contains("INFORME DE CAMPO") && es.contains("DURACI\\323N"),
-            "es"
-        );
-        assert!(es.contains("Notas de campo") && !es.contains("FIELD REPORT"));
+        assert!(es.contains("Informe de vuelo") && es.contains("Duraci\\363n"));
+        assert!(es.contains("19,0 m") && !es.contains("Flight report"));
         let fr = pdf("fr");
-        assert!(
-            fr.contains("RAPPORT DE TERRAIN") && fr.contains("DUR\\311E"),
-            "fr"
-        );
-        assert!(pdf("de").contains("FELDBERICHT"));
-        assert!(pdf("ca").contains("INFORME DE CAMP"));
+        assert!(fr.contains("Rapport de vol") && fr.contains("Dur\\351e"));
+        assert!(pdf("de").contains("Flugbericht"));
+        assert!(pdf("ca").contains("Informe de vol"));
         // Cyrillic and Chinese cannot be drawn with Helvetica: English, not "----".
         for code in ["en", "ru", "zh"] {
             let text = pdf(code);
             assert!(
-                text.contains("FIELD REPORT") && text.contains("Field notes"),
+                text.contains("Flight report") && text.contains("19.0 m"),
                 "{code}"
             );
         }
