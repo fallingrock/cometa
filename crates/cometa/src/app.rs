@@ -1250,11 +1250,12 @@ impl CometaApp {
                 self.edit_settings(|s| s.last_transport = snap.method.clone());
             }
             self.snapshot = snap;
-            // The ELRS driver drops to SEGURO by itself (pad lost, arm refused):
-            // ARMADO on screen must never outlive it.
-            if self.is_elrs()
-                && format::in_link(self.snapshot.stage)
-                && self.snapshot.tx_packets >= self.elrs_sync_tx
+            // ELRS and MAVLink drivers drop to SEGURO by themselves (pad or link
+            // lost, arm refused): ARMADO on screen must never outlive it.
+            // MAVLink publishes a change at once, so it needs no frame sync.
+            if format::in_link(self.snapshot.stage)
+                && (self.is_mavlink()
+                    || (self.is_elrs() && self.snapshot.tx_packets >= self.elrs_sync_tx))
             {
                 self.dry = self.snapshot.dry;
             }
@@ -10459,6 +10460,49 @@ pub(crate) mod interaction {
         fn set_dry(&self, dry: bool) {
             self.inner.set_dry(dry);
         }
+    }
+
+    struct ReportsSafe(Box<dyn cometa_core::driver::DriverSession>);
+
+    impl cometa_core::driver::DriverSession for ReportsSafe {
+        fn snapshot(&self) -> cometa_core::session::Snapshot {
+            cometa_core::session::Snapshot {
+                method: "mavlink".into(),
+                stage: cometa_core::session::Stage::Connecting,
+                dry: true,
+                ..Default::default()
+            }
+        }
+        fn shared(&self) -> std::sync::Arc<cometa_core::session::Shared> {
+            self.0.shared()
+        }
+        fn start(&mut self) {}
+        fn stop(&mut self) {}
+        fn is_running(&self) -> bool {
+            true
+        }
+        fn request_takeoff(&self) -> bool {
+            false
+        }
+        fn request_confirmed_neo_takeoff(&self, _: bool, _: bool) -> bool {
+            false
+        }
+        fn set_dry(&self, _: bool) {}
+    }
+
+    #[test]
+    fn mavlink_screen_follows_a_driver_that_fell_back_to_safe() {
+        let (mut app, ctx) = isolated_app();
+        let cfg = cometa_core::session::SessionConfig::new(
+            app.controller.log.clone(),
+            std::sync::Arc::new(cometa_core::sticks::NullSticks),
+        );
+        let inner =
+            cometa_core::driver::DroneDriver::session(&cometa_core::drivers::TestDriver, cfg);
+        app.controller.session = Some(Box::new(ReportsSafe(inner)));
+        app.dry = false;
+        app.pre_frame(&ctx);
+        assert!(app.dry, "ARMADO on screen with the driver in SAFE");
     }
 
     fn live_vehicle(app: &mut CometaApp, endpoint: &str, commands: bool) {

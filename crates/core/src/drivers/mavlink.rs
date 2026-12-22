@@ -659,6 +659,8 @@ impl DriverSession for MavlinkSession {
     /// cancela armado/despegue pendientes sin enviar `NAV_TAKEOFF`.
     fn set_dry(&self, dry: bool) {
         crate::sync::lock(&self.shared.controls).dry = dry;
+        // The app mirrors the snapshot: it must not read the old value back.
+        crate::sync::lock(&self.shared.snapshot).dry = dry;
     }
 
     fn set_ui_modal(&self, modal: bool) {
@@ -4482,6 +4484,18 @@ mod tests {
             wait_until(1, || session.snapshot().takeoff_refusal.is_empty()),
             "{}",
             session.snapshot().takeoff_refusal
+        );
+    }
+
+    #[test]
+    fn safe_is_in_the_snapshot_as_soon_as_it_is_set() {
+        let session = MavlinkSession::new(String::new(), test_cfg("safe-now"));
+        session.set_dry(true);
+        assert!(session.snapshot().dry);
+        session.set_dry(false);
+        assert!(
+            !session.snapshot().dry,
+            "a stale snapshot would undo ARMADO"
         );
     }
 
