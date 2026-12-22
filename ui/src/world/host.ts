@@ -6,8 +6,9 @@ import type { Pose, Scene } from './types'
 
 /**
  * One canvas for the whole application: it moves between the cockpit and the
- * small one of the menu without loading anything again. It draws while it is on
- * screen and tells the core so; when it cannot, the core paints instead.
+ * pages without loading anything again, and whoever showed it before keeps a
+ * copy. It draws while it is on screen and tells the core so; when it cannot,
+ * the core paints instead.
  */
 
 /** How often the core hears that the page is drawing. */
@@ -24,7 +25,8 @@ let gl: WebGL2RenderingContext | null = null
 let failed = ''
 let loading = false
 
-const hosts: HTMLElement[] = []
+/** Everyone showing the world. The last one has the canvas; the others, their copy. */
+const hosts: { box: HTMLElement; copy: HTMLCanvasElement }[] = []
 let frame = 0
 
 let older: { pose: Pose; at: number } | null = null
@@ -47,10 +49,29 @@ function say(report: Record<string, unknown>) {
   postBinary(message)
 }
 
+/** Shows or hides every picture of the world: hidden, the one of the core is seen. */
+function reveal(on: boolean) {
+  canvas.classList.toggle('invisible', !on)
+  for (const { copy } of hosts) copy.classList.toggle('invisible', !on)
+}
+
+/** What has just been drawn, for the small ones. Only valid in the turn that drew it. */
+function mirror() {
+  for (const { box, copy } of hosts) {
+    if (!copy.isConnected) continue
+    const [width, height] = pictureSize(box.clientWidth, box.clientHeight, devicePixelRatio, 1)
+    if (copy.width !== width || copy.height !== height) {
+      copy.width = width
+      copy.height = height
+    }
+    copy.getContext('2d', { alpha: false })?.drawImage(canvas, 0, 0, width, height)
+  }
+}
+
 function fail(why: unknown, retry = true) {
   failed = String(why instanceof Error ? why.message : why).slice(0, 200)
   renderer = null
-  canvas.classList.add('invisible')
+  reveal(false)
   say({ state: 'off', why: failed })
   console.warn('world', failed)
   if (retry)
@@ -99,7 +120,7 @@ function tick(now: number) {
   const scene = slice('scene').peek()
   if (!scene) {
     older = newer = null
-    canvas.classList.add('invisible')
+    reveal(false)
     return
   }
   if (!renderer) {
@@ -118,7 +139,7 @@ function tick(now: number) {
   }
   const interval = lastTick ? now - lastTick : 0
   lastTick = now
-  const host = hosts.at(-1)
+  const host = hosts.at(-1)?.box
   if (!host?.clientWidth) return
 
   // A moment behind the core, between its last two poses: smooth, never ahead.
@@ -144,6 +165,7 @@ function tick(now: number) {
   if (look !== drawn || wanted) {
     try {
       renderer.draw(view, width, height, view.walker)
+      mirror()
       if (wanted) {
         captured = now
         renderer.capture(now)
@@ -158,7 +180,7 @@ function tick(now: number) {
       intervals.push(Math.round(interval * 100) / 100)
     }
     drawn = look
-    canvas.classList.remove('invisible')
+    reveal(true)
   }
   if (scene.readback) {
     const picture = renderer.collect(performance.now())
@@ -177,21 +199,33 @@ function tick(now: number) {
   }
 }
 
-/** Shows the world inside `host`. The latest host has the canvas. */
-export function show(host: HTMLElement) {
-  hosts.push(host)
-  host.append(canvas)
+/** The last one gets the canvas and the rest their copy, drawn again at once. */
+function settle() {
+  for (const { box, copy } of hosts.slice(0, -1)) box.append(copy)
+  const last = hosts.at(-1)
+  if (last) {
+    last.copy.remove()
+    last.box.append(canvas)
+  } else canvas.remove()
   drawn = ''
   lastTick = 0
+}
+
+/** Shows the world inside `box` until the function it returns is called. */
+export function show(box: HTMLElement) {
+  const copy = document.createElement('canvas')
+  copy.className = canvas.className
+  copy.setAttribute('aria-hidden', 'true')
+  const host = { box, copy }
+  hosts.push(host)
+  settle()
   if (!frame) frame = requestAnimationFrame(tick)
   return () => {
-    hosts.splice(hosts.lastIndexOf(host), 1)
-    const back = hosts.at(-1)
-    if (back) back.append(canvas)
-    else {
-      cancelAnimationFrame(frame)
-      frame = 0
-      canvas.remove()
-    }
+    hosts.splice(hosts.indexOf(host), 1)
+    copy.remove()
+    settle()
+    if (hosts.length) return
+    cancelAnimationFrame(frame)
+    frame = 0
   }
 }
