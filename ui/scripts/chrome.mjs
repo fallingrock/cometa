@@ -23,6 +23,8 @@ export async function openChrome(scale = 1) {
     '--remote-debugging-port=0',
     '--no-first-run',
     '--hide-scrollbars',
+    // A machine without a GPU, like those of GitHub, draws the maps and the video too.
+    '--enable-unsafe-swiftshader',
     `--force-device-scale-factor=${scale}`,
     '--autoplay-policy=no-user-gesture-required',
     `--user-data-dir=${profile}`,
