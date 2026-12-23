@@ -210,11 +210,11 @@ ayuda	help	aide	Hilfe	помощь	ajuda	帮助
 Azor común	Northern goshawk	Autour des palombes	Habicht	Тетеревятник	Astor	苍鹰
 Añadir	Add	Ajouter	Hinzufügen	Добавить	Afegeix	添加
 Añadir IA	Add AI	Ajouter une IA	KI hinzufügen	Подключить ИИ	Afegeix IA	添加 AI
+Aún no envía su posición	It is not sending its position yet	Il n’envoie pas encore sa position	Es sendet seine Position noch nicht	Он пока не передаёт своё положение	Encara no envia la seva posició	尚未发送位置
 Aún no hay ninguna imagen que guardar	There is no picture to save yet	Il n’y a encore aucune image à enregistrer	Es gibt noch kein Bild zum Speichern	Пока нет изображения для сохранения	Encara no hi ha cap imatge per desar	还没有可保存的画面
 Aún no hay ninguno. Guarda una zona y la verás sin conexión.	None yet. Save an area and see it offline.	Aucune pour l’instant. Enregistrez une zone pour la voir hors ligne.	Noch keine. Speichere ein Gebiet, um es offline zu sehen.	Пока нет. Сохраните участок, чтобы видеть его без сети.	Encara no n’hi ha cap. Desa una zona i la veuràs sense connexió.	还没有地图。保存一个区域即可离线查看。
 Aún no hay previsión	No forecast yet	Pas encore de prévision	Noch keine Vorhersage	Прогноза пока нет	Encara no hi ha previsió	暂无预报
 Aún no hay punto de casa	No home point yet	Pas encore de point de départ	Noch kein Startpunkt	Точка дома ещё не задана	Encara no hi ha punt d’inici	尚无返航点
-Aún no hay vehículo	No vehicle yet	Pas encore de véhicule	Noch kein Fahrzeug	Аппарата пока нет	Encara no hi ha vehicle	尚无飞行器
 Aún no hay zonas descargadas	No zones downloaded yet	Aucune zone téléchargée	Noch keine Zonen geladen	Зоны ещё не загружены	Encara no hi ha zones descarregades	尚未下载任何区域
 Aún no se conoce la batería	The battery level is not known yet	Le niveau de batterie est encore inconnu	Der Akkustand ist noch nicht bekannt	Заряд батареи пока неизвестен	Encara no es coneix la bateria	尚不知道电池电量
 Aún no se ha copiado nada desde que abriste Cometa	Nothing copied yet since you opened Cometa	Rien n’a encore été copié depuis l’ouverture de Cometa	Seit dem Start von Cometa wurde noch nichts kopiert	С запуска Cometa ещё ничего не копировалось	Encara no s’ha copiat res des que has obert Cometa	打开 Cometa 以来尚未备份任何内容
@@ -406,6 +406,7 @@ Cometa contesta aquí mismo. No sale nada de este equipo.	Cometa answers right h
 Cometa escucha en ese puerto.	Cometa listens on that port.	Cometa écoute sur ce port.	Cometa lauscht an diesem Port.	Cometa слушает этот порт.	Cometa escolta en aquest port.	Cometa 正在监听该端口。
 Cometa llama al puente del dron.	Cometa calls the drone’s bridge.	Cometa appelle le pont du drone.	Cometa verbindet sich mit der Bridge der Drohne.	Cometa обращается к мосту дрона.	Cometa contacta amb el pont del dron.	Cometa 会主动连接无人机的网桥。
 Cometa lo intenta de nuevo en unos segundos.	Cometa tries again in a few seconds.	Cometa réessaie dans quelques secondes.	Cometa versucht es in einigen Sekunden erneut.	Cometa повторит попытку через несколько секунд.	Cometa ho torna a provar d’aquí a uns segons.	Cometa 将在几秒后重试。
+Cometa necesita MAVLink 2. En ArduPilot, pon SERIALx_PROTOCOL en 2; en PX4, MAV_PROTO_VER en 2.	Cometa needs MAVLink 2. In ArduPilot, set SERIALx_PROTOCOL to 2; in PX4, MAV_PROTO_VER to 2.	Cometa a besoin de MAVLink 2. Dans ArduPilot, réglez SERIALx_PROTOCOL sur 2 ; dans PX4, MAV_PROTO_VER sur 2.	Cometa braucht MAVLink 2. Setze in ArduPilot SERIALx_PROTOCOL auf 2, in PX4 MAV_PROTO_VER auf 2.	Cometa нужен MAVLink 2. В ArduPilot установите SERIALx_PROTOCOL = 2, в PX4 — MAV_PROTO_VER = 2.	Cometa necessita MAVLink 2. A ArduPilot, posa SERIALx_PROTOCOL a 2; a PX4, MAV_PROTO_VER a 2.	Cometa 需要 MAVLink 2。在 ArduPilot 中将 SERIALx_PROTOCOL 设为 2；在 PX4 中将 MAV_PROTO_VER 设为 2。
 Cometa no actualiza la placa: eso se hace en el Configurator.	Cometa does not update the board: that is done in the Configurator.	Cometa ne met pas la carte à jour : cela se fait dans le Configurator.	Cometa aktualisiert die Platine nicht: Das geschieht im Configurator.	Cometa не обновляет плату: это делается в Configurator.	Cometa no actualitza la placa: això es fa al Configurator.	Cometa 不更新飞控板：请在 Configurator 中进行。
 Cometa no arma en este modo	Cometa does not arm in this mode	Cometa n’arme pas dans ce mode	Cometa schaltet in diesem Modus nicht scharf	Cometa не взводит в этом режиме	Cometa no arma en aquest mode	Cometa 不会在此模式下解锁
 Cometa no puede usar el Bluetooth	Cometa cannot use Bluetooth	Cometa ne peut pas utiliser le Bluetooth	Cometa darf Bluetooth nicht verwenden	Cometa не может использовать Bluetooth	Cometa no pot fer servir el Bluetooth	Cometa 无法使用蓝牙
@@ -658,6 +659,7 @@ Descárgalo de nuevo.	Download it again.	Téléchargez-le à nouveau.	Bitte erne
 Desde aquí la maniobra no llega al final	From here the manoeuvre cannot be completed	D’ici, la manœuvre ne peut pas aboutir	Von hier aus lässt sich das Manöver nicht beenden	Отсюда манёвр не выполнить до конца	Des d’aquí la maniobra no arriba al final	从这里无法完成该动作
 Desenchufado: esperando a que vuelva (~ de 8 s)	Unplugged: waiting for it to come back (~ of 8 s)	Débranché : attente de son retour (~ sur 8 s)	Ausgesteckt: Warten auf die Rückkehr (~ von 8 s)	Отключено: ждём возвращения (~ из 8 с)	Desendollat: esperant que torni (~ de 8 s)	已拔出：等待重新连接（~ / 8 秒）
 Deshacer	Undo	Annuler	Rückgängig	Отменить	Desfés	撤销
+Despegando	Taking off	Décollage	Start	Взлёт	Enlairant-se	正在起飞
 Despegar	Take off	Décoller	Abheben	Взлёт	Enlaira’t	起飞
 despegar	take off	décoller	abheben	взлёт	enlairar-se	起飞
 Despegar sin GPS	Take off without GPS	Décoller sans GPS	Ohne GPS starten	Взлететь без GPS	Enlaira’t sense GPS	无 GPS 起飞
@@ -861,6 +863,8 @@ El tiempo está apagado.	Weather is off.	La météo est désactivée.	Das Wetter
 El tiempo está desactivado	Weather is turned off	La météo est désactivée	Wetter ist ausgeschaltet	Погода отключена	El temps està desactivat	天气功能已关闭
 El tiempo, el espacio aéreo, el tráfico y tus vuelos los contesta Cometa sin salir de aquí.	Cometa answers about weather, airspace, traffic and your flights without going anywhere else.	Cometa répond sur la météo, l’espace aérien, le trafic et vos vols sans rien envoyer ailleurs.	Wetter, Luftraum, Verkehr und deine Flüge beantwortet Cometa gleich hier.	О погоде, воздушном пространстве, трафике и ваших полётах Cometa отвечает сама, никуда не обращаясь.	El temps, l’espai aeri, el trànsit i els teus vols els contesta Cometa sense sortir d’aquí.	天气、空域、空中交通和你的飞行记录，Cometa 在本机就能回答。
 El tráfico aéreo está apagado.	Air traffic is off.	Le trafic aérien est désactivé.	Der Luftverkehr ist aus.	Воздушный трафик выключен.	El trànsit aeri està apagat.	空中交通已关闭。
+El vehículo aún no responde	The vehicle is not answering yet	Le véhicule ne répond pas encore	Das Fahrzeug antwortet noch nicht	Аппарат пока не отвечает	El vehicle encara no respon	飞行器尚未响应
+El vehículo habla MAVLink 1	The vehicle speaks MAVLink 1	Le véhicule parle MAVLink 1	Das Fahrzeug spricht MAVLink 1	Аппарат использует MAVLink 1	El vehicle parla MAVLink 1	飞行器使用的是 MAVLink 1
 El viento está en calma.	The wind is calm.	Le vent est calme.	Der Wind ist ruhig.	Ветер спокойный.	El vent està en calma.	风平稳。
 El viento está en el límite de vuelo del Neo.	The wind is at the Neo flight limit.	Le vent est à la limite de vol du Neo.	Der Wind ist an der Fluggrenze der Neo.	Ветер на пределе полёта Neo.	El vent és al límit de vol del Neo.	风达到 Neo 飞行上限。
 El viento pide atención.	Watch the wind.	Le vent demande de l’attention.	Auf den Wind achten.	Ветер требует внимания.	El vent demana atenció.	风需要注意。
@@ -949,6 +953,7 @@ Enciende la emisora	Switch the radio on	Allumez la radiocommande	Schalte die Fer
 encina	holm oak	chêne vert	Steineiche	каменный дуб	alzina	冬青栎
 Enciéndela para buscar en el vídeo.	Turn it on to search the video.	Activez-la pour chercher dans la vidéo.	Einschalten, um das Video zu durchsuchen.	Включите, чтобы искать на видео.	Activa-la per cercar al vídeo.	开启后即可在视频中查找。
 Enciéndelo y acércate	Turn it on and move closer	Allumez-le et rapprochez-vous	Schalte sie ein und geh näher heran	Включите его и подойдите ближе	Encén-lo i acosta-t’hi	请打开无人机并靠近
+Enciéndelo y comprueba la dirección. Conecta solo en cuanto responde.	Switch it on and check the address. It connects by itself as soon as it answers.	Allumez-le et vérifiez l’adresse. La connexion se fait dès qu’il répond.	Schalte es ein und prüfe die Adresse. Die Verbindung kommt von selbst zustande, sobald es antwortet.	Включите его и проверьте адрес. Соединение установится само, как только он ответит.	Engega’l i comprova l’adreça. Es connecta sol quan respon.	请打开飞行器并检查地址。收到应答后会自动连接。
 Enciéndelo y ponlo en el suelo. Cometa se conecta sola.	Turn it on and put it on the ground. Cometa connects by itself.	Allumez-le et posez-le au sol. Cometa se connecte tout seul.	Schalte sie ein und stelle sie auf den Boden. Cometa verbindet sich selbst.	Включите его и поставьте на землю. Cometa подключится сама.	Encén-lo i posa’l a terra. Cometa es connecta sola.	打开电源并放在地面上。Cometa 会自动连接。
 Enciéndelo y vuelve a conectar	Turn it on and connect again	Allumez-le et reconnectez-vous	Schalte sie ein und verbinde dich erneut	Включите его и подключитесь заново	Encén-lo i torna a connectar	请打开无人机后重新连接
 Enciéndelo y vuelve a intentarlo	Turn it on and try again	Activez-le et réessayez	Schalte es ein und versuche es erneut	Включите и повторите попытку	Encén-lo i torna-ho a provar	请打开后再试
@@ -1818,7 +1823,6 @@ Oso negro	Black bear	Ours noir	Schwarzbär	Барибал	Os negre	美洲黑熊
 Otra placa: la comprobación del perfil Meteor75 no se aplica.	Another board: the Meteor75 profile check does not apply.	Autre carte : la vérification du profil Meteor75 ne s’applique pas.	Andere Platine: die Prüfung des Meteor75-Profils gilt hier nicht.	Другая плата: проверка профиля Meteor75 не применяется.	Una altra placa: la comprovació del perfil Meteor75 no s’aplica.	其他飞控板：Meteor75 配置检查不适用。
 Otras	Other	Autres	Sonstige	Прочие	Altres	其他
 Otras razones	Other reasons	Autres raisons	Andere Gründe	Другие причины	Altres raons	其他原因
-Otro	Other	Autre	Andere	Другой	Un altre	其他
 Otro programa ha pedido que no se arme. Cometa no lo hace: solo lee.	Another program has asked it not to arm. Cometa does not do that: it only reads.	Un autre programme a demandé de ne pas armer. Cometa ne le fait pas : il ne fait que lire.	Ein anderes Programm hat das Scharfschalten gesperrt. Cometa tut das nicht: Es liest nur.	Другая программа запретила взвод. Cometa этого не делает: только читает.	Un altre programa ha demanat que no s’armi. Cometa no ho fa: només llegeix.	其他程序请求禁止解锁。Cometa 不会这样做：它只读取。
 Otros aviones	Other aircraft	Autres aéronefs	Andere Flugzeuge	Другие самолёты	Altres avions	其他航空器
 Pagaza piquirroja	Caspian tern	Sterne caspienne	Raubseeschwalbe	Чеграва	Xatrac gros	红嘴巨燕鸥
@@ -1975,7 +1979,6 @@ Puma	Mountain lion	Puma	Puma	Пума	Puma	美洲狮
 punto	point	point	Punkt	точка	punt	个航点
 Punto anterior	Previous point	Point précédent	Vorheriger Punkt	Предыдущая точка	Punt anterior	上一个航点
 Punto de casa	Home point	Point de départ	Startpunkt	Домашняя точка	Punt d’inici	返航点
-Punto de casa fijado	Home point set	Point de départ défini	Startpunkt gesetzt	Домашняя точка задана	Punt d’inici fixat	返航点已设定
 Punto de observación	Observation point	Point d’observation	Beobachtungspunkt	Точка наблюдения	Punt d’observació	观察点
 Punto siguiente	Next point	Point suivant	Nächster Punkt	Следующая точка	Punt següent	下一个航点
 Punto ~	Point ~	Point ~	Punkt ~	Точка ~	Punt ~	航点 ~
@@ -2142,7 +2145,6 @@ Sal del simulador o desconecta el dron para comprobarlo	Leave the simulator or d
 Sal del simulador para cambiarlo	Leave the simulator to change it	Quittez le simulateur pour le modifier	Verlasse den Simulator, um das zu ändern	Выйдите из симулятора, чтобы изменить	Surt del simulador per canviar-ho	退出模拟器后才能更改
 Sal del simulador para conectar	Leave the simulator to connect	Quittez le simulateur pour vous connecter	Verlasse den Simulator, um dich zu verbinden	Выйдите из симулятора, чтобы подключиться	Surt del simulador per connectar	请退出模拟器后再连接
 Sale de	Comes from	Provient de	Stammt von	Источник	Surt de	来源
-Sale solo en cuanto llegue su primer latido.	It goes away with its first heartbeat.	Il disparaît dès le premier heartbeat.	Das verschwindet mit dem ersten Heartbeat.	Исчезнет с первым heartbeat.	Desapareix quan arriba el primer batec.	收到首个心跳后会自动消失。
 Salida ONNX incompatible	Incompatible ONNX output	Sortie ONNX incompatible	ONNX-Ausgabe inkompatibel	Несовместимый выход ONNX	Sortida ONNX incompatible	ONNX 输出不兼容
 Salir	Exit	Quitter	Beenden	Выйти	Surt	退出
 Salir de Cometa	Quit Cometa	Quitter Cometa	Cometa beenden	Завершить Cometa	Surt de Cometa	退出 Cometa
@@ -2223,11 +2225,13 @@ Si la mesa está plana, recalibra en el Configurator.	If the table is flat, reca
 Si la radio muestra 10.0.0.1, reiníciala y vuelve a conectar en cuanto aparezca el puerto.	If the radio shows 10.0.0.1, restart it and connect again as soon as the port appears.	Si la radio affiche 10.0.0.1, redémarrez-la et reconnectez dès que le port apparaît.	Zeigt die Fernsteuerung 10.0.0.1, starte sie neu und verbinde erneut, sobald der Anschluss erscheint.	Если на пульте 10.0.0.1, перезапустите его и подключитесь снова, как только появится порт.	Si la ràdio mostra 10.0.0.1, reinicia-la i torna a connectar quan aparegui el port.	如果遥控器显示 10.0.0.1，请重启它，端口出现后立即重新连接。
 Si sales de esta pantalla, la emisión se para.	Leaving this screen stops the stream.	Quitter cet écran arrête la diffusion.	Beim Verlassen dieser Seite endet der Stream.	Если уйти с этого экрана, трансляция остановится.	Si surts d’aquesta pantalla, l’emissió s’atura.	离开此页面将停止直播。
 Si tu mando no lo tiene, omítelo.	If your controller lacks it, skip it.	Si votre manette ne l’a pas, passez.	Falls dein Controller das nicht hat, überspringe es.	Если на вашем геймпаде этого нет, пропустите.	Si el teu comandament no el té, omet-lo.	如果手柄没有这个控件，请跳过。
+Si vuelve en menos de 10 s, recibirá la orden de aterrizar	If it returns within 10 s, it will get the order to land	S’il revient en moins de 10 s, il recevra l’ordre d’atterrir	Kommt es innerhalb von 10 s zurück, erhält es den Landebefehl	Если связь вернётся в течение 10 с, он получит команду на посадку	Si torna en menys de 10 s, rebrà l’ordre d’aterrar	若在 10 秒内恢复连接，将收到降落指令
 Sigue el del dron emparejado. Empareja por Bluetooth para cambiarlo.	The paired drone’s network stays. Pair over Bluetooth to change it.	Le réseau du drone appairé est conservé. Appairez en Bluetooth pour le changer.	Das WLAN der gekoppelten Drohne bleibt. Kopple per Bluetooth, um es zu ändern.	Остаётся сеть сопряжённого дрона. Чтобы сменить её, выполните сопряжение по Bluetooth.	Continua el del dron aparellat. Aparella per Bluetooth per canviar-lo.	仍使用已配对无人机的网络。如需更改，请通过蓝牙配对。
 Sigue el vídeo en directo	Keeps up with live video	Suit le rythme du direct	Hält mit dem Livebild mit	Успевает за живым видео	Segueix el vídeo en directe	能跟上实时视频
 Sigue en la espera de arranque más de lo normal.	Still in the boot grace period longer than usual.	Toujours en attente au démarrage, plus longtemps que d’habitude.	Wartet länger als üblich auf den Start.	Ожидание после запуска дольше обычного.	Continua en l’espera d’arrencada més del normal.	启动等待时间比平时更长。
 Sigue pulsando	Keep holding	Maintenez appuyé	Weiter halten	Держите	Mantén premut	继续按住
 Sigues con el teclado	You keep flying with the keyboard	Vous continuez au clavier	Du fliegst mit der Tastatur weiter	Управление остаётся на клавиатуре	Continues amb el teclat	你将继续用键盘操控
+Siguiendo el plan	Following the plan	Suit le plan	Folgt dem Plan	Летит по плану	Seguint el pla	按计划飞行
 Siguiente	Next	Suivant	Weiter	Далее	Següent	下一步
 Silenciado	Muted	Son coupé	Stumm	Звук выключен	Silenciat	已静音
 Simulación interrumpida	Simulation interrupted	Simulation interrompue	Simulation unterbrochen	Симуляция прервана	Simulació interrompuda	模拟中断

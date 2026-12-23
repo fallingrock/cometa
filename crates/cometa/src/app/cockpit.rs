@@ -156,15 +156,12 @@ pub(super) fn link(app: &CometaApp) -> (&'static str, String, Tone) {
         if silent || s.link_age_s.is_some_and(|age| age > OLD_S) {
             return ("lost", t("Sin señal").into(), Tone::Danger);
         }
-        if app.is_elrs() || s.control_ready() {
+        // A MAVLink vehicle may never send its position: it is connected all the same.
+        if app.is_elrs() || app.is_mavlink() || s.control_ready() {
             return ("live", String::new(), Tone::Ok);
         }
-        let words = if app.is_mavlink() {
-            t("Esperando al vehículo")
-        } else {
-            t("El dron aún no está listo")
-        };
-        return ("connecting", words.into(), Tone::Info);
+        let words = t("El dron aún no está listo").into();
+        return ("connecting", words, Tone::Info);
     }
     if s.stage == Stage::Error || app.banner_stage == "error" {
         let words = t("No se pudo conectar").into();
@@ -186,6 +183,7 @@ pub(super) fn link(app: &CometaApp) -> (&'static str, String, Tone) {
             "wifi" => t("Entrando en su Wi-Fi"),
             "retry" => t("Reintentando"),
             _ if app.is_elrs() => t("Esperando al dron"),
+            _ if app.is_mavlink() => t("Esperando al vehículo"),
             _ => t("Abriendo el enlace"),
         };
         return ("connecting", words.into(), Tone::Info);
@@ -244,8 +242,8 @@ fn flight(app: &mut CometaApp) -> Value {
         "neo" | "mavlink" => &["height", "speed", "climb", "distance"],
         "sim" if throttle(app).is_some() => &["throttle", "height", "speed", "distance"],
         "sim" => &["height", "speed", "climb", "distance"],
-        "elrs" if osd.is_some() => &["throttle", "height", "speed", "distance"],
-        "elrs" if s.vspeed_ms.is_some() => &["throttle", "climb"],
+        // Nothing on this link says where home is.
+        "elrs" if osd.is_some() => &["throttle", "height", "speed"],
         "elrs" => &["throttle"],
         _ => &[],
     };
@@ -254,19 +252,16 @@ fn flight(app: &mut CometaApp) -> Value {
         Some(o) => {
             let level = if stage == "lost" {
                 Tone::Quiet
-            } else if o.sats >= 6 && home {
+            } else if o.sats >= 6 && (home || source == "elrs") {
                 Tone::Ok
             } else {
                 Tone::Warn
             };
-            let words = if home {
-                t("Punto de casa fijado")
-            } else {
-                t("Sin punto de casa")
-            };
-            json!({"satellites": o.sats, "tone": tone(level), "home": words})
+            json!({"satellites": o.sats, "tone": tone(level)})
         }
-        None if source == "neo" => json!({"satellites": null, "tone": "idle", "home": ""}),
+        None if matches!(source, "neo" | "mavlink") => {
+            json!({"satellites": null, "tone": "idle"})
+        }
         None => Value::Null,
     };
     let over_takeoff = osd.is_none_or(|o| {
@@ -339,10 +334,11 @@ fn deck(app: &mut CometaApp) -> Value {
     let app = &*app;
     let s = &app.snapshot;
     let clip = app.clip_hides_instruments();
-    let elrs = app.is_elrs();
+    let (elrs, mavlink) = (app.is_elrs(), app.is_mavlink());
     let flying = app.flying();
     let flies = !clip && (app.link_up() || app.maybe_flying());
     let assisted = flies && !elrs;
+    let rth = !mavlink || app.controller.link_capabilities.rth;
 
     let safe = assisted.then(|| {
         let why = if app.demo.is_some() {
@@ -376,13 +372,13 @@ fn deck(app: &mut CometaApp) -> Value {
     } else {
         Some(take_off(app))
     };
-    let home = assisted.then(|| {
+    let home = (assisted && rth).then(|| {
         let block = app.return_block();
         let why = block.map(|(_, why)| text(why));
         act(t("Volver a casa"), block.is_none(), why)
     });
     let force = (assisted && flying).then(|| {
-        let can = app.can_land() && s.osd.as_ref().is_some_and(|o| o.motor_on);
+        let can = app.can_land() && s.osd.as_ref().is_none_or(|o| o.motor_on);
         let why = t("Mantén pulsado un segundo").into();
         act(t("Aterrizar ya"), can, Some(why))
     });
@@ -396,23 +392,29 @@ fn deck(app: &mut CometaApp) -> Value {
             json!({"now": if keys { "keys" } else { "pad" }}),
         )
     });
-    let mode = assisted.then(|| {
-        let gas = throttle(app).unwrap_or(s.gain * 100.);
-        act_with(
-            if s.sport_mode {
-                t("Modo Sport")
-            } else {
-                t("Modo normal")
-            },
-            true,
-            Some(fill("Gas al ~ %", &[&gas.round()])),
-            json!({"sport": s.sport_mode}),
-        )
-    });
+    let mode = if mavlink {
+        // The autopilot has its own, and Cometa does not change it.
+        let named = s.fc_mode.as_deref().filter(|_| assisted);
+        named.map(|mode| act_with(&text(mode), true, None, json!({"sport": null})))
+    } else {
+        assisted.then(|| {
+            let gas = throttle(app).unwrap_or(s.gain * 100.);
+            act_with(
+                if s.sport_mode {
+                    t("Modo Sport")
+                } else {
+                    t("Modo normal")
+                },
+                true,
+                Some(fill("Gas al ~ %", &[&gas.round()])),
+                json!({"sport": s.sport_mode}),
+            )
+        })
+    };
 
-    // An ELRS link without a grabber has no picture to keep or to send.
-    let camera = flies || clip || app.capture.is_some();
-    let films = camera && !(elrs && app.capture.is_none());
+    // These links bring no picture: without a grabber there is nothing to look at.
+    let blind = elrs || mavlink;
+    let films = clip || app.capture.is_some() || (flies && !blind);
     let recording = s.recording || app.recorder.active();
     let on_air = app.stream.live() || app.stream.interrupted();
     let record = films.then(|| {
@@ -423,7 +425,7 @@ fn deck(app: &mut CometaApp) -> Value {
             json!({"on": recording, "since": app.rec_since.map(|at| at.elapsed().as_secs())}),
         )
     });
-    let capture = (elrs || app.capture.is_some()).then(|| {
+    let capture = (blind || app.capture.is_some()).then(|| {
         let why = t("Vídeo externo").into();
         let on = app.capture.is_some();
         act_with("HDMI", true, Some(why), json!({"on": on}))
@@ -439,12 +441,12 @@ fn deck(app: &mut CometaApp) -> Value {
         let why = t("Simulación local").into();
         act_with(label, true, Some(why), json!({"on": on_air}))
     });
-    let vision = camera.then(|| {
+    let vision = films.then(|| {
         let on = app.settings.detect;
         act_with(t("Visión"), true, vision_note(app), json!({"on": on}))
     });
     // Pressing it on the ground answers with the reason (`gimbal_set`).
-    let gimbal = (assisted && app.capture.is_none())
+    let gimbal = (assisted && !mavlink && app.capture.is_none())
         .then(|| json!({"can": flying || s.osd.is_none(), "target": app.gimbal_target.round()}));
     json!({
         "safe": safe,
@@ -454,7 +456,7 @@ fn deck(app: &mut CometaApp) -> Value {
         "force": force,
         "input": input,
         "mode": mode,
-        "photo": camera.then(|| act(t("Foto"), true, None)),
+        "photo": films.then(|| act(t("Foto"), true, None)),
         "record": record,
         "capture": capture,
         "stream": stream,
@@ -605,9 +607,13 @@ fn alerts(app: &mut CometaApp) -> Value {
         Value::Null
     };
     let quiet = app.page_open() || app.demo.is_some() || app.confirm.is_some();
+    // The notice in red already says what that sound is about.
+    let told = |cue: &str| {
+        central.as_ref().is_some_and(|warning| warning.lost) && cue == "Sin respuesta del enlace"
+    };
     let second = if let Some((reason, level)) = control.filter(|_| leads.is_none()) {
         notice(t(reason), "", level)
-    } else if let Some(cue) = app.alerts.recent(now).filter(|_| !quiet) {
+    } else if let Some(cue) = app.alerts.recent(now).filter(|cue| !quiet && !told(cue)) {
         notice(t(cue), "", Tone::Info)
     } else if let Some((title, detail)) = how_to_fly(app) {
         notice(title, detail, Tone::Info)
@@ -1169,7 +1175,10 @@ fn scenes() -> Vec<CometaApp> {
             app.snapshot.osd = None;
             app.snapshot.crsf_gas.confirmed = true;
         }),
-        real(|app| app.snapshot.method = "mavlink".into()),
+        real(|app| {
+            app.snapshot.method = "mavlink".into();
+            app.snapshot.fc_mode = Some("Siguiendo el plan".into());
+        }),
         // Lost: the last place it was seen.
         real(|app| {
             app.snapshot.method = "wifi".into();
@@ -1242,6 +1251,71 @@ mod tests {
         app.snapshot.osd = None;
         app.tracker.seen = None;
         assert_eq!(picture(&mut app)["map"], false, "nobody knows where it is");
+    }
+
+    #[test]
+    fn a_link_only_offers_what_it_can_do() {
+        let mut app = isolated_app();
+        app.snapshot = demo_snapshot();
+        app.snapshot.fc_mode = Some("Posición fija".into());
+        let picture = ["photo", "record", "stream", "vision"];
+        for (method, sees, own) in [
+            ("wifi", true, &["home", "gimbal", "mode", "force"][..]),
+            ("mavlink", false, &["mode", "force"]),
+            ("crsf", false, &[]),
+        ] {
+            app.snapshot.method = method.into();
+            let deck = deck(&mut app);
+            for part in picture {
+                assert_eq!(!deck[part].is_null(), sees, "{method} {part}");
+            }
+            // The way to give it a picture.
+            assert_eq!(!deck["capture"].is_null(), !sees, "{method}");
+            for part in ["home", "gimbal", "mode", "force"] {
+                assert_eq!(
+                    !deck[part].is_null(),
+                    own.contains(&part),
+                    "{method} {part}"
+                );
+            }
+        }
+        app.snapshot.method = "mavlink".into();
+        let mode = &deck(&mut app)["mode"];
+        assert!(mode["sport"].is_null() && mode["label"] == text("Posición fija"));
+    }
+
+    #[test]
+    fn a_mavlink_vehicle_lost_in_flight_still_flies_for_the_pilot() {
+        let mut app = isolated_app();
+        app.snapshot = demo_snapshot();
+        let s = &mut app.snapshot;
+        s.method = "mavlink".into();
+        (s.osd, s.batt, s.link_health) = (None, None, None);
+        (s.flew_this_session, s.land_ready) = (true, false);
+        s.link_age_s = Some(6.);
+        assert!(app.maybe_flying());
+        assert_eq!(link(&app).0, "lost");
+        let deck = deck(&mut app);
+        assert_eq!(deck["main"]["does"], "land");
+        assert!(deck["main"]["can"] == true && deck["force"]["can"] == true);
+        let flight = flight(&mut app);
+        assert!(flight["flying"] == true && !flight["gps"].is_null());
+        let warning = alerts(&mut app)["main"].clone();
+        assert_eq!(warning["title"], fill("Sin datos desde hace ~ s", &[&6]));
+        app.snapshot.stage = Stage::Live;
+        let now = Instant::now();
+        app.alerts
+            .tick(now, &app.snapshot, &app.settings, false, false, false);
+        assert!(app.alerts.recent(now).is_some());
+        assert!(alerts(&mut app)["second"].is_null(), "the same thing twice");
+
+        app.land();
+        let said = app.toasts.back().map(|toast| toast.text.as_str());
+        assert!(said.is_some_and(|said| said.starts_with("Sin enlace")));
+        // Heard again, on the ground: nothing left to land.
+        app.snapshot.flew_this_session = false;
+        app.snapshot.link_age_s = Some(0.1);
+        assert!(!app.maybe_flying() && !app.can_land());
     }
 
     #[test]

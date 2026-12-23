@@ -12,7 +12,7 @@ With no drone, Cometa opens on **Connection**. At the bottom, under **Type of dr
 |---|---|---|
 | **DJI Neo** | Bluetooth and Wi-Fi | Switch it on, put it on the ground and press **Connect** |
 | **BETAFPV** | ELRS (ExpressLRS, a radio control system) radio over USB; video through an HDMI capture card | Choose the radio port and press **Connect** |
-| **MAVLink** | ArduPilot or PX4 | Type the address (`udpin:` or `udpout:`) or pick one, then connect |
+| **MAVLink** | ArduPilot or PX4, on MAVLink 2 | Type the address (`udpin:` or `udpout:`) or pick one, then connect |
 | **Betaflight** | Flight controller over USB, props off | Read-only bench: [USB bench guide](bench.md) |
 | **Simulator** | Nothing | Choose the simulated drone |
 
@@ -66,7 +66,7 @@ There is no return home or height hold. Arming lets the motors spin; disarming s
 
 - Alerts show at the top centre: red is danger, amber is caution.
 - If the video freezes, **K** asks for a full picture.
-- With no camera but with GPS (MAVLink or ELRS), the map takes the place of the picture, follows the drone and draws its track.
+- With no camera but with GPS (MAVLink or ELRS), the map takes the place of the picture, follows the drone and draws its track. The **HDMI** button opens the video of a capture card, and with it come **Record**, **Photo** and **Vision**.
 - With a drone, a capture card or the simulator running, the screen stays on.
 
 **Esc** goes back one step: it closes a dialog, a menu or the viewer. On the ground with a link it opens the menu, in the simulator the pause and in flight it asks. It does not close Cometa. To quit use the window button, **Cmd+Q** or **Alt+F4**, or **Settings › System › Quit Cometa**. In full screen, pages (not the cockpit) also have a button at the top right. With an unsaved route, it asks before quitting.
@@ -105,7 +105,7 @@ These are rehearsals in the simulator: with a drone connected, you keep control.
 
 ### Assistant
 
-Cometa itself answers about weather, airspace, traffic and your flights, sending nothing. With **Add AI** you choose OpenAI, Anthropic, Ollama (on your computer), QDivZero or NaN builders, and see what data goes out. It replies in the language of your question. It cannot act on the flight. To ask by voice, hold **F12**.
+Cometa itself answers about weather, airspace, traffic and your flights, sending nothing. With **Add AI** you choose OpenAI, Anthropic, Ollama (on your computer), QDivZero or NaN builders, and see what data goes out; the AI replies in the language of your question. It cannot act on the flight. To ask by voice, hold **F12**.
 
 ## Settings
 
@@ -156,7 +156,7 @@ The geofence only warns. With **Descend if it leaves**, the drone comes down onc
 | Block | Default | What it does |
 |---|---|---|
 | **ENAIRE flight zones** | all three kinds shown, once downloaded | Spain only: [ENAIRE guide](../ENAIRE.md). Not a flight authorisation |
-| **Your position** | **From the internet connection** on | Sends your IP to ipwho.is or ipapi.co. A USB GNSS receiver also works and, on Windows, its location |
+| **Your position** | **From the internet connection** on | Sends your IP to ipwho.is or ipapi.co. It only tells which town you are in: it centers the map and serves the weather, but measures no distances. For that you need a USB GNSS receiver or, on Windows, its location |
 | **Check the weather** | off | Sends your position, rounded to 1 km, to Open-Meteo |
 | **No take-off in too much wind** | off | DJI Neo only, with recent data of 8 m/s or more. Warns from 5 m/s, or gusts of 6 |
 | **Show other aircraft** | off | [ADS-B guide](../ADSB.md) |

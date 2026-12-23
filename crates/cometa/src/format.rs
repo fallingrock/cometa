@@ -174,7 +174,8 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<War
         }
         return warn(t("Sin mando"), t("Conecta uno y compruébalo con F5."));
     }
-    if s.dry && flying {
+    // A MAVLink vehicle has its own radio or mission: Cometa may be there to watch.
+    if s.dry && flying && s.method != "mavlink" {
         return warn(
             t("Seguro activo con los motores en marcha"),
             t("Pulsa Aterrizar."),
@@ -384,6 +385,8 @@ pub enum MavlinkProfile {
 pub enum MavlinkHold {
     UnvalidatedProfile,
     NoVehicle,
+    /// It answers, but does not say where it is.
+    NoPosition,
     NoStickCapability,
     NoCommandCapability,
 }
@@ -393,7 +396,8 @@ impl MavlinkHold {
     pub fn message(self) -> &'static str {
         match self {
             Self::UnvalidatedProfile => "Perfil sin probar · Solo se leen datos, no se pilota.",
-            Self::NoVehicle => "Aún no hay vehículo · Los mandos siguen bloqueados.",
+            Self::NoVehicle => "No llegan datos recientes del dron · Los mandos siguen bloqueados.",
+            Self::NoPosition => "Aún no envía su posición · Los mandos siguen bloqueados.",
             Self::NoStickCapability => "Este enlace no deja pilotar con las palancas",
             Self::NoCommandCapability => "Este enlace no admite la orden de despegar",
         }
@@ -403,6 +407,7 @@ impl MavlinkHold {
         match self {
             Self::UnvalidatedProfile => "unvalidated_profile",
             Self::NoVehicle => "no_vehicle",
+            Self::NoPosition => "no_position",
             Self::NoStickCapability => "no_stick_capability",
             Self::NoCommandCapability => "no_command_capability",
         }
@@ -478,7 +483,13 @@ pub fn mavlink_leave_safe(
         return Err(MavlinkHold::UnvalidatedProfile);
     }
     if !caps.telemetry || !mavlink_vehicle_live(snap) {
-        return Err(MavlinkHold::NoVehicle);
+        // The driver only names the vehicle while it hears it.
+        let heard = snap.stage == Stage::Live && !snap.serial_hex.is_empty();
+        return Err(if heard && snap.osd.is_none() {
+            MavlinkHold::NoPosition
+        } else {
+            MavlinkHold::NoVehicle
+        });
     }
     if !caps.sticks {
         return Err(MavlinkHold::NoStickCapability);
@@ -635,6 +646,16 @@ mod tests {
         // With the safety on nothing is sent: the pilot sees their own hands.
         snap.dry = true;
         assert_eq!(sticks_view(&snap, None, pushed, false), [1.0; 4]);
+    }
+
+    #[test]
+    fn watching_a_mavlink_vehicle_fly_is_no_reason_to_land_it() {
+        let mut s = demo_snapshot();
+        s.dry = true;
+        let title = warning_message(Some(&s), 12).unwrap().title;
+        assert_eq!(title, "Seguro activo con los motores en marcha");
+        s.method = "mavlink".into();
+        assert_eq!(warning_message(Some(&s), 12), None);
     }
 
     #[test]
@@ -919,6 +940,10 @@ mod tests {
         snap.authority = None;
         snap.session_age_s = Some(30.0);
         assert!(!cold_recovery_required(Some(&snap)));
+        assert_eq!(
+            mavlink_leave_safe("udpout:10.0.0.8:14550", stick_caps(true), &snap),
+            Err(MavlinkHold::NoPosition)
+        );
     }
 
     #[test]

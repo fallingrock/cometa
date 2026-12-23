@@ -333,15 +333,31 @@ pub fn decode_flight_mode(payload: &[u8]) -> Option<String> {
         .then(|| String::from_utf8_lossy(text).into_owned())
 }
 
-/// GPS 0x02: lat/lon en grados, satélites y altitud en metros.
-pub fn decode_gps(payload: &[u8]) -> Option<(f64, f64, u8, f64)> {
+/// GPS 0x02. Speed and course are those of its path over the ground.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GpsFix {
+    pub lat: f64,
+    pub lon: f64,
+    pub speed_ms: f64,
+    pub course_deg: f64,
+    pub alt_m: f64,
+    pub sats: u8,
+}
+
+pub fn decode_gps(payload: &[u8]) -> Option<GpsFix> {
     if payload.len() < 15 {
         return None;
     }
-    let lat = i32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as f64 / 1e7;
-    let lon = i32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]) as f64 / 1e7;
-    let alt = u16::from_be_bytes([payload[12], payload[13]]) as f64 - 1000.0;
-    (lat.abs() <= 90.0 && lon.abs() <= 180.0).then_some((lat, lon, payload[14], alt))
+    let short = |at: usize| f64::from(u16::from_be_bytes([payload[at], payload[at + 1]]));
+    let fix = GpsFix {
+        lat: i32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as f64 / 1e7,
+        lon: i32::from_be_bytes([payload[4], payload[5], payload[6], payload[7]]) as f64 / 1e7,
+        speed_ms: short(8) / 36., // Tenths of km/h.
+        course_deg: (short(10) / 100.).rem_euclid(360.),
+        alt_m: short(12) - 1000.,
+        sats: payload[14],
+    };
+    (fix.lat.abs() <= 90.0 && fix.lon.abs() <= 180.0).then_some(fix)
 }
 
 /// Posición de un eje normalizado (-1..1) al valor CRSF de 11 bits.
@@ -475,8 +491,19 @@ mod tests {
 
     #[test]
     fn gps_heading_is_not_altitude() {
-        let p = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x23, 0x28, 0x04, 0x1a, 12];
-        assert_eq!(decode_gps(&p), Some((0.0, 0.0, 12, 50.0)));
+        // 36.0 km/h towards 90.00°, at 50 m.
+        let p = [
+            0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0x68, 0x23, 0x28, 0x04, 0x1a, 12,
+        ];
+        let fix = GpsFix {
+            lat: 0.,
+            lon: 0.,
+            speed_ms: 10.,
+            course_deg: 90.,
+            alt_m: 50.,
+            sats: 12,
+        };
+        assert_eq!(decode_gps(&p), Some(fix));
     }
 
     #[test]

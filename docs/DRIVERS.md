@@ -61,7 +61,7 @@ La radio y el vídeo son dos cosas separadas en **Conexión › BETAFPV**; la ap
 - Elige la **Radio**; en **Radio y armado** están el **Canal de armado** y la **Velocidad del puerto**. Pulsa **Conectar**. Si el puerto es una controladora, Cometa te manda a **Betaflight**.
 - **Probar el mando sin transmitir** enseña lo que se enviaría, sin enviar nada.
 - La sesión arranca sin control. Se aceptan tramas entrantes válidas de actitud, batería, GPS y enlace; el eco de los canales propios y el ruido no cuentan.
-- Actitud, GPS y batería caducan por separado. La altitud del GPS se muestra como altitud, no como altura sobre el despegue.
+- Actitud, GPS y batería caducan por separado. La altitud del GPS se muestra como altitud, no como altura sobre el despegue. Del GPS salen también la velocidad y el rumbo de avance (a partir de 1 m/s). No dice dónde está la casa, así que no hay distancia.
 - Activar el control exige confirmación, telemetría reciente, la controladora lista para armar, gas abajo del todo, el resto centrado y botones sueltos. Si cambia o desaparece el mando, hay que volver a confirmar.
 - Betaflight indica el desarmado con un asterisco al final del modo de vuelo (trama `0x21`). Tras armar, dos avisos recientes de desarmado bajan el canal de armado y el gas. Si el armado inicial no llega, se espera 1,5 s. El silencio no cuenta como desarmado.
 - El armado, el gas progresivo, **Gas mínimo** y **LB + RB** se explican en [primer-vuelo.md](primer-vuelo.md#elrs-armado-y-gas).
@@ -104,10 +104,14 @@ Se intenta 1080p o 720p a 60, 59,94, 50, 30 o 29,97 fps antes que los valores pr
 ## MAVLink (ArduPilot / PX4)
 
 - En **Conexión › MAVLink**, escribe la **Dirección** o usa **DroneBridge** (`udpout:<ip>:14550`) o **Simulador SITL** (`udpin:0.0.0.0:14550`). Con otra dirección hay telemetría, pero no control.
-- La sesión arranca con el seguro puesto. Para quitarlo hacen falta una de esas dos direcciones y telemetría reciente del vehículo. Si falta la entrada fiable, vuelve al seguro.
-- Con el seguro puesto no salen ejes ni armado. El desarmado nunca se bloquea y el aterrizaje solo se pide con motores en marcha.
+- Solo **MAVLink 2**. Si el vehículo habla MAVLink 1, Conexión lo dice: en ArduPilot, pon `SERIALx_PROTOCOL` en 2; en PX4, `MAV_PROTO_VER` en 2.
+- Un ArduPilot recién instalado solo manda su baliza. A los 2 s Cometa pide los datos que no llegan (`MAV_CMD_SET_MESSAGE_INTERVAL`: actitud, posición, estado, GPS, aterrizado o en vuelo y punto de casa) y lo repite cada 5 s mientras falte alguno, también con el seguro puesto. No cambia parámetros ni se guarda en el dron. ArduPilot anterior a la 4.0 no lo admite.
+- La sesión arranca con el seguro puesto. Para quitarlo hacen falta una de esas dos direcciones y telemetría reciente del vehículo, con su posición. Si falta la entrada fiable, vuelve al seguro.
+- Con el seguro puesto no salen ejes ni armado. El desarmado nunca se bloquea y el aterrizaje solo se pide con motores en marcha: basta con que la baliza lo diga, aunque no llegue la posición. **Aterrizar ya** manda la misma orden que **Aterrizar** (`NAV_LAND`).
 - Tras 0,25 s de neutro los ejes salen como `MANUAL_CONTROL`. Armar y despegar son órdenes explícitas.
-- Aterrizar o desarmar sustituye a la operación en curso y se reenvía cada segundo, hasta 5 veces, hasta que se acepta o la telemetría lo confirma. Si el enlace se corta un momento, espera hasta 10 s. Perder el mando no la cancela.
+- Aterrizar o desarmar sustituye a la operación en curso y se reenvía cada segundo, hasta 5 veces, hasta que se acepta o la telemetría lo confirma. Si el enlace se corta, espera hasta 10 s; si caduca, lo dice. Perder el mando no la cancela.
+- Perder el enlace en vuelo avisa con sonido, enseña la última posición y deja **Aterrizar** a mano.
+- Junto al nombre sale el modo del autopiloto, con PX4 y con los multirrotores de ArduPilot. Sus aviones, vehículos de tierra y barcos numeran los modos de otra manera y salen sin nombre.
 - El aterrizaje por batería o geocerca silencia los ejes; si el autopiloto lo rechaza o no lo confirma, vuelven tras 0,25 s de neutro.
 - Subir una misión exige el vehículo en tierra y desarmado. Se envía antes la velocidad de crucero (`DO_CHANGE_SPEED`); en ArduPilot, además, el elemento de casa. La geocerca no se sube.
 

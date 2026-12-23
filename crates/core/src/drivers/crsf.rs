@@ -1264,14 +1264,20 @@ fn ingest(shared: &Arc<Shared>, pkt: &crsf::Packet) -> bool {
             });
         }
         crsf::TYPE_GPS => {
-            let Some((lat, lon, sats, alt)) = crsf::decode_gps(&pkt.payload) else {
+            let Some(fix) = crsf::decode_gps(&pkt.payload) else {
                 return false;
             };
+            s.speed_ms = Some(fix.speed_ms);
+            // The course of something that stands still is noise.
+            s.heading_deg = (fix.speed_ms >= 1.).then_some(fix.course_deg);
             let osd = s.osd.get_or_insert_with(neutral_osd);
-            osd.lat = lat;
-            osd.lon = lon;
-            osd.sats = sats;
-            osd.height_m = alt;
+            let (east, north) = fix.course_deg.to_radians().sin_cos();
+            osd.vgx = fix.speed_ms * north;
+            osd.vgy = fix.speed_ms * east;
+            osd.lat = fix.lat;
+            osd.lon = fix.lon;
+            osd.sats = fix.sats;
+            osd.height_m = fix.alt_m;
             osd.height_ref = crate::flight::AltitudeReference::Unknown;
             osd.amsl_m = None;
         }
@@ -1365,6 +1371,10 @@ impl TelemetryAge {
         if age(self.battery).is_none_or(|dt| dt > LINK_GONE) {
             s.batt = None;
         }
+        if !gps {
+            s.speed_ms = None;
+            s.heading_deg = None;
+        }
         if !gps && attitude.is_none() {
             s.osd = None;
         } else if let Some(osd) = &mut s.osd {
@@ -1375,6 +1385,8 @@ impl TelemetryAge {
                 osd.height_ref = crate::flight::AltitudeReference::Unknown;
                 osd.amsl_m = None;
                 osd.sats = 0;
+                osd.vgx = 0.0;
+                osd.vgy = 0.0;
             }
             if attitude.is_none() {
                 osd.pitch = 0.0;
@@ -1983,6 +1995,39 @@ mod tests {
         s.set_dry(true);
         s.request_land();
         assert!(s.shared.controls.lock().unwrap().pending.is_empty());
+    }
+
+    #[test]
+    fn crsf_gps_brings_the_speed_and_the_course_while_it_is_fresh() {
+        let s = session();
+        let fly = |speed: u16| {
+            let mut payload = vec![0; 15];
+            payload[8..10].copy_from_slice(&speed.to_be_bytes());
+            payload[10..12].copy_from_slice(&27_000u16.to_be_bytes());
+            payload[14] = 12;
+            let ftype = crsf::TYPE_GPS;
+            assert!(ingest(&s.shared, &crsf::Packet { ftype, payload }));
+            s.shared.snapshot.lock().unwrap().clone()
+        };
+        let snap = fly(360);
+        assert_eq!((snap.speed_ms, snap.heading_deg), (Some(10.), Some(270.)));
+        let osd = snap.osd.unwrap();
+        assert!(osd.vgx.abs() < 1e-9 && (osd.vgy + 10.).abs() < 1e-9);
+        // Standing still it points nowhere.
+        assert_eq!(fly(7).heading_deg, None);
+
+        let now = Instant::now();
+        let sensors = |age| TelemetryAge {
+            gps: Some(now - age),
+            attitude: Some(now),
+            ..Default::default()
+        };
+        let mut snap = fly(360);
+        sensors(LINK_GONE).expire(&mut snap, now);
+        assert_eq!(snap.speed_ms, Some(10.));
+        sensors(LINK_GONE + Duration::from_millis(1)).expire(&mut snap, now);
+        assert_eq!((snap.speed_ms, snap.heading_deg), (None, None));
+        assert_eq!(snap.osd.unwrap().vgy, 0.);
     }
 
     #[test]

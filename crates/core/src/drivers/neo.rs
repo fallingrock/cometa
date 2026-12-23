@@ -193,7 +193,8 @@ pub struct Snapshot {
     pub csv_active: bool,
     pub pilot_descent_age_s: Option<f64>,
     pub descent_timeout_age_s: Option<f64>,
-    /// ELRS + Betaflight: the FC's flight-mode text (CRSF 0x21), fresh or None.
+    /// Fresh or None. ELRS + Betaflight: the FC's own text (CRSF 0x21). MAVLink:
+    /// the name of the mode, in Spanish like the rest of the texts.
     pub fc_mode: Option<String>,
     /// Manual CRSF throttle, independent of the radio's physical stick position.
     pub crsf_gas: super::crsf::GasStatus,

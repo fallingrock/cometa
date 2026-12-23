@@ -12,7 +12,7 @@ Sin dron, Cometa abre en **Conexión**. Abajo, en **Tipo de dron**, elige el tuy
 |---|---|---|
 | **DJI Neo** | Bluetooth y Wi-Fi | Enciéndelo, ponlo en el suelo y pulsa **Conectar** |
 | **BETAFPV** | Radio ELRS (ExpressLRS, un sistema de radiocontrol) por USB; vídeo por capturadora HDMI | Elige el puerto de la radio y pulsa **Conectar** |
-| **MAVLink** | ArduPilot o PX4 | Escribe la dirección (`udpin:` o `udpout:`) o elige una y conecta |
+| **MAVLink** | ArduPilot o PX4, con MAVLink 2 | Escribe la dirección (`udpin:` o `udpout:`) o elige una y conecta |
 | **Betaflight** | Controladora por USB, sin hélices | Banco de solo lectura: [guía del banco USB](banco-usb.md) |
 | **Simulador** | Nada | Elige el dron simulado |
 
@@ -66,7 +66,7 @@ No hay vuelta a casa ni control de altura. Armar es permitir que giren los motor
 
 - Los avisos salen arriba, en el centro: rojo es peligro y ámbar precaución.
 - Si el vídeo se detiene, **K** pide una imagen completa.
-- Sin cámara y con GPS (MAVLink o ELRS), el mapa ocupa el sitio de la imagen, sigue al dron y dibuja su recorrido.
+- Sin cámara y con GPS (MAVLink o ELRS), el mapa ocupa el sitio de la imagen, sigue al dron y dibuja su recorrido. El botón **HDMI** abre el vídeo de una capturadora; con él salen **Grabar**, **Foto** y **Visión**.
 - Con un dron, una capturadora o el simulador en marcha, la pantalla no se apaga.
 
 **Esc** vuelve un paso: cierra un diálogo, un menú o el visor. En tierra con enlace abre el menú, en el simulador la pausa y en vuelo pregunta. No cierra Cometa. Para salir usa el botón de la ventana, **Cmd+Q** o **Alt+F4**, o **Ajustes › Sistema › Salir de Cometa**. A pantalla completa, las páginas (no la cabina) tienen además un botón arriba a la derecha. Si tienes una ruta sin guardar, pregunta antes de salir.
@@ -105,7 +105,7 @@ Son ensayos en el simulador: con un dron conectado, el control sigue siendo tuyo
 
 ### Asistente
 
-Cometa contesta aquí mismo lo del tiempo, el espacio aéreo, el tráfico y tus vuelos, sin enviar nada. Con **Añadir IA** eliges OpenAI, Anthropic, Ollama (en tu equipo), QDivZero o NaN builders, y ves qué datos se envían. Contesta en el idioma de la pregunta. No puede actuar sobre el vuelo. Para preguntar hablando, mantén **F12**.
+Cometa contesta aquí mismo lo del tiempo, el espacio aéreo, el tráfico y tus vuelos, sin enviar nada. Con **Añadir IA** eliges OpenAI, Anthropic, Ollama (en tu equipo), QDivZero o NaN builders, y ves qué datos se envían; la IA contesta en el idioma de la pregunta. No puede actuar sobre el vuelo. Para preguntar hablando, mantén **F12**.
 
 ## Ajustes
 
@@ -156,7 +156,7 @@ La geocerca solo avisa. Con **Bajar si se sale**, baja el dron cuando pasa un 20
 | Apartado | Por defecto | Qué hace |
 |---|---|---|
 | **Zonas de vuelo de ENAIRE** | se muestran las tres clases, cuando las descargas | [Guía de ENAIRE](ENAIRE.md). No es una autorización de vuelo |
-| **Tu posición** | **Por la conexión a internet** encendido | Envía tu IP a ipwho.is o ipapi.co. También vale un receptor GNSS por USB y, en Windows, su ubicación |
+| **Tu posición** | **Por la conexión a internet** encendido | Envía tu IP a ipwho.is o ipapi.co. Solo dice en qué ciudad estás: centra el mapa y sirve para el tiempo, pero no mide distancias. Para eso hace falta un receptor GNSS por USB o, en Windows, su ubicación |
 | **Consultar el tiempo** | apagado | Envía a Open-Meteo tu posición redondeada a 1 km |
 | **No despegar con demasiado viento** | apagado | Solo DJI Neo, con datos recientes de 8 m/s o más. Avisa desde 5 m/s, o rachas de 6 |
 | **Mostrar otros aviones** | apagado | [Guía de ADS-B](ADSB.md) |

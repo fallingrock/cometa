@@ -13,9 +13,7 @@ export function Num({ value, class: cls }: { value: string; class?: string }) {
           // biome-ignore lint/suspicious/noArrayIndexKey: the position is the identity of a digit
           key={i}
           aria-hidden="true"
-          class={
-            NARROW.includes(char) ? 'p' : SIGN.includes(char) ? 's' : /\d|—/.test(char) ? undefined : 'w'
-          }
+          class={NARROW.includes(char) ? 'p' : SIGN.includes(char) ? 's' : /\d/.test(char) ? undefined : 'w'}
         >
           {char}
         </i>

@@ -4587,11 +4587,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "force": null,
       "input": null,
       "mode": null,
-      "photo": {
-        "label": "Foto",
-        "can": true,
-        "why": null
-      },
+      "photo": null,
       "record": null,
       "capture": {
         "label": "HDMI",
@@ -4600,12 +4596,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "on": false
       },
       "stream": null,
-      "vision": {
-        "label": "Visión",
-        "can": true,
-        "why": null,
-        "on": false
-      },
+      "vision": null,
       "gimbal": null
     },
     {
@@ -4627,11 +4618,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "force": null,
       "input": null,
       "mode": null,
-      "photo": {
-        "label": "Foto",
-        "can": true,
-        "why": null
-      },
+      "photo": null,
       "record": null,
       "capture": {
         "label": "HDMI",
@@ -4640,12 +4627,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "on": false
       },
       "stream": null,
-      "vision": {
-        "label": "Visión",
-        "can": true,
-        "why": null,
-        "on": false
-      },
+      "vision": null,
       "gimbal": null
     },
     {
@@ -4663,11 +4645,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "kind": "primary"
       },
       "arm": null,
-      "home": {
-        "label": "Volver a casa",
-        "can": false,
-        "why": "Volver a casa no está disponible con este dron"
-      },
+      "home": null,
       "force": {
         "label": "Aterrizar ya",
         "can": true,
@@ -4675,40 +4653,22 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "input": null,
       "mode": {
-        "label": "Modo normal",
-        "can": true,
-        "why": "Gas al 0 %",
-        "sport": false
-      },
-      "photo": {
-        "label": "Foto",
-        "can": true,
-        "why": null
-      },
-      "record": {
-        "label": "Grabar",
+        "label": "Siguiendo el plan",
         "can": true,
         "why": null,
-        "on": false,
-        "since": null
+        "sport": null
       },
-      "capture": null,
-      "stream": {
-        "label": "Emitir",
+      "photo": null,
+      "record": null,
+      "capture": {
+        "label": "HDMI",
         "can": true,
-        "why": "Simulación local",
+        "why": "Vídeo externo",
         "on": false
       },
-      "vision": {
-        "label": "Visión",
-        "can": true,
-        "why": null,
-        "on": false
-      },
-      "gimbal": {
-        "can": true,
-        "target": 0
-      }
+      "stream": null,
+      "vision": null,
+      "gimbal": null
     },
     {
       "safe": {
@@ -5699,15 +5659,13 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "gps": {
         "satellites": 0,
-        "tone": "ok",
-        "home": "Punto de casa fijado"
+        "tone": "ok"
       },
       "heightLabel": "Altitud",
       "readings": [
         "throttle",
         "height",
-        "speed",
-        "distance"
+        "speed"
       ]
     },
     {
@@ -5730,8 +5688,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "gps": null,
       "heightLabel": "Altitud",
       "readings": [
-        "throttle",
-        "climb"
+        "throttle"
       ]
     },
     {
@@ -5753,8 +5710,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "gps": {
         "satellites": 0,
-        "tone": "ok",
-        "home": "Punto de casa fijado"
+        "tone": "ok"
       },
       "heightLabel": "Altura",
       "readings": [
@@ -5783,8 +5739,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "gps": {
         "satellites": 0,
-        "tone": "warn",
-        "home": "Sin punto de casa"
+        "tone": "warn"
       },
       "heightLabel": "Altura",
       "readings": [
@@ -5813,8 +5768,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "gps": {
         "satellites": 0,
-        "tone": "ok",
-        "home": "Punto de casa fijado"
+        "tone": "ok"
       },
       "heightLabel": "Altura",
       "readings": [
@@ -5843,8 +5797,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "gps": {
         "satellites": 0,
-        "tone": "idle",
-        "home": "Punto de casa fijado"
+        "tone": "idle"
       },
       "heightLabel": "Altura",
       "readings": [
@@ -5921,8 +5874,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       },
       "gps": {
         "satellites": 0,
-        "tone": "ok",
-        "home": "Punto de casa fijado"
+        "tone": "ok"
       },
       "heightLabel": "Altura",
       "readings": [
@@ -11065,12 +11017,13 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         {
           "kind": "last",
           "turn": null,
-          "label": "Visto por última vez: 0-0-0 0:0",
+          "label": "",
           "stale": true,
           "at": [
             0,
             0
-          ]
+          ],
+          "when": 0
         }
       ],
       "trail": []

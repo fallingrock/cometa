@@ -254,6 +254,16 @@ fn studio_pad_never_shares_axes_or_buttons_with_a_physical_session() {
         press(&mut app, buttons);
     }
     assert!(out.said().is_empty());
+    // A question over the map is answered with A and B, whoever is on the link.
+    app.snapshot = cometa_core::demo::demo_snapshot();
+    app.request_exit();
+    assert!(app.confirm.is_some() && app.map_studio.open);
+    press(&mut app, XINPUT_B);
+    let steered = out.said();
+    assert!(
+        steered.iter().any(|line| line.contains("back")),
+        "{steered:?}"
+    );
 }
 
 #[cfg(debug_assertions)]

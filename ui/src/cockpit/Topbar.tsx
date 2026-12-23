@@ -103,9 +103,10 @@ function Status() {
 }
 
 export function Topbar() {
-  const { name, link, source } = slice('flight').value
+  const { name, link, source, gps } = slice('flight').value
   const { mode } = slice('deck').value
   const unseen = slice('view').value.unseen
+  const told = mode?.sport === null && !link.text ? mode.label : ''
   const dot = source === 'sim' || source === 'clip' ? 'info' : link.tone
   return (
     <header class="absolute inset-x-3 top-3 z-20 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
@@ -122,8 +123,10 @@ export function Topbar() {
         </button>
         <div class={cx(PLATE, 'min-w-0 gap-2.5 pr-1.5 pl-3.5 tight:gap-1.5 tight:pl-2.5', !mode && 'pr-3.5')}>
           <span class={cx('size-1.75 shrink-0 rotate-45', FILL[dot])} aria-hidden="true" />
-          <span class="truncate">{link.text || name}</span>
-          {mode && (
+          {/* The mode of the autopilot says more than the name of its link. */}
+          <span class={cx('truncate', told && 'max-[700px]:sr-only')}>{link.text || name}</span>
+          {told && <span class="truncate px-2.5 text-paper-2 text-sm tight:px-1.5">{told}</span>}
+          {mode && mode.sport !== null && (
             <button
               type="button"
               aria-pressed={mode.sport}
@@ -142,7 +145,8 @@ export function Topbar() {
           )}
         </div>
       </div>
-      <Heading />
+      {/* Without a position nobody says where it points. */}
+      {gps ? <Heading /> : <span />}
       <Status />
     </header>
   )

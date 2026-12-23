@@ -1389,7 +1389,9 @@ impl CometaApp {
             self.pad_check = None;
         }
         // A real aircraft on the link reads these buttons too: they never move the map.
-        if (self.map_studio.open && self.map_pad_reserved()) || !self.keys.focused {
+        // A question over it does listen to them.
+        let map = self.map_studio.open && self.confirm.is_none();
+        if (map && self.map_pad_reserved()) || !self.keys.focused {
             let _ = self.controller.drain_dpad();
             return;
         }
@@ -1705,8 +1707,10 @@ impl CometaApp {
         format::in_link(self.snapshot.stage) || self.demo.is_some()
     }
 
+    /// The motors run. A MAVLink vehicle lost in flight sends nothing to say so:
+    /// it flies until it is heard again.
     fn flying(&self) -> bool {
-        self.snapshot.motors_running()
+        self.snapshot.motors_running() || (self.is_mavlink() && self.snapshot.flew_this_session)
     }
 
     /// Actualizar con el dron enlazado o en vuelo no: el reinicio corta el enlace.
@@ -1812,9 +1816,19 @@ impl CometaApp {
             // control armado, Stage::Live, gas mínimo y resto de ejes centrados.
             return self.snapshot.land_ready;
         }
-        // Neo y MAVLink: solo hay algo que aterrizar si el OSD dice motores o
-        // en aire. SEGURO no cancela un descenso con motores positivos.
-        self.snapshot.stage == Stage::Live && self.snapshot.motors_running()
+        // Neo y MAVLink: solo hay algo que aterrizar con motores en marcha o en
+        // aire. SEGURO no cancela un descenso con motores positivos.
+        self.snapshot.stage == Stage::Live && self.flying()
+    }
+
+    /// Out of reach nothing on the screen would answer the press.
+    fn say_if_the_landing_waits(&mut self) {
+        if self.is_mavlink() && !self.snapshot.land_ready {
+            self.toast(
+                "Sin enlace · Si vuelve en menos de 10 s, recibirá la orden de aterrizar",
+                Tone::Warn,
+            );
+        }
     }
 
     // ------------------------------------------------------------------
@@ -2252,6 +2266,7 @@ impl CometaApp {
             return;
         }
         self.controller.request_land();
+        self.say_if_the_landing_waits();
         self.controller.gamepad.rumble(0.6, 160);
     }
 
@@ -2274,6 +2289,7 @@ impl CometaApp {
             return;
         }
         self.controller.request_force_land();
+        self.say_if_the_landing_waits();
         self.controller.gamepad.rumble(1.0, 320);
     }
 
@@ -6779,11 +6795,12 @@ pub(crate) mod interaction {
         app.snapshot.method = "mavlink".into();
         app.request_dry(false);
         assert!(app.dry && app.snapshot.dry);
-        assert!(
-            app.current_toast()
-                .is_some_and(|(text, _)| text.contains("vehículo") || text.contains("validar")),
-            "sin vehículo o sin perfil no sale de SEGURO"
-        );
+        let why = app
+            .mavlink_leave_block()
+            .expect("sin vehículo no sale de SEGURO");
+        assert!(app
+            .current_toast()
+            .is_some_and(|(text, _)| text == why.message()));
     }
 
     struct RejectTakeoff {

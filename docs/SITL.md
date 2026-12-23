@@ -4,9 +4,9 @@
 
 ## Alcance
 
-El vehículo simulado de las pruebas de MAVLink intercambia mensajes por UDP local. Comprueban la telemetría, las respuestas a órdenes, la transferencia de misiones en tierra y el cierre de sesión. Con el seguro puesto, el simulador recibe mensajes de presencia, pero ni ejes de mando ni peticiones de armado. Otra prueba comprueba que las peticiones de armado respetan las comprobaciones del autopiloto.
+El vehículo simulado de las pruebas de MAVLink intercambia mensajes por UDP local. Comprueban la telemetría, las respuestas a órdenes, la transferencia de misiones en tierra y el cierre de sesión. Con el seguro puesto, el simulador recibe mensajes de presencia y peticiones de telemetría, pero ni ejes de mando ni peticiones de armado. Otra prueba comprueba que las peticiones de armado respetan las comprobaciones del autopiloto.
 
-El primer mensaje de presencia válido fija dirección IP, puerto, sistema y componente para esa sesión. El componente 68 de DroneBridge no cuenta como vehículo. Los mensajes salientes pasan por una lista blanca. La geocerca no se sube. Las pruebas mezclan emisores locales y respuestas ajenas, simulan una pérdida y comprueban el cierre durante una transferencia. Tras perder la presencia se descartan las muestras y las operaciones pendientes y la sesión vuelve al seguro. Con `udpout`, la estación anuncia su puerto local al destino.
+El primer mensaje de presencia válido fija dirección IP, puerto, sistema y componente para esa sesión. El componente 68 de DroneBridge no cuenta como vehículo. Los mensajes salientes pasan por una lista blanca. La geocerca no se sube. Las pruebas mezclan emisores locales y respuestas ajenas, simulan una pérdida y comprueban el cierre durante una transferencia. Tras perder la presencia se descartan las muestras y las operaciones pendientes, salvo aterrizar y desarmar, y la sesión vuelve al seguro. Con `udpout`, la estación anuncia su puerto local al destino.
 
 Este filtro no autentica al emisor. Una respuesta sin identificador de transacción puede ser ambigua si se repite la misma operación. Una transferencia aceptada no demuestra que el vehículo haya ejecutado la misión.
 

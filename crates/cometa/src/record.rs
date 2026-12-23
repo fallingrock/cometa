@@ -119,12 +119,10 @@ pub(crate) fn reading(s: &Snapshot, external: bool, time: f64) -> crate::mission
     } else {
         AltitudeReference::Unknown
     };
-    sample.speed = s.speed_ms;
-    sample.yaw = s.heading_deg.filter(|_| {
-        !crsf
-            || s.osd_age_s
-                .is_some_and(|age| current_measurement(Some(age)))
-    });
+    // Over ELRS both come with the position.
+    let moving = !crsf || gps_current;
+    sample.speed = s.speed_ms.filter(|_| moving);
+    sample.yaw = s.heading_deg.filter(|_| moving);
     sample.sanitize();
     sample
 }
@@ -152,7 +150,8 @@ fn picture_reading(s: &Snapshot, external: bool, lag_s: f64) -> Option<FrameRead
     };
     let osd_known = known_at_frame(s.osd_age_s);
     // The Neo carries GPS with its OSD. CRSF has separate sensors.
-    if !known_at_frame(s.gps_age_s.or(if crsf { None } else { s.osd_age_s })) {
+    let fix_known = known_at_frame(s.gps_age_s.or(if crsf { None } else { s.osd_age_s }));
+    if !fix_known {
         sample.gps = None;
         sample.sats = None;
     }
@@ -161,9 +160,11 @@ fn picture_reading(s: &Snapshot, external: bool, lag_s: f64) -> Option<FrameRead
         sample.batt_mv = None;
     }
     if !osd_known {
-        sample.yaw = None;
         sample.altitude = None;
         sample.altitude_ref = AltitudeReference::Unknown;
+    }
+    if !(if crsf { fix_known } else { osd_known }) {
+        sample.yaw = None;
         sample.speed = None;
     }
     let rx_age_s = s
@@ -864,13 +865,13 @@ mod tests {
             (Some(cometa_core::demo::START), Some(14))
         );
         assert!(fix_only.battery.is_none() && fix_only.batt_mv.is_none());
-        assert!(fix_only.yaw.is_none() && fix_only.altitude.is_none());
+        assert!(fix_only.yaw.is_some() && fix_only.altitude.is_none());
         s.osd_age_s = Some(0.025);
         s.battery_age_s = Some(0.6);
         s.gps_age_s = Some(1.01);
         let other = reading(&s, true, 13.);
         assert!(other.gps.is_none() && other.sats.is_none());
-        assert_eq!((other.battery, other.yaw), (Some(100.), Some(275.)));
+        assert_eq!((other.battery, other.yaw), (Some(100.), None));
     }
 
     #[test]

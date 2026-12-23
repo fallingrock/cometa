@@ -66,7 +66,7 @@ export interface Flight {
   flying: boolean
   airborne: number | null
   battery: { percent: number | null; volts: number | null; tone: Tone; stale: boolean } | null
-  gps: { satellites: number | null; tone: Tone; home: string } | null
+  gps: { satellites: number | null; tone: Tone } | null
   /** «Altura» over the take-off point, «Altitud» by GPS. */
   heightLabel: string
   /** The figures this aircraft can give, in order. */
@@ -116,7 +116,8 @@ export interface Deck {
   /** «Aterrizar ya», held for a second. */
   force: Act | null
   input: (Act & { now: 'pad' | 'keys' }) | null
-  mode: (Act & { sport: boolean }) | null
+  /** `sport: null`: the mode of an autopilot, which Cometa reads and does not change. */
+  mode: (Act & { sport: boolean | null }) | null
   photo: Act | null
   record: (Act & { on: boolean; since: number | null }) | null
   capture: (Act & { on: boolean }) | null
@@ -211,6 +212,8 @@ export interface Spot {
   turn: number | null
   label: string
   stale: boolean
+  /** When it was last seen, in an earlier flight. */
+  when?: number | null
 }
 
 /** Everyone in degrees, longitude first, for the large maps. */

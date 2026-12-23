@@ -39,7 +39,13 @@ const off = has('off')
 const lost = has('lost')
 const whoop = has('whoop')
 const mav = has('mav')
+/** These links bring no picture of their own: it comes through HDMI, if at all. */
+const pilotOnly = whoop || mav
+const grabbing = has('capture') || (whoop && !has('novideo'))
+const blind = pilotOnly && !grabbing
 const flying = !ground && !off
+/** Without a link there are no figures: the core sends none that is old. */
+const told = <T>(value: T) => (lost ? null : value)
 
 export const state: Slices = {
   view: {
@@ -64,21 +70,23 @@ export const state: Slices = {
       : { stage: 'live', text: '', tone: 'ok', age: '12 ms' },
     flying,
     airborne: flying ? 134 : null,
-    battery: whoop
-      ? { percent: null, volts: 3.92, tone: 'ok', stale: false }
-      : { percent: has('low') ? 18 : 74, volts: 7.6, tone: has('low') ? 'warn' : 'ok', stale: lost },
-    gps: whoop ? null : { satellites: 14, tone: 'ok', home: 'Punto de casa fijado' },
+    battery: lost
+      ? { percent: null, volts: null, tone: 'idle', stale: true }
+      : whoop
+        ? { percent: null, volts: 3.92, tone: 'ok', stale: false }
+        : { percent: has('low') ? 18 : 74, volts: 7.6, tone: has('low') ? 'warn' : 'ok', stale: false },
+    gps: whoop ? null : { satellites: mav ? told(14) : 14, tone: lost ? 'idle' : 'ok' },
     heightLabel: 'Altura',
-    readings: whoop ? ['throttle', 'climb'] : ['height', 'speed', 'climb', 'distance'],
+    readings: whoop ? ['throttle'] : ['height', 'speed', 'climb', 'distance'],
   },
   motion: {
     roll: 0,
     pitch: 0,
-    heading: 319,
-    height: ground ? 0 : 20.6,
-    speed: ground ? 0 : 18.7,
-    climb: ground ? 0 : 0.4,
-    distance: ground ? 0 : 136,
+    heading: told(319),
+    height: told(ground ? 0 : 20.6),
+    speed: told(ground ? 0 : 18.7),
+    climb: told(ground ? 0 : 0.4),
+    distance: told(ground ? 0 : 136),
     sticks: ground ? [0, 0, 0, 0] : [0, 0.45, 0.2, 0],
     gimbal: -15,
     throttle: 42,
@@ -106,16 +114,20 @@ export const state: Slices = {
         : whoop
           ? { ...act('Gas mínimo'), does: 'land', kind: 'warn' }
           : { ...act('Aterrizar'), does: 'land', kind: 'primary' },
-    home: ground || whoop ? null : act('Volver a casa'),
+    home: ground || pilotOnly ? null : act('Volver a casa'),
     force: ground || whoop ? null : act('Aterrizar ya'),
     input: ground && !whoop ? { ...act('Mando'), now: 'pad' } : null,
-    mode: whoop || mav ? null : { ...act('Modo normal'), sport: false },
-    photo: act('Foto'),
-    record: { ...act('Grabar'), on: has('rec'), since: has('rec') ? 42 : null },
-    capture: has('capture') ? { ...act('HDMI'), on: true } : null,
+    mode: whoop
+      ? null
+      : mav
+        ? told({ ...act('Siguiendo el plan'), sport: null })
+        : { ...act('Modo normal'), sport: false },
+    photo: blind ? null : act('Foto'),
+    record: blind ? null : { ...act('Grabar'), on: has('rec'), since: has('rec') ? 42 : null },
+    capture: pilotOnly || grabbing ? { ...act('HDMI'), on: grabbing } : null,
     stream: has('stream') ? { ...act('Emitiendo'), on: true } : null,
-    vision: { ...act('Visión'), on: has('vision') },
-    gimbal: whoop || mav ? null : { can: !ground, target: -15 },
+    vision: blind ? null : { ...act('Visión'), on: has('vision') },
+    gimbal: pilotOnly ? null : { can: !ground, target: -15 },
   },
   hold: has('hold') ? 0.6 : 0,
   alerts: {

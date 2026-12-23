@@ -10,7 +10,7 @@ use crate::i18n::text;
 use cometa_core::bench::Phase;
 use cometa_core::crsf::{BAUD_ALT, BAUD_DEFAULT};
 use cometa_core::demo_sim::SimProfile;
-use cometa_core::drivers::{capture, crsf};
+use cometa_core::drivers::{capture, crsf, mavlink};
 use serde_json::{json, Value};
 
 pub(crate) const ZONE: Zone = Zone {
@@ -367,15 +367,33 @@ fn problem(app: &CometaApp, family: Family, stage: &str) -> Value {
             Tone::Info,
         ),
         (Family::Fpv, "live") => radio_note(app),
+        (Family::Mav, "connecting") if s.status_text == mavlink::OLD_PROTOCOL => notice(
+            t("El vehículo habla MAVLink 1"),
+            t("Cometa necesita MAVLink 2. En ArduPilot, pon SERIALx_PROTOCOL en 2; en PX4, MAV_PROTO_VER en 2."),
+            Tone::Warn,
+        ),
         (Family::Mav, "connecting") => notice(
-            t("Esperando al vehículo"),
-            t("Sale solo en cuanto llegue su primer latido."),
+            t("El vehículo aún no responde"),
+            t("Enciéndelo y comprueba la dirección. Conecta solo en cuanto responde."),
             Tone::Info,
         ),
+        (Family::Mav, "live") if link(app).0 == "lost" => {
+            let lost = text(&s.status_text);
+            let (title, detail) = split(&lost);
+            notice(title, detail, Tone::Danger)
+        }
         (Family::Mav, "live") => {
-            let hold = app.mavlink_leave_block().filter(|_| app.dry);
-            let hold = hold.map(|hold| text(hold.message()));
-            hold.map_or(Value::Null, |why| notice(&why, "", Tone::Warn))
+            let Some(hold) = app.mavlink_leave_block().filter(|_| app.dry) else {
+                return Value::Null;
+            };
+            // Every vehicle goes through this one while it connects.
+            let level = match hold {
+                format::MavlinkHold::NoPosition => Tone::Info,
+                _ => Tone::Warn,
+            };
+            let why = text(hold.message());
+            let (title, detail) = split(&why);
+            notice(title, detail, level)
         }
         _ => Value::Null,
     }
@@ -959,6 +977,28 @@ mod tests {
         // Another aircraft has nothing to do with that failure.
         app.connect_brand = "mavlink".into();
         assert_eq!(connect(&mut app)["stage"], "idle");
+    }
+
+    #[test]
+    fn a_vehicle_that_answers_without_a_position_is_connected() {
+        let mut app = isolated_app();
+        app.dry = true;
+        app.mavlink_endpoint = "udpin:127.0.0.1:14550".into();
+        app.controller.link_capabilities.telemetry = true;
+        let s = &mut app.snapshot;
+        (s.method, s.stage) = ("mavlink".into(), Stage::Connecting);
+        let page = connect(&mut app);
+        assert_eq!(page["stage"], "connecting");
+        assert_eq!(page["problem"]["title"], t("El vehículo aún no responde"));
+
+        let s = &mut app.snapshot;
+        (s.stage, s.serial_hex) = (Stage::Live, "sys1".into());
+        s.link_age_s = Some(0.1);
+        let page = connect(&mut app);
+        assert_eq!(page["stage"], "live");
+        assert_eq!(page["go"]["can"], true);
+        assert_eq!(page["problem"]["title"], t("Aún no envía su posición"));
+        assert_eq!(page["problem"]["tone"], "info");
     }
 
     #[test]
