@@ -2,11 +2,6 @@
 
 Rediseño integral de la plataforma `cometapp.org` + `app.cometapp.org` en **FigCraft**, antes de tocar código de producto. Sustituye al primer mockup (papel claro vs. panel grafito), que quedó rechazado por incoherente.
 
-## Artefactos
-
-- [cometa-os.figcraft](cometa-os.figcraft) — archivo nativo editable (10 páginas).
-- [exports/](exports/) — render de cada página (1440 px de ancho).
-
 ## Concepto: un solo mundo
 
 Landing, acceso, bitácora, vuelo, galería y cuenta son **la misma cabina de noche**. No hay dos superficies distintas: comparten paleta, tipografía, chapa biselada, topografía de fondo, luz de estado y una ruta naranja que actúa como hilo entre pantallas.
