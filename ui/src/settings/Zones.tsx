@@ -3,12 +3,10 @@ import { ask, call, slice, useSlice } from '../bridge/client'
 import { Button, Field, Switch } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Note, Row, Section, TEXT } from '../kit/layout'
-import { cx, day } from '../lib/format'
+import { cx, daySaved } from '../lib/format'
 import { lang, t } from '../lib/t'
 import type { Airspace } from '../maps/types'
 import { Toggle } from './Setting'
-
-const date = (stamp: string | null) => (stamp ? day(Date.parse(stamp) / 1000) : '—')
 
 function Official({ zones }: { zones: Airspace['zones'] }) {
   const shown = useSlice('settings')?.values.enaire_show
@@ -31,7 +29,7 @@ function Official({ zones }: { zones: Airspace['zones'] }) {
           zones.loading
             ? t('Leyendo las zonas…')
             : data
-              ? t('Descargadas el ~', date(data.downloaded))
+              ? t('Descargadas el ~', daySaved(data.downloaded))
               : t('Aún no hay zonas descargadas')
         }
         tone={data?.old ? 'warn' : undefined}

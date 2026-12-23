@@ -262,7 +262,6 @@ fn simulator(app: &mut CometaApp) -> Value {
             json!({"tilt": d.sim.whoop_cam_tilt(), "fov": d.sim.whoop_fov()})
         }),
         "quality": (app.gpu_quality_scale * 100.).round(),
-        "resolution": demo.and(app.shown).map(|(w, h)| format!("{w} × {h}")),
         "video": video,
         "external": demo.is_some_and(|d| d.fpv.is_none()),
         "guide": demo.filter(|d| d.builtin && d.video.is_some()).map(|d| d.guide),

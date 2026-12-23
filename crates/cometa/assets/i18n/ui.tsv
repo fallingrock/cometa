@@ -15,6 +15,7 @@ a la derecha	to the right	à droite	nach rechts	вправо	a la dreta	向右
 A la izquierda	On the left	À gauche	Links	Слева	A l’esquerra	左侧显示
 a la izquierda	to the left	à gauche	nach links	влево	a l’esquerra	向左
 a los ~ s	after ~ s	à ~ s	nach ~ s	через ~ с	als ~ s	第 ~ 秒
+a ~ de altura	at a height of ~	à ~ de hauteur	in ~ Höhe	на высоте ~	a ~ d’alçada	高度 ~
 a ~ de ti	~ from you	à ~ de vous	~ entfernt	в ~ от вас	a ~ de tu	距你 ~
 A ~ de ti, al ~	~ from you, to the ~	À ~ de vous, vers ~	~ entfernt, Richtung ~	В ~ от вас, направление ~	A ~ de tu, al ~	距你 ~，方向 ~
 A ~ del piloto virtual	~ from the virtual pilot	À ~ du pilote virtuel	~ vom virtuellen Piloten	~ от виртуального пилота	A ~ del pilot virtual	距虚拟飞手 ~
@@ -1565,7 +1566,6 @@ Modo normal	Normal mode	Mode normal	Normalmodus	Обычный режим	Mode n
 modo sin confirmar	mode unconfirmed	mode non confirmé	Modus unbestätigt	режим не подтверждён	mode sense confirmar	模式未确认
 Modo Sport	Sport mode	Mode Sport	Sportmodus	Спорт-режим	Mode Sport	运动模式
 Modo sport	Sport mode	Mode sport	Sportmodus	Спорт-режим	Mode esport	运动模式
-Modo ~	~ mode	Mode ~	Modus ~	Режим ~	Mode ~	~ 模式
 Modos	Modes	Modes	Modi	Режимы	Modes	模式
 Momento del vuelo	Moment of the flight	Instant du vol	Zeitpunkt im Flug	Момент полёта	Moment del vol	飞行时刻
 Morito común	Glossy ibis	Ibis falcinelle	Brauner Sichler	Каравайка	Capó reial	彩鹮
@@ -1686,6 +1686,7 @@ No se encuentra el Wi-Fi del dron	The drone’s Wi-Fi cannot be found	Le Wi-Fi d
 No se encuentra ningún Neo	No Neo found	Aucun Neo trouvé	Keine Neo gefunden	Neo не найден	No es troba cap Neo	找不到 Neo
 No se encuentra.	It cannot be found.	Introuvable.	Sie wurde nicht gefunden.	Не найдена.	No es troba.	找不到。
 No se está enviando	Nothing is being sent	Rien n’est envoyé	Es wird nichts gesendet	Ничего не отправляется	No s’està enviant	未在发送
+No se guarda la última posición del dron · Revisa si queda espacio en el disco	The drone’s last position is not being saved · Check for free disk space	La dernière position du drone n’est pas enregistrée · Vérifiez l’espace disque	Die letzte Position der Drohne wird nicht gespeichert · Prüfe den freien Speicherplatz	Последняя позиция дрона не сохраняется · Проверьте место на диске	No es desa l’última posició del dron · Revisa si queda espai al disc	无人机最后位置未保存 · 请检查磁盘空间
 No se guarda ningún archivo	No file is saved	Aucun fichier n’est enregistré	Es wird keine Datei gespeichert	Файл не сохраняется	No es desa cap fitxer	不会保存任何文件
 No se guarda: falta la carpeta de avistamientos	Not saved: the sightings folder is missing	Non enregistré : le dossier des observations manque	Nicht gespeichert: Der Ordner für Sichtungen fehlt	Не сохраняется: нет папки наблюдений	No es desa: falta la carpeta d’albiraments	未保存：缺少目击记录文件夹
 No se guarda: se borra al empezar o al salir de aquí.	Not saved: erased when you start or leave this screen.	Non conservée : effacée au démarrage ou en quittant l’écran.	Wird nicht gespeichert: beim Start oder Verlassen gelöscht.	Не сохраняется: стирается при запуске или выходе отсюда.	No es desa: s’esborra en començar o en sortir d’aquí.	不会保存：开始推流或离开此页时即清除。
@@ -1831,6 +1832,7 @@ Para contar árboles desde arriba, mirando las copas.	To count trees from above 
 Para despegar hace falta más del ~ %	Taking off needs more than ~ %	Il faut plus de ~ % pour décoller	Zum Starten sind mehr als ~ % nötig	Для взлёта нужно больше ~ %	Per enlairar-se cal més del ~ %	起飞需要高于 ~ % 的电量
 Para despegar sin GPS, usa el botón de la pantalla.	To take off without GPS, use the button on the screen.	Pour décoller sans GPS, utilisez le bouton à l’écran.	Um ohne GPS zu starten, nutze die Taste auf dem Bildschirm.	Чтобы взлететь без GPS, используйте кнопку на экране.	Per enlairar-te sense GPS, fes servir el botó de la pantalla.	如需无 GPS 起飞，请使用屏幕上的按钮。
 Para el mapa, el tiempo y saber a qué distancia tienes el dron.	For the map, the weather and how far the drone is from you.	Pour la carte, la météo et la distance au drone.	Für Karte, Wetter und die Entfernung zur Drohne.	Для карты, погоды и расстояния до дрона.	Per al mapa, el temps i saber a quina distància tens el dron.	用于地图、天气以及计算与无人机的距离。
+Para el vídeo en directo	For live video	Pour la vidéo en direct	Für das Livebild	Для живого видео	Per al vídeo en directe	用于实时视频
 Para ensayar una maniobra en el simulador, desconecta antes el equipo.	To rehearse a manoeuvre in the simulator, disconnect the equipment first.	Pour répéter une manœuvre dans le simulateur, déconnectez d’abord l’appareil.	Um ein Manöver im Simulator zu üben, trenne zuerst das Gerät.	Чтобы отработать манёвр в симуляторе, сначала отключите оборудование.	Per assajar una maniobra al simulador, desconnecta primer l’equip.	要在模拟器中演练动作，请先断开设备。
 Para entenderte hace falta descargar un archivo, una sola vez.	To understand you, one file has to be downloaded, just once.	Pour vous comprendre, il faut télécharger un fichier, une seule fois.	Um dich zu verstehen, muss einmalig eine Datei geladen werden.	Чтобы понимать вас, нужно один раз скачать файл.	Per entendre’t cal descarregar un fitxer, una sola vegada.	要听懂你说话，需要下载一次文件。
 Para fotos, no para el directo	For photos, not live video	Pour les photos, pas le direct	Für Fotos, nicht fürs Livebild	Для фото, не для живого видео	Per a fotos, no per al directe	适合照片，不适合实时视频
@@ -2010,7 +2012,7 @@ Qué hace si pierde la emisora	What it does if the radio is lost	Que fait-elle s
 Qué hacer con el mapa	What to do with the map	Que faire avec la carte	Was mit der Karte tun	Что делать с картой	Què fer amb el mapa	地图用途
 Qué imagen se ve	Which picture is shown	Image affichée	Welches Bild gezeigt wird	Какое изображение показать	Quina imatge es veu	显示哪个画面
 Qué mando	Which controller	Quelle manette	Welcher Controller	Какой геймпад	Quin comandament	选择手柄
-Qué pasó	Events	Événements	Ereignisse	События	Incidències	事件
+Qué pasó	Events	Moments	Ereignisse	События	Incidències	事件
 Qué pide y a quién	What it requires and who to ask	Exigences et contact	Auflagen und Kontakt	Требования и контакт	Què demana i a qui	有何要求、向谁申请
 Qué puede ver	What it can see	Ce qu’il peut voir	Was er sehen darf	Что он видит	Què pot veure	它能看到什么
 Qué se dibuja	What is drawn	Ce qui est tracé	Was gezeichnet wird	Что показать на графике	Què es dibuixa	绘制内容
@@ -2255,7 +2257,7 @@ Sin datos NMEA	No NMEA data	Aucune donnée NMEA	Keine NMEA-Daten	Нет данн
 Sin datos todavía.	No data yet.	Pas encore de données.	Noch keine Daten.	Данных пока нет.	Encara no hi ha dades.	暂无数据。
 Sin dron	No drone	Pas de drone	Keine Drohne	Нет дрона	Sense dron	无无人机
 Sin el punto de casa del dron, GPX y KML salen sin altura	Without the drone’s home point, GPX and KML have no altitude	Sans le point de départ du drone, GPX et KML n’ont pas d’altitude	Ohne Startpunkt der Drohne fehlt GPX und KML die Höhe	Без домашней точки дрона GPX и KML будут без высоты	Sense el punt d’inici del dron, GPX i KML surten sense alçada	没有无人机的返航点，GPX 和 KML 将不含高度
-Sin emisora	No radio	Sans radiocommande	Keine Fernsteuerung	Нет аппаратуры	Sense emissora	无遥控器
+Sin emisora	No radio	Pas de radio	Keine Fernsteuerung	Нет аппаратуры	Sense emissora	无遥控器
 Sin emisora · no aplica	No radio · not applicable	Sans radiocommande · non applicable	Keine Fernsteuerung · nicht anwendbar	Нет аппаратуры · не применимо	Sense emissora · no aplica	无遥控器 · 不适用
 Sin enlace	No link	Sans liaison	Keine Verbindung	Нет связи	Sense enllaç	未连接
 Sin enlace o con los motores parados	No link, or the motors are stopped	Sans liaison ou moteurs arrêtés	Keine Verbindung oder Motoren aus	Нет связи или моторы остановлены	Sense enllaç o amb els motors parats	未连接或电机已停转
@@ -2326,6 +2328,7 @@ Solo la imagen (F8)	Picture only (F8)	Image seule (F8)	Nur das Bild (F8)	Тол�
 Solo las banderas normales en la mesa.	Only the flags that are normal on the table.	Seulement les drapeaux normaux sur table.	Nur die auf dem Tisch normalen Flags.	Только флаги, обычные на столе.	Només les banderes normals a la taula.	只有平面测试时的正常标志。
 Solo lectura	Read only	Lecture seule	Nur Lesen	Только чтение	Només lectura	只读
 Solo observación	Observation only	Observation seule	Nur Beobachtung	Только наблюдение	Només observació	仅观测
+Solo para fotos	Photos only	Pour les photos uniquement	Nur für Fotos	Только для фото	Només per a fotos	仅用于照片
 Solo se leen datos, no se pilota.	It only reads data, it does not fly.	Lecture des données seulement, sans pilotage.	Es werden nur Daten gelesen, nicht gesteuert.	Только чтение данных, без управления.	Només es llegeixen dades, no es pilota.	仅读取数据，不能操控。
 Solo se permite al confirmar un despegue, y no se guarda nunca.	Only allowed while confirming a take-off, and never saved.	Autorisé seulement en confirmant un décollage, et jamais enregistré.	Nur beim Bestätigen eines Starts erlaubt und nie gespeichert.	Разрешается только при подтверждении взлёта и никогда не сохраняется.	Només es permet en confirmar un enlairament, i no es desa mai.	仅在确认起飞时允许，且从不保存。
 Solo se puede abrir en este ordenador.	It can only be opened on this computer.	Il ne s’ouvre que sur cet ordinateur.	Lässt sich nur auf diesem Computer öffnen.	Открывается только на этом компьютере.	Només es pot obrir en aquest ordinador.	只能在这台电脑上打开。
@@ -2494,6 +2497,7 @@ Ver ejemplos en el simulador	See examples in the simulator	Voir des exemples dan
 Ver el modelo recomendado	See the recommended model	Voir le modèle recommandé	Empfohlenes Modell ansehen	Открыть рекомендуемую модель	Veure el model recomanat	查看推荐模型
 Ver el panel	Show the panel	Afficher le panneau	Seitenleiste einblenden	Показать панель	Mostra el tauler	显示面板
 Ver el siguiente	Show the next one	Voir le suivant	Nächsten zeigen	Следующий	Mostra el següent	查看下一个
+Ver el vuelo hasta ahora	See the flight so far	Voir le vol jusqu’ici	Bisherigen Flug ansehen	Показать полёт до этого момента	Mostra el vol fins ara	查看目前为止的飞行
 Ver en 3D	View in 3D	Voir en 3D	In 3D ansehen	Показать в 3D	Mostra en 3D	三维视图
 Ver en directo	Watch live	Voir en direct	Live ansehen	Смотреть вживую	Veure en directe	查看实时画面
 Ver en plano	Flat map	Carte à plat	Flache Karte	Плоская карта	Mapa pla	平面地图

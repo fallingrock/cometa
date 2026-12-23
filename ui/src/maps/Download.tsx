@@ -117,7 +117,7 @@ function Rare({ choice }: { choice: Choice }) {
       (_, i) => [from + i, t('Nivel de zoom ~', from + i)] as [number, string],
     )
   return (
-    <details class="pt-2">
+    <details class="pt-2 pb-4">
       <summary class="flex min-h-11 items-center gap-2 font-medium text-paper-2 hover:text-paper">
         <Icon name="chevron-right" size={18} />
         {t('Más opciones')}
@@ -308,7 +308,7 @@ function Panel() {
         </p>
       </div>
       <Rare choice={choice} />
-      <div class="-bottom-6 -mx-6 compact:-mx-4 -mb-6 sticky z-10 mt-auto grid gap-3 border-line border-t bg-night px-6 compact:px-4 pt-3 pb-6">
+      <div class="foot -bottom-6 -mx-6 compact:-mx-4 -mb-6 sticky z-10 mt-auto grid gap-3 border-line border-t bg-night px-6 compact:px-4 pt-3 pb-6">
         {state.done && !state.job && <Outcome done={state.done} />}
         <Press state={state} />
       </div>

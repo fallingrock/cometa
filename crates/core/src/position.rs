@@ -641,7 +641,11 @@ impl Beacon {
             .name("last-position".into())
             .spawn(move || {
                 for s in rx {
-                    flag.store(write(&dir, &s).is_err(), Relaxed);
+                    let done = write(&dir, &s);
+                    if let (Err(e), false) = (&done, flag.load(Relaxed)) {
+                        crate::logbuf::warn("position", &format!("save_failed err=\"{e}\""));
+                    }
+                    flag.store(done.is_err(), Relaxed);
                 }
             });
         Self {

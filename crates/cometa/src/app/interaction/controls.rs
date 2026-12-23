@@ -132,6 +132,41 @@ fn held_force_key_cannot_outlive_focus_release_or_a_dialog() {
 }
 
 #[test]
+fn an_interrupted_press_of_the_landing_button_does_not_count_later() {
+    let mut app = manual();
+    let counts = |app: &mut CometaApp, held: bool| {
+        app.page.force = held;
+        app.hold_force_button();
+        app.force_btn_hold.is_some()
+    };
+    assert!(counts(&mut app, true));
+    // The menu covers the button, and the page may never say that it was let go.
+    app.menu_open = true;
+    assert!(!counts(&mut app, true));
+    app.menu_open = false;
+    assert!(!counts(&mut app, true));
+    assert!(!counts(&mut app, false));
+    assert!(counts(&mut app, true));
+}
+
+#[test]
+fn a_dead_page_does_not_take_the_gamepad_with_it() {
+    let mut app = manual();
+    let blocked = |app: &CometaApp| {
+        app.sync_modal();
+        lock(&app.controller.shared().unwrap().controls).ui_modal
+    };
+    assert!(!blocked(&app));
+    app.keys.focused = false;
+    assert!(blocked(&app), "another window is in front");
+    app.keys.front = true;
+    assert!(!blocked(&app));
+    app.keys.focused = true;
+    app.menu_open = true;
+    assert!(blocked(&app));
+}
+
+#[test]
 fn opposing_keys_are_not_equivalent_to_releasing_the_controls() {
     let mut app = manual();
     let osd = app.snapshot.osd.as_mut().unwrap();

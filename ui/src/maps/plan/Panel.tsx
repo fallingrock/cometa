@@ -73,32 +73,33 @@ function Actions({ plan }: { plan: Plan }) {
   const [more, setMore] = useState(false)
   const empty = !plan.count
   const upload = plan.upload !== 'other'
-  const save = (
-    <Button
-      kind={plan.upload === 'ready' ? 'plain' : 'primary'}
-      icon={plan.dirty ? 'download' : 'check'}
-      class="min-w-0 flex-1"
-      disabled={empty || !plan.dirty}
-      onClick={() => ask('plan.save')}
-    >
-      {plan.dirty || empty ? t('Guardar el plan') : t('Guardado')}
-    </Button>
-  )
+  const save = plan.dirty || empty ? t('Guardar el plan') : t('Guardado')
   return (
     <footer class="grid shrink-0 gap-2 border-line border-t pt-4 compact:pt-3">
-      {upload && (
+      {/* In a short window one row: every other one hides a point of the plan. */}
+      <div class="relative flex flex-wrap gap-2">
+        {upload && (
+          <Button
+            kind={plan.upload === 'ready' ? 'primary' : 'plain'}
+            icon="upload"
+            class="w-full min-w-0 compact:w-auto compact:flex-1"
+            busy={plan.upload === 'sending'}
+            disabled={empty || plan.upload !== 'ready' || plan.terrain === 'computing'}
+            onClick={() => ask('plan.review')}
+          >
+            {plan.upload === 'sending' ? t('Subiendo el plan') : t('Subir al dron')}
+          </Button>
+        )}
         <Button
-          kind={plan.upload === 'ready' ? 'primary' : 'plain'}
-          icon="upload"
-          busy={plan.upload === 'sending'}
-          disabled={empty || plan.upload !== 'ready' || plan.terrain === 'computing'}
-          onClick={() => ask('plan.review')}
+          kind={plan.upload === 'ready' ? 'plain' : 'primary'}
+          icon={plan.dirty ? 'download' : 'check'}
+          class={cx('min-w-0 flex-1', upload && 'compact:flex-none compact:w-11 compact:px-0')}
+          title={save}
+          disabled={empty || !plan.dirty}
+          onClick={() => ask('plan.save')}
         >
-          {plan.upload === 'sending' ? t('Subiendo el plan') : t('Subir al dron')}
+          <span class={cx(upload && 'compact:sr-only')}>{save}</span>
         </Button>
-      )}
-      <div class="relative flex gap-2">
-        {save}
         <Button
           icon="ellipsis-vertical"
           label={t('Copiar, exportar o vaciar')}
@@ -151,7 +152,7 @@ function Actions({ plan }: { plan: Plan }) {
   )
 }
 
-const ROW = 52
+const ROW = 44
 
 function Points({ plan }: { plan: Plan }) {
   const points = route.value.points
@@ -185,7 +186,7 @@ function Points({ plan }: { plan: Plan }) {
             at={grew ? points.length - 1 : undefined}
             height={ROW}
             label={t('Puntos del plan')}
-            class="-mx-6 min-h-0 flex-1 border-line border-t compact:-mx-4 tight:h-40 tight:flex-none"
+            class="-mx-6 min-h-0 flex-1 border-line border-t pb-5 compact:-mx-4 tight:h-40 tight:flex-none"
           >
             {([, , alt, hold, photo], i) => (
               <button
@@ -235,7 +236,7 @@ function Points({ plan }: { plan: Plan }) {
           </div>
         </div>
       )}
-      <div class="shrink-0">
+      <div class="foot relative shrink-0">
         <Opens
           title={t('Ajustes del vuelo')}
           detail={`${metres(plan.alt)} · ${figure(plan.speed)} m/s`}
@@ -555,7 +556,7 @@ export function Panel() {
       ) : part === 'grid' ? (
         <Grid plan={plan} />
       ) : plan.selected ? (
-        <Point plan={plan} point={plan.selected} />
+        <Point key={plan.selected.index} plan={plan} point={plan.selected} />
       ) : (
         <Points plan={plan} />
       )}

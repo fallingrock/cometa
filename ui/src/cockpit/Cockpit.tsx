@@ -13,7 +13,7 @@ import { Heading } from './Heading'
 import { Horizon } from './Horizon'
 import { MiniMap } from './MiniMap'
 import { Pause, PracticeBar } from './Practice'
-import { LeftRail, RightRail } from './Rails'
+import { Landing, LeftRail, RightRail } from './Rails'
 import { Stage, Video } from './Stage'
 import { Strip } from './Strip'
 import { Topbar } from './Topbar'
@@ -86,7 +86,7 @@ function useAwake() {
 
 /**
  * F8: the picture, and only the instruments the pilot chose. Whose picture it
- * is, a recording and a low battery are always there.
+ * is, a recording, a low battery and what lands the aircraft are always there.
  */
 function Viewer({ parts }: { parts: Part[] }) {
   const motion = slice('motion').value
@@ -178,7 +178,9 @@ export function Cockpit() {
       <main class="relative h-full overflow-hidden bg-night">
         <Scene bare horizon={view.parts.includes('horizon')} />
         <Viewer parts={view.parts} />
+        <Landing />
         <AlertLane class={lane} />
+        <Pause />
       </main>
     )
   return (

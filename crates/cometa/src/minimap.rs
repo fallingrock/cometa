@@ -39,6 +39,8 @@ type Drawing = JoinHandle<(cartography::View, Option<Vec<u8>>)>;
 pub struct Tracker {
     pub pilot: Arc<Pilot>,
     beacon: Beacon,
+    /// The pilot already knows the last position is not being saved.
+    warned: bool,
     /// This session: last good drone fix and when it arrived.
     pub seen: Option<(LastSeen, Instant)>,
     /// Left on disk by an earlier session.
@@ -82,6 +84,7 @@ impl Tracker {
                 s.pilot_ip_location,
             ),
             beacon: Beacon::new(dir.clone()),
+            warned: false,
             seen: None,
             previous: position::last_seen(&dir),
             failed: None,
@@ -548,6 +551,13 @@ pub fn track(app: &mut CometaApp) {
         time: position::stamp(age),
     };
     app.tracker.beacon.offer(&seen);
+    let failed = app.tracker.beacon.failed.load(Ordering::Relaxed);
+    if failed && !std::mem::replace(&mut app.tracker.warned, true) {
+        app.toast(
+            "No se guarda la última posición del dron · Revisa si queda espacio en el disco",
+            Tone::Warn,
+        );
+    }
     let at = Instant::now().checked_sub(age).unwrap_or_else(Instant::now);
     app.tracker.seen = Some((seen, at));
 }
@@ -590,6 +600,7 @@ mod tests {
         Tracker {
             pilot: Pilot::start(String::new(), false, false),
             beacon: Beacon::new(dir),
+            warned: false,
             seen: None,
             previous: None,
             failed: None,
@@ -621,5 +632,23 @@ mod tests {
         // The old one stays on screen while the next is drawn.
         assert_eq!(chart([400., 0.], 1000.).as_deref(), Some("mini/1.png"));
         assert_eq!(chart([400., 0.], 1000.).as_deref(), Some("mini/2.png"));
+    }
+
+    #[test]
+    fn a_position_that_cannot_be_saved_is_said_once() {
+        let mut app = crate::app::interaction::isolated_app();
+        // A file where the folder should be: nothing can be written there.
+        let file = tempfile::NamedTempFile::new().unwrap();
+        app.tracker.beacon = Beacon::new(file.path().join("flights"));
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        track(&mut app);
+        assert!(app.tracker.seen.is_some());
+        while !app.tracker.beacon.failed.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        track(&mut app);
+        track(&mut app);
+        let said = |t: &&crate::app::Toast| t.text.starts_with("No se guarda la última posición");
+        assert_eq!(app.toasts.iter().filter(said).count(), 1);
     }
 }

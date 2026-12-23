@@ -7,6 +7,9 @@ export interface Named {
   at: Place | null
   /** How far from the pilot, or why there is nowhere to go. */
   detail: string | null
+  /** Only the last position of a drone that is gone: seconds since 1970, and metres. */
+  when?: number | null
+  height?: number
 }
 
 export interface Saved {

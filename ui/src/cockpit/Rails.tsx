@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
-import { useRef } from 'preact/hooks'
+import { useEffect, useRef } from 'preact/hooks'
 import { ask, slice } from '../bridge/client'
 import { holding } from '../bridge/keys'
 import type { Act } from '../bridge/types'
@@ -9,7 +9,8 @@ import { Num } from '../kit/Num'
 import { clamp, clock, cx, figure } from '../lib/format'
 import { t } from '../lib/t'
 
-const RAIL = 'cut edge absolute top-24 w-26 bg-plate compact:top-19 compact:w-23 tight:top-17'
+const PLATE = 'cut edge absolute w-26 bg-plate compact:w-23'
+const RAIL = `${PLATE} top-24 compact:top-19 tight:top-17`
 const CELL =
   'group relative flex h-17 w-full flex-col items-center justify-center gap-1.5 px-2 text-center font-medium text-sm leading-[1.15] transition-colors compact:h-14 compact:gap-1 compact:text-xs'
 /** Thin line between two cells that share the plate. */
@@ -64,6 +65,10 @@ function Cell({
   )
 }
 
+const letGo = () => {
+  holding.value = false
+}
+
 /** «Aterrizar ya»: only a held press counts, and letting go cancels. */
 function ForceCell({ act }: { act: Act }) {
   const progress = slice('hold').value
@@ -71,18 +76,17 @@ function ForceCell({ act }: { act: Act }) {
     ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
     holding.value = true
   }
-  const drop = () => {
-    holding.value = false
-  }
+  // A button that goes away under the finger never hears it leave.
+  useEffect(() => letGo, [])
   return (
     <button
       type="button"
       aria-disabled={!act.can}
       title={act.why ?? undefined}
       onPointerDown={grab}
-      onPointerUp={drop}
-      onPointerCancel={drop}
-      onLostPointerCapture={drop}
+      onPointerUp={letGo}
+      onPointerCancel={letGo}
+      onLostPointerCapture={letGo}
       onContextMenu={(event) => event.preventDefault()}
       class={cx(
         CELL,
@@ -170,6 +174,23 @@ export function LeftRail() {
   )
 }
 
+/** The viewer hides the cockpit, not the way down: the same buttons, in the same place. */
+export function Landing() {
+  const { main, arm, force } = slice('deck').value
+  if (main?.does !== 'land') return null
+  return (
+    <div
+      class={cx(PLATE, 'top-41 left-3 compact:top-33 tight:top-31')}
+      role="toolbar"
+      aria-label={t('Vuelo')}
+    >
+      <Cell act={main} order="main" args={{ does: 'land' }} icon="plane-landing" look={main.kind} />
+      {arm?.on && <Cell act={arm} order="arm" args={{ on: false }} icon="power" rule={false} />}
+      {force && <ForceCell act={force} />}
+    </div>
+  )
+}
+
 function Record({ on }: { on: boolean }) {
   return (
     <span
@@ -203,7 +224,9 @@ function Gimbal({ can, target }: { can: boolean; target: number }) {
     const box = ruler.current?.getBoundingClientRect()
     if (!box) return
     const part = clamp((event.clientY - box.top - 8) / (box.height - 16), 0, 1)
-    draft.value = Math.round(UP - part * (UP - DOWN))
+    const angle = Math.round(UP - part * (UP - DOWN))
+    // A degree is a pixel here: level and straight down pull the finger in.
+    draft.value = [0, DOWN].find((mark) => Math.abs(mark - angle) < 5) ?? angle
   }
   return (
     <div class="flex flex-col items-center gap-1 border-line border-t pt-3 pb-2 [@media(max-height:460px)]:hidden">

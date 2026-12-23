@@ -82,13 +82,20 @@ function SmallCockpit() {
 
 export function Sidebar({ page }: { page: Page }) {
   const { unseen, update } = slice('view').value
+  const busy = slice('flight').value.source !== 'none'
   return (
     <aside aria-label="Cometa" class="flex w-53 shrink-0 flex-col border-line border-r bg-plate compact:w-22">
-      <div class="flex h-22 shrink-0 items-center gap-3 px-5 compact:h-16 compact:justify-center compact:px-0">
+      <div
+        class={cx(
+          'flex h-22 shrink-0 items-center gap-3 px-5 compact:h-16 compact:justify-center compact:px-0',
+          busy && 'tight:hidden',
+        )}
+      >
         <Mark size={26} />
         <span class="display text-d1 compact:sr-only">Cometa</span>
       </div>
-      <nav aria-label={t('Menú')} class="no-scrollbar min-h-0 flex-1 overflow-y-auto">
+      {/* In a short window the rows give way before the last ones fall out of sight. */}
+      <nav aria-label={t('Menú')} class="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
         {PAGES.map(({ to, label, icon, key }) => {
           const here = to === page
           return (
@@ -99,7 +106,7 @@ export function Sidebar({ page }: { page: Page }) {
               title={`${t(label)} (${key})`}
               onClick={() => ask('page', { to })}
               class={cx(
-                'relative flex h-12 w-full items-center gap-3.5 px-5 font-medium transition-colors',
+                'relative flex h-12 min-h-11 w-full items-center gap-3.5 px-5 font-medium transition-colors',
                 'compact:h-14 compact:flex-col compact:justify-center compact:gap-1 compact:px-1 compact:text-xs',
                 here
                   ? 'bg-plate-3 text-paper before:absolute before:inset-y-0 before:left-0 before:w-0.75 before:bg-flare'
@@ -119,7 +126,8 @@ export function Sidebar({ page }: { page: Page }) {
           )
         })}
       </nav>
-      {update && (
+      {/* Nobody updates with an aircraft on the other end. */}
+      {update && !busy && (
         <button
           type="button"
           title={t('Actualizar a la versión ~', update)}

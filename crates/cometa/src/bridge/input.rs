@@ -17,6 +17,8 @@ pub(super) struct Input {
     keys: Keys,
     /// The focus was lost since the last turn, even if it is back.
     lapse: bool,
+    /// The last thing the page said about its window. Silence does not change it.
+    front: bool,
     typing: bool,
     /// The «land now» button.
     force: bool,
@@ -53,6 +55,7 @@ impl Input {
                 return false;
             }
             self.keys.focused = true;
+            self.front = true;
             self.keys.press(key.k);
         } else {
             self.keys.release(key.k);
@@ -63,6 +66,7 @@ impl Input {
     pub(super) fn beat(&mut self, now: Instant, beat: super::Beat) {
         self.heard = Some(now);
         self.typing = beat.typing;
+        self.front = beat.focus;
         if !beat.focus {
             self.release();
             return;
@@ -99,6 +103,7 @@ impl Input {
         let lapse = std::mem::take(&mut self.lapse);
         let keys = Keys {
             focused: self.keys.focused && !lapse,
+            front: self.front && !lapse,
             ..self.keys.clone()
         };
         self.keys.pressed.clear();
@@ -182,6 +187,24 @@ mod tests {
         input.key(now, press(Key::S, true, false));
         input.lost();
         assert!(held(&mut input, now).is_empty());
+    }
+
+    #[test]
+    fn a_page_that_dies_takes_the_keyboard_and_not_the_window() {
+        let mut input = Input::default();
+        let now = Instant::now();
+        assert!(!input.turn(now).front);
+        input.beat(now, beat(&[], true));
+        assert!(input.turn(now).front);
+        let silent = now + GONE + Duration::from_millis(1);
+        // The turn that notices is a gap, like any other lost focus.
+        assert!(!input.turn(silent).front);
+        let keys = input.turn(silent);
+        assert!(keys.front && !keys.focused);
+        input.lost();
+        assert!(input.turn(silent).front);
+        input.beat(silent, beat(&[], false));
+        assert!(!input.turn(silent).front, "another window is in front");
     }
 
     #[test]

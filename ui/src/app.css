@@ -292,6 +292,16 @@
     );
   }
 
+  /* What scrolls under a fixed foot fades out: cut in two, it would look like the end. */
+  .foot::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 calc(100% + 1px);
+    height: 24px;
+    pointer-events: none;
+    background: linear-gradient(to top, var(--color-night), transparent);
+  }
+
   /* Text over the picture, without a plate. */
   .on-video {
     text-shadow:

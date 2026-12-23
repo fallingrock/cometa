@@ -362,7 +362,6 @@ fn places(app: &CometaApp) -> Vec<Value> {
         .then(|| {
             let seen = app.tracker.seen.as_ref().map(|(seen, _)| seen);
             seen.or(app.tracker.previous.as_ref())
-                .map(|seen| [seen.lat, seen.lon])
         })
         .flatten();
     let pilot = crate::minimap::pilot_point(app);
@@ -381,7 +380,14 @@ fn places(app: &CometaApp) -> Vec<Value> {
         })
     };
     let drone = match (now, earlier) {
-        (None, Some(at)) => place("drone", "Última posición del dron", Some(at), ""),
+        (None, Some(seen)) => {
+            let at = Some([seen.lat, seen.lon]);
+            let mut last = place("drone", "Última posición del dron", at, "");
+            let when = chrono::DateTime::parse_from_rfc3339(&seen.time);
+            last["when"] = json!(when.ok().map(|when| when.timestamp()));
+            last["height"] = json!(seen.alt_m.round());
+            last
+        }
         _ => place(
             "drone",
             "Dron",
@@ -936,6 +942,7 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
 fn scenes() -> Vec<CometaApp> {
     let mut quiet = super::interaction::isolated_app();
     quiet.missions.map.root = tempfile::tempdir().unwrap().keep();
+    quiet.tracker.previous = Some(tests::left_behind());
     let mut full = tests::stocked();
     full.toggle_demo();
     full.missions.map.enaire.data = Some(Arc::new(tests::zone()));
@@ -982,6 +989,22 @@ mod tests {
             serde_json::to_vec(sheet).unwrap(),
         )
         .unwrap();
+    }
+
+    /// What an earlier session wrote before the link was lost.
+    pub(super) fn left_behind() -> cometa_core::position::LastSeen {
+        cometa_core::position::LastSeen {
+            lat: 40.4168,
+            lon: -3.7038,
+            alt_m: 34.6,
+            heading_deg: None,
+            speed_ms: None,
+            battery: Some(12),
+            sats: 12,
+            home: None,
+            pilot: None,
+            time: "2026-12-13T11:00:00+01:00".into(),
+        }
     }
 
     fn sheet(east: f64) -> Sheet {
@@ -1138,6 +1161,19 @@ mod tests {
         app.toggle_demo();
         app.snapshot.home = None;
         assert!(places(&app)[2]["at"].is_null());
+    }
+
+    #[test]
+    fn a_lost_drone_leaves_where_when_and_how_high_it_was_seen() {
+        let mut app = isolated_app();
+        app.tracker.previous = Some(left_behind());
+        let drone = &places(&app)[0];
+        assert_eq!(drone["name"], text("Última posición del dron"));
+        assert_eq!(drone["at"], json!([-3.7038, 40.4168]));
+        assert_eq!(drone["when"], 1_797_156_000);
+        assert_eq!(drone["height"], 35.);
+        // A place that is there now has no past.
+        assert_eq!(places(&app)[3].get("when"), None);
     }
 
     #[test]

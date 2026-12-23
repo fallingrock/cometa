@@ -357,6 +357,8 @@ pub struct CometaApp {
     pub send_diag: Option<SendDialog>,
     pub toasts: VecDeque<Toast>,
     force_btn_hold: Option<Instant>,
+    /// The button is still held, but that press no longer counts.
+    force_btn_spent: bool,
     f_hold: Option<Instant>,
     f_fired: bool,
     pub rec_since: Option<Instant>,
@@ -688,6 +690,7 @@ impl CometaApp {
             send_diag: None,
             toasts: VecDeque::new(),
             force_btn_hold: None,
+            force_btn_spent: false,
             f_hold: None,
             f_fired: false,
             rec_since: None,
@@ -5089,7 +5092,9 @@ impl CometaApp {
             && self.confirm.is_none()
             && !(self.menu_open || self.map_studio.open || self.demo_paused)
             && self.snapshot.osd.as_ref().is_some_and(|o| o.motor_on);
-        if self.page.force && can {
+        // Like the key: what interrupts a press ends it, and it takes a new one.
+        self.force_btn_spent = self.page.force && (self.force_btn_spent || !can);
+        if self.page.force && !self.force_btn_spent {
             if !self.f_fired {
                 self.force_btn_hold.get_or_insert_with(Instant::now);
             }

@@ -23,7 +23,7 @@ export default function Keys() {
           <ul>
             {group.rows.map((row) => (
               <li key={row.does} class="flex min-h-12 items-center gap-4 border-line border-b py-1.5">
-                <span class="flex w-40 shrink-0 flex-wrap gap-1 tight:w-28">
+                <span class="flex w-40 shrink-0 flex-wrap gap-1 tight:w-36">
                   {row.keys.map((key) => (
                     <Cap key={key}>{PRINTED[key] ? t(PRINTED[key]) : key}</Cap>
                   ))}

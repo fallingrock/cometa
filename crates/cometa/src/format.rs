@@ -123,12 +123,7 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<War
     let asked = s.pilot_descent_age_s.is_some_and(|age| age < 5.0);
     if let Some(mode) = mode.filter(|_| !asked) {
         if ["AutoLanding", "AttiLanding", "FORCE_LANDING"].contains(&mode.as_str()) {
-            let detail = fill("Modo ~", &[&mode]);
-            return Some(Warning::new(
-                Tone::Warn,
-                t("El dron está aterrizando"),
-                detail,
-            ));
+            return warn(t("El dron está aterrizando"), "");
         }
         if mode == "GoHome" {
             return warn(t("El dron vuelve a casa"), "");

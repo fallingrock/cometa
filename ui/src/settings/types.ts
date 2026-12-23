@@ -144,7 +144,6 @@ export interface SimSetup {
   camera: { tilt: number; fov: number } | null
   /** Percent. */
   quality: number
-  resolution: string | null
   /** A video of the pilot's own, by its file name. */
   video: string | null
   external: boolean

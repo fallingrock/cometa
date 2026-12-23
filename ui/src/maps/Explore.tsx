@@ -6,17 +6,14 @@ import { Section, TEXT } from '../kit/layout'
 import { item } from '../kit/lists'
 import { Num } from '../kit/Num'
 import { Sure, useLayer } from '../kit/overlay'
-import { bytes, cx, day, figure, NONE } from '../lib/format'
+import { bytes, cx, day, daySaved, figure, hour, meters, NONE } from '../lib/format'
 import { t } from '../lib/t'
 import { useMap } from '../map/MapView'
 import { Pin } from '../map/Pin'
 import { goTo, type Mode, mode } from './mode'
-import type { Found, Here, Saved } from './types'
+import type { Found, Here, Named, Saved } from './types'
 
 const mark = (at: [number, number] | null) => ask('maps.here', { at })
-
-/** `2026-12-01` as the pilot writes dates, or nothing. */
-const date = (stamp: string | null) => (stamp ? day(Date.parse(stamp) / 1000, 'short') : null)
 
 function show(found: Found) {
   if ('bounds' in found) return goTo({ bounds: found.bounds })
@@ -94,6 +91,15 @@ function Search({ marked, onFound }: { marked?: string; onFound: (found: Found[]
   )
 }
 
+/** When and how high a drone that is gone was last seen. */
+const seen = ({ when, height }: Named) =>
+  [
+    when != null && `${day(when, 'short')}, ${hour(when)}`,
+    height != null && t('a ~ de altura', meters(height)),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
 /** The places that are somewhere, and why the others are not. */
 function Places() {
   const places = useSlice('maps')?.places
@@ -118,7 +124,9 @@ function Places() {
               />
               <span class="min-w-0 flex-1">
                 <span class="block font-medium">{place.name}</span>
-                {!place.at && <span class="block text-paper-2 text-sm">{place.detail}</span>}
+                <span class="block text-paper-2 text-sm empty:hidden">
+                  {place.at ? seen(place) : place.detail}
+                </span>
               </span>
               {place.at && <span class="shrink-0 text-paper-2 text-sm tabular-nums">{place.detail}</span>}
             </>
@@ -129,7 +137,12 @@ function Places() {
                 <button
                   type="button"
                   class={cx(item(false), 'min-h-13 px-1!')}
-                  onClick={() => goTo({ center: place.at as [number, number], zoom: 16 })}
+                  onClick={() => {
+                    const at = place.at as [number, number]
+                    // A drone in the air moves on: a mark would stay behind.
+                    if (place.id === 'drone' && place.height == null) goTo({ center: at, zoom: 16 })
+                    else show({ name: place.name, at })
+                  }}
                 >
                   {inside}
                 </button>
@@ -192,7 +205,7 @@ function Zones({ zones }: { zones: Here['zones'] }) {
         <p class="pt-2 text-paper-2 text-sm">{t('y ~ zonas más en este punto', zones.more)}</p>
       )}
       <p class="pt-2 text-paper-3 text-sm">
-        {t('Datos de ENAIRE del ~. No es una autorización de vuelo.', date(zones.date) ?? NONE)}
+        {t('Datos de ENAIRE del ~. No es una autorización de vuelo.', daySaved(zones.date, 'short'))}
       </p>
     </div>
   )
@@ -238,7 +251,7 @@ function Sheet({ here }: { here: Here }) {
           {wind.wind ? (
             <dd
               class={cx(
-                'flex items-center gap-2 pt-2 font-semibold text-md',
+                'flex items-center gap-2 text-balance pt-2 font-semibold text-md',
                 wind.wind.tone !== 'ok' && TEXT[wind.wind.tone],
               )}
             >
@@ -295,7 +308,7 @@ function Kept() {
               <span class="block truncate font-medium">{name(one)}</span>
               <span class="block text-paper-2 text-sm tabular-nums">
                 {[
-                  date(one.date),
+                  one.date && daySaved(one.date, 'short'),
                   bytes(one.bytes),
                   one.metres != null && t('~ m por punto', figure(one.metres, one.metres < 1 ? 2 : 1)),
                   one.kind === 'spain' ? null : one.away ? t('a ~ de ti', one.away) : middle(one.bounds),
@@ -332,7 +345,12 @@ function Kept() {
           onYes={() => ask('maps.delete', { id: dropping.id })}
         >
           <p>
-            {t('~ del ~. Se liberan ~.', name(dropping), date(dropping.date) ?? NONE, bytes(dropping.bytes))}
+            {t(
+              '~ del ~. Se liberan ~.',
+              name(dropping),
+              daySaved(dropping.date, 'short'),
+              bytes(dropping.bytes),
+            )}
           </p>
           <p>{t('Para verlo sin conexión habrá que descargarlo otra vez.')}</p>
         </Sure>

@@ -202,7 +202,8 @@ impl Draft {
     }
 
     pub(crate) fn step(&mut self, dx: i32, dy: i32) {
-        let along = |at: u8, by: i32, most: u8| (i32::from(at) + by).clamp(0, most.into()) as u8;
+        let along =
+            |at: u8, by: i32, most: u8| by.saturating_add(at.into()).clamp(0, most.into()) as u8;
         self.cursor = [
             along(self.cursor[0], dx, SearchArea::GRID[0]),
             along(self.cursor[1], dy, SearchArea::GRID[1]),
@@ -248,7 +249,7 @@ mod tests {
     fn keys_stay_in_the_grid_and_refusals_say_why() {
         let mut draft = Draft::new(SearchArea::FULL);
         assert!(draft.points.is_empty() && draft.cursor == [4, 10]);
-        draft.step(-20, 40);
+        draft.step(-20, i32::MAX);
         assert_eq!(draft.cursor, [0, 20]);
         draft.add();
         draft.add();

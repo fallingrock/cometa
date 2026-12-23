@@ -9,18 +9,24 @@ import { msg, t } from '../lib/t'
 import { ModelCard } from './Card'
 import type { Item, Topic } from './types'
 
-type Filter = 'all' | 'installed' | Topic
+type Filter = 'all' | 'installed' | 'live' | 'photo' | Topic
 const FILTERS: [Filter, string][] = [
   ['all', msg('Todos los modelos')],
   ['installed', msg('Instalados')],
+  ['live', msg('Para el vídeo en directo')],
+  ['photo', msg('Solo para fotos')],
   ['fauna', msg('Fauna')],
   ['people', msg('Personas')],
   ['fire', msg('Fuego y humo')],
   ['plants', msg('Vegetación')],
 ]
 
-const keeps = (one: Item, filter: Filter) =>
-  filter === 'all' || (filter === 'installed' ? one.installed : one.topics.includes(filter))
+const keeps = (one: Item, filter: Filter) => {
+  if (filter === 'all') return true
+  if (filter === 'installed') return one.installed
+  if (filter === 'live' || filter === 'photo') return one.video === (filter === 'live')
+  return one.topics.includes(filter)
+}
 
 /** Where the list and the card do not fit side by side. Same as `compact` in app.css. */
 const NARROW = '(max-width: 1119px), (max-height: 699px)'

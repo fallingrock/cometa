@@ -270,6 +270,10 @@ impl Outbox {
 
     fn look(&self, channel: u8, size: (u32, u32)) {
         if let Some(slot) = lock(&self.queue).pictures.get_mut(usize::from(channel)) {
+            if slot.looking.0 == 0 {
+                // What was on its way when the last canvas closed gets no answer.
+                slot.shown = slot.sent;
+            }
             slot.looking = size;
         }
         self.wake.notify_one();
@@ -503,6 +507,18 @@ mod tests {
         };
         assert_eq!((data[0], data[PICTURE_HEAD]), (3, 77));
         assert_eq!(out.looking(MAIN), (640, 360));
+        // The canvas closes with two of them on their way, and opens again.
+        out.picture(MAIN, frame(78));
+        assert!(matches!(page.read().unwrap(), Message::Binary(_)));
+        for size in [r#""w":0,"h":0"#, r#""w":640,"h":360"#] {
+            page.send(Message::text(format!(r#"{{"t":"see","ch":0,{size}}}"#)))
+                .unwrap();
+        }
+        out.picture(MAIN, frame(79));
+        let Message::Binary(data) = page.read().unwrap() else {
+            panic!()
+        };
+        assert_eq!(data[PICTURE_HEAD], 79);
 
         let quiet = Outbox::default();
         quiet.slice("flight", "old".into());

@@ -48,6 +48,12 @@ export function day(epochSeconds: number, style: 'long' | 'short' = 'long'): str
   }).format(epochSeconds * 1000)
 }
 
+/** `2026-12-01…` as the pilot writes dates: that day, whatever the time zone. */
+export function daySaved(stamp: string | null, style: 'long' | 'short' = 'long'): string {
+  const at = Date.parse(`${stamp?.slice(0, 10)}T00:00`)
+  return Number.isNaN(at) ? NONE : day(at / 1000, style)
+}
+
 export function hour(epochSeconds: number): string {
   return new Intl.DateTimeFormat(lang.value, { hour: '2-digit', minute: '2-digit' }).format(
     epochSeconds * 1000,

@@ -186,7 +186,7 @@ function Plate({ label, children }: { label: string; children: preact.ComponentC
   return (
     <section
       aria-label={label}
-      class="cut edge absolute bottom-14 left-1/2 z-10 flex w-[min(620px,calc(100vw-440px))] min-w-100 -translate-x-1/2 items-center gap-2 bg-plate p-2 compact:bottom-11 tight:w-[calc(100vw-232px)]"
+      class="cut edge absolute bottom-14 left-1/2 z-10 flex w-[min(620px,calc(100vw-440px))] min-w-100 -translate-x-1/2 items-center gap-2 bg-plate p-2 compact:bottom-13 compact:w-[min(620px,calc(100vw-340px))] tight:w-[calc(100vw-232px)]"
     >
       {children}
     </section>

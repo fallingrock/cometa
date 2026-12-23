@@ -105,6 +105,9 @@ export function List({ flights }: { flights: Flights }) {
           <p role="status" class="flex min-h-11 items-center gap-3 px-8 compact:px-5">
             <span class="size-2.5 shrink-0 rounded-full bg-red-solid" />
             {t('Grabando este vuelo: ~ lecturas', flights.journal.recording)}
+            <Button kind="quiet" onClick={() => ask('flights.open', { id: 'live' })}>
+              {t('Ver el vuelo hasta ahora')}
+            </Button>
           </p>
         )}
         {!flights.journal.on && (

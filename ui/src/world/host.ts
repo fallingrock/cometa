@@ -1,6 +1,6 @@
 import { postBinary, slice } from '../bridge/client'
 import { between, governor, pictureSize } from './math'
-import { createRenderer } from './renderer'
+import { createRenderer, READBACK } from './renderer'
 import { load } from './scene'
 import type { Pose, Scene } from './types'
 
@@ -147,9 +147,11 @@ function tick(now: number) {
   const t = span > 0 && span < 200 ? (now - newer.at) / span : 1
   const view = older ? between(older.pose, newer.pose, t) : newer.pose
 
+  // A recording goes on with the menu open: it must not become the picture of its corner.
+  const grow = scene.readback ? Math.max(1, READBACK[0] / host.clientWidth / devicePixelRatio) : 1
   const [width, height] = pictureSize(
-    host.clientWidth,
-    host.clientHeight,
+    host.clientWidth * grow,
+    host.clientHeight * grow,
     devicePixelRatio,
     scene.quality * factor,
   )

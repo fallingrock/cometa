@@ -4,7 +4,7 @@
 // Steps:
 //   wait:MS   until:EXPR   eval:EXPR   text   shot:NAME   fps:MS
 //   click:TEXT   fill:LABEL=TEXT   key:T[:MS]   key:Shift+E   hold:W   drop:W
-//   tap:X,Y   drag:X,Y>X,Y   wheel:X,Y,DELTA
+//   tap:X,Y   drag:X,Y>X,Y   wheel:X,Y,DELTA   grab:TEXT (keeps it pressed)   free
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openChrome, sleep } from './chrome.mjs'
@@ -62,12 +62,17 @@ const find = (want, selector) => `(() => {
   const { x, y, width, height } = found.getBoundingClientRect()
   return [x + width / 2, y + height / 2]
 })()`
-async function click(want, selector) {
+let held = [0, 0]
+async function grab(want, selector) {
   const at = await page.run(find(want, selector))
   if (typeof at === 'string') throw new Error(`«${want}» is not here; ${at}`)
+  held = at
   await mouse('mouseMoved', at)
   await mouse('mousePressed', at, 1)
-  await mouse('mouseReleased', at)
+}
+async function click(want, selector) {
+  await grab(want, selector)
+  await mouse('mouseReleased', held)
 }
 
 const DO = {
@@ -111,6 +116,8 @@ const DO = {
     await sleep(Number(ms ?? 60))
     await release(event, shift ? 8 : 0)
   },
+  grab: (want) => grab(want, 'button'),
+  free: () => mouse('mouseReleased', held),
   hold: (name) => press(key(name)),
   drop: (name) => release(key(name)),
   async tap(text) {

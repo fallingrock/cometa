@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { threadPath } from '../src/kit/Thread'
-import { clock, figure, meters, NONE } from '../src/lib/format'
+import { clock, daySaved, figure, meters, NONE } from '../src/lib/format'
 import { lang, t } from '../src/lib/t'
 
 afterEach(() => {
   lang.value = 'es'
+  vi.unstubAllEnvs()
 })
 
 describe('figures', () => {
@@ -22,6 +23,13 @@ describe('figures', () => {
   })
   it('counts time past the hour', () => {
     expect([clock(134), clock(3734), clock(-3)]).toEqual(['02:14', '1:02:14', '00:00'])
+  })
+  it('keeps the day of a date without an hour on both sides of Greenwich', () => {
+    for (const zone of ['America/Bogota', 'Europe/Madrid', 'Pacific/Auckland']) {
+      vi.stubEnv('TZ', zone)
+      expect(daySaved('2026-12-01T00:00:00Z', 'short')).toBe('1 dic 2026')
+    }
+    expect([daySaved(''), daySaved(null)]).toEqual([NONE, NONE])
   })
 })
 

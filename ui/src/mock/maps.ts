@@ -65,6 +65,7 @@ const library: Library = {
           name: has('long') ? 'Última posición del dron' : 'Dron',
           at: [-3.6379, 40.6245],
           detail: '136 m',
+          ...(has('long') && { when: 1797156000, height: 35 }),
         },
     has('noplace')
       ? { id: 'pilot', name: 'Tú', at: null, detail: 'Sin tu posición: mira Ajustes, Espacio aéreo' }

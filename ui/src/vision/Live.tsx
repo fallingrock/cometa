@@ -304,7 +304,7 @@ function Controls({ vision }: { vision: Vision }) {
           </section>
         </div>
       </div>
-      <div class="shrink-0 border-line border-t px-5 py-4 compact:py-3">
+      <div class="foot relative shrink-0 border-line border-t px-5 py-4 compact:py-3">
         <Button
           kind={vision.state === 'needs_model' || !mark.can ? 'plain' : 'primary'}
           icon="flag"

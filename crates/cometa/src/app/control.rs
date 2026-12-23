@@ -239,13 +239,14 @@ impl CometaApp {
     }
 
     pub(super) fn sync_modal(&self) {
-        let gate = self.input_gate();
-        self.controller.set_ui_modal(
-            matches!(
-                gate,
-                Gate::Menu | Gate::Dialog | Gate::Map | Gate::Text | Gate::Window
-            ) || (gate == Gate::Modifier && !self.snapshot.pad_connected),
-        );
+        self.controller.set_ui_modal(match self.input_gate() {
+            Gate::Menu | Gate::Dialog | Gate::Map | Gate::Text => true,
+            // In another window the pilot is busy with something else. If only
+            // the page is gone, the gamepad is all that is left to land with.
+            Gate::Window => !self.keys.front,
+            Gate::Modifier => !self.snapshot.pad_connected,
+            _ => false,
+        });
     }
 
     // Sample before processing shortcuts as well as when committing the result.

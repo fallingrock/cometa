@@ -231,14 +231,15 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "flights.open" => {
             let id = args.str("id")?;
-            let found = app
-                .missions
-                .history
-                .iter()
-                .find(|m| crate::report::report_id(m) == id)
-                .cloned()
-                .ok_or("id")?;
-            app.missions.choose(found);
+            let found = if id == "live" {
+                // What has been flown so far: a copy, the journal goes on.
+                app.journal.live.clone().map(Arc::new)
+            } else {
+                let history = &mut app.missions.history.iter();
+                let found = history.find(|m| crate::report::report_id(m) == id);
+                found.cloned()
+            };
+            app.missions.choose(found.ok_or("id")?);
             app.flights.open = true;
         }
         "flights.close" => {
@@ -504,6 +505,22 @@ pub(crate) mod tests {
         assert!(!app.flights.open && app.missions.chosen.is_none());
         // An old revision of the list is not served as the new one.
         assert!(lend(&app.flights.lent, "rows-99.json").is_none());
+    }
+
+    #[test]
+    fn the_flight_under_way_opens_as_a_copy_and_goes_on() {
+        let mut app = isolated_app();
+        let live = || json!({"id": "live"});
+        assert!(run(&mut app, "flights.open", live()).is_err());
+        app.missions.refresh = false;
+        app.journal.live = Some(flight(3));
+        run(&mut app, "flights.open", live()).unwrap();
+        while app.missions.is_loading() {
+            app.missions.poll();
+            std::thread::yield_now();
+        }
+        assert_eq!(app.missions.chosen.as_ref().unwrap().samples.len(), 3);
+        assert_eq!(app.journal.live.as_ref().unwrap().samples.len(), 3);
     }
 
     #[test]

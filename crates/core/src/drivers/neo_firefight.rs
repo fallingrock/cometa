@@ -602,7 +602,7 @@ pub fn run_cases() -> Vec<CaseReport> {
 pub fn print_report(out: &mut dyn std::io::Write, cases: &[CaseReport]) -> bool {
     let _ = writeln!(
         out,
-        "── Banco de failsafes en seco (F2.3) — motor real de session.rs, sin dron ni Wi-Fi ──"
+        "── Banco de failsafes en seco (F2.3) — motor real de drivers/neo.rs, sin dron ni Wi-Fi ──"
     );
     for c in cases {
         let verdict = if c.pass() { "PASS" } else { "FAIL" };

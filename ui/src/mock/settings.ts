@@ -195,7 +195,6 @@ export const slices = {
     meteor: has('meteor') && has('sim') ? { wind: true, angle: false } : null,
     camera: has('meteor') && has('sim') ? { tilt: 25, fov: 115 } : null,
     quality: 75,
-    resolution: has('sim') ? '1280 × 720' : null,
     video: has('long') ? `${LONG}.mp4` : null,
     external: has('long'),
     guide: has('sim') ? false : null,

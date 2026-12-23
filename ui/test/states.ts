@@ -366,6 +366,43 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "wind": null,
         "loading": false,
         "error": null,
+        "place": "Última posición del dron",
+        "located": true,
+        "neo": false
+      },
+      "traffic": {
+        "demo": false,
+        "status": {
+          "text": "Desactivado",
+          "tone": "idle"
+        },
+        "url": "",
+        "cloud": false,
+        "hasKey": false
+      }
+    },
+    {
+      "zones": {
+        "loading": true,
+        "updating": false,
+        "error": null,
+        "data": null,
+        "overlay": null
+      },
+      "pilot": {
+        "fix": null,
+        "status": "Sin receptor GNSS",
+        "searching": false,
+        "port": "",
+        "windows": false,
+        "ip": false,
+        "canSearch": true
+      },
+      "weather": {
+        "demo": false,
+        "wind": null,
+        "loading": false,
+        "error": null,
         "place": null,
         "located": false,
         "neo": false
@@ -6848,6 +6885,45 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "saved": null,
       "exporting": null,
       "busy": false
+    },
+    {
+      "places": [
+        {
+          "id": "drone",
+          "name": "Última posición del dron",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null,
+          "when": 0,
+          "height": 0
+        },
+        {
+          "id": "pilot",
+          "name": "Tú",
+          "at": null,
+          "detail": "Sin tu posición: mira Ajustes, Espacio aéreo"
+        },
+        {
+          "id": "home",
+          "name": "Despegue",
+          "at": null,
+          "detail": "Aún no hay punto de casa"
+        },
+        {
+          "id": "encinar",
+          "name": "El Encinar, el campo del simulador",
+          "at": [
+            0,
+            0
+          ],
+          "detail": null
+        }
+      ],
+      "saved": null,
+      "exporting": null,
+      "busy": false
     }
   ],
   "mini": [
@@ -10665,7 +10741,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "meteor": null,
       "camera": null,
       "quality": 0,
-      "resolution": null,
       "video": null,
       "external": false,
       "guide": null
@@ -10700,7 +10775,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "meteor": null,
       "camera": null,
       "quality": 0,
-      "resolution": null,
       "video": null,
       "external": false,
       "guide": null
@@ -10738,7 +10812,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "fov": 0
       },
       "quality": 0,
-      "resolution": null,
       "video": null,
       "external": false,
       "guide": null
@@ -10773,7 +10846,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "meteor": null,
       "camera": null,
       "quality": 0,
-      "resolution": "0 × 0",
       "video": null,
       "external": false,
       "guide": null
@@ -10808,45 +10880,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "meteor": null,
       "camera": null,
       "quality": 0,
-      "resolution": "0 × 0",
       "video": null,
       "external": true,
       "guide": true
-    },
-    {
-      "running": true,
-      "start": {
-        "label": "Volar en el simulador",
-        "can": true,
-        "why": null
-      },
-      "craft": "neo",
-      "crafts": [
-        {
-          "id": "neo",
-          "name": "Neo, estable"
-        },
-        {
-          "id": "gas",
-          "name": "Meteor0, gas manual"
-        },
-        {
-          "id": "angle",
-          "name": "Meteor0, Angle"
-        },
-        {
-          "id": "acro",
-          "name": "Meteor0, Acro"
-        }
-      ],
-      "detail": "Vuelo estabilizado por GPS con la cámara nivelada",
-      "meteor": null,
-      "camera": null,
-      "quality": 0,
-      "resolution": null,
-      "video": null,
-      "external": false,
-      "guide": null
     }
   ],
   "spots": [
@@ -11005,6 +11041,21 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "turn": null,
           "label": "",
           "stale": false,
+          "at": [
+            0,
+            0
+          ]
+        }
+      ],
+      "trail": []
+    },
+    {
+      "marks": [
+        {
+          "kind": "last",
+          "turn": null,
+          "label": "Visto por última vez: 0-0-0 0:0",
+          "stale": true,
           "at": [
             0,
             0

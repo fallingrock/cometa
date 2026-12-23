@@ -121,7 +121,7 @@ export default function Simulator() {
             </Row>
           </>
         )}
-        <Row id="quality" title={t('Calidad del escenario')} detail={sim.resolution ?? undefined}>
+        <Row id="quality" title={t('Calidad del escenario')}>
           <Segmented
             label={t('Calidad del escenario')}
             value={String(sim.quality)}
