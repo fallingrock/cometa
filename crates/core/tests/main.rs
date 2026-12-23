@@ -5,5 +5,6 @@ mod forest_almoster;
 mod guide_motion;
 mod real_captures;
 mod serial_gate;
+mod sitl;
 mod video_reassembly;
 mod vision_field;

@@ -47,7 +47,7 @@ La versión 2.0.0 no se ha volado. MAVLink, la emisión y el banco USB solo se h
 | --- | --- |
 | **DJI Neo** (primera generación) | Con el dron real en tierra: emparejamiento, Wi-Fi, vídeo, telemetría, fotos y grabación. Falta validar la respuesta ante fallos en vuelo. |
 | **Betaflight** (MSP), incluidas las controladoras BETAFPV compatibles | [Banco USB de solo lectura](docs/banco-usb.md), con datos grabados y una controladora simulada. No se pilota por MSP. |
-| **MAVLink** (ArduPilot / PX4) y DroneBridge | Telemetría y subida de misión por UDP, experimentales. La valla no se sube. Sin validar en vuelo. |
+| **MAVLink** (ArduPilot / PX4) y DroneBridge | Telemetría, control y subida de misión por UDP, experimentales. Volado en simulación con ArduCopter 4.7.3 y con PX4 1.17 y 1.18. La valla no se sube. Sin validar en vuelo. |
 | **ExpressLRS** (CRSF) | Enlace serie experimental. Probado en banco sin hélices el 2026-12-18 con un Micro TX 1 W de BetaFPV por USB y un Meteor75 Pro P1 (enlace, telemetría y armado). Sin validar en vuelo. |
 
 Antes de conectar un equipo, lee el [estado de cada conexión](docs/DRIVERS.md#estado-de-un-vistazo) y las [comprobaciones previas](docs/primer-vuelo.md).

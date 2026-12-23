@@ -38,6 +38,19 @@ const SAFETY_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 const SAFETY_MAX_SENDS: u8 = 5;
 /// How long a Land/Disarm order may wait for a live link or a free slot.
 const SAFETY_ORDER_TTL: Duration = Duration::from_secs(10);
+/// ArduPilot only arms with the throttle down, and a centred stick sends it halfway:
+/// time for it to notice.
+const THROTTLE_DOWN: Duration = Duration::from_millis(500);
+/// ArduPilot keeps the motors still for 2 s once armed. In Loiter it accepts a takeoff
+/// ordered before that and never leaves the ground.
+const ARMING_DELAY: Duration = Duration::from_millis(2500);
+/// From an accepted takeoff to being in the air.
+const LIFT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The autopilot says why right after refusing.
+const REASON_WAIT: Duration = Duration::from_secs(1);
+/// PX4 gives the drone back to a pilot who moves the sticks, and it stops landing: time for
+/// the ones just centred to look still.
+const STICKS_REST: Duration = Duration::from_millis(500);
 /// System id del cockpit (GCS convencional: 255).
 const GCS_SYSID: u8 = 255;
 const GCS_COMPONENT: u8 = 190; // MAV_COMP_ID_MISSIONPLANNER
@@ -54,7 +67,7 @@ const DRONEBRIDGE_COMPONENT: u8 = 68;
 pub const DRONEBRIDGE_UDP_PORT: u16 = 14550;
 /// `MAV_CMD_COMPONENT_ARM_DISARM` param2. Nunca se emite: es force-arm.
 const FORCE_ARM_MAGIC: f32 = 21196.0;
-/// Altitud relativa del `MAV_CMD_NAV_TAKEOFF` hasta que la UI pase otra.
+/// Altitud relativa del `MAV_CMD_NAV_TAKEOFF`. La app se la dice al piloto (`do_takeoff`).
 const TAKEOFF_ALT_M: f32 = 2.0;
 /// `MAV_STATE_STANDBY`. La cabina lo lee en `Osd.latest_cmd` de este driver.
 pub const MAV_STATE_STANDBY: u8 = apm::MavState::MAV_STATE_STANDBY as u8;
@@ -132,6 +145,9 @@ const TAKING_OFF: &str = "Despegando";
 const FOLLOWING: &str = "Siguiendo el plan";
 const RETURNING: &str = "Volviendo a casa";
 const LANDING: &str = "Aterrizando";
+/// The two where ArduPilot takes off when it is told to.
+const GUIDED: &str = "Guiado";
+const HOLDING: &str = "Posición fija";
 
 /// Flight mode of an ArduPilot copter (`ArduCopter/mode.h`).
 fn copter_mode(custom_mode: u32) -> Option<&'static str> {
@@ -140,8 +156,8 @@ fn copter_mode(custom_mode: u32) -> Option<&'static str> {
         1 => "Acro",
         2 => "Altura fija",
         3 => FOLLOWING,
-        4 | 20 => "Guiado",
-        5 | 16 => "Posición fija",
+        4 | 20 => GUIDED,
+        5 | 16 => HOLDING,
         6 | 21 | 27 => RETURNING,
         9 => LANDING,
         _ => return None,
@@ -154,13 +170,13 @@ fn px4_mode(custom_mode: u32) -> Option<&'static str> {
     Some(match (custom_mode >> 16 & 0xFF, custom_mode >> 24) {
         (1, _) => "Manual",
         (2, _) => "Altura fija",
-        (3, _) | (4, 3) => "Posición fija",
+        (3, _) | (4, 3) => HOLDING,
         (4, 2) => TAKING_OFF,
         (4, 4) => FOLLOWING,
         (4, 5) => RETURNING,
         (4, 6) => LANDING,
         (5, _) => "Acro",
-        (6, _) => "Guiado",
+        (6, _) => "Offboard",
         (7, _) => "Estabilizado",
         _ => return None,
     })
@@ -236,7 +252,10 @@ struct TeleState {
     gps: Option<(apm::GPS_RAW_INT_DATA, Instant)>,
     home: Option<(HomePoint, Instant)>,
     ack: Option<(apm::MavCmd, apm::MavResult, Instant)>,
-    statustext: Option<(String, Instant)>,
+    /// What it is saying.
+    text: Text,
+    /// The autopilot's last warning, in its own words.
+    warning: Option<(String, Instant)>,
     /// Presencia del puente. No sustituye al heartbeat del vehículo.
     bridge_at: Option<Instant>,
     /// Componente del último COMMAND_ACK entregado al motor.
@@ -249,9 +268,41 @@ struct TeleState {
     /// When it was seen to arm. A flight joined halfway has no known time.
     flight_t0: Option<Instant>,
     /// Why the last Land/Disarm order failed; the pilot must see it.
-    refusal: Option<&'static str>,
+    refusal: Option<String>,
     /// Something sends MAVLink 1, which is never read.
     old_protocol: bool,
+}
+
+/// A text of the autopilot. Over 50 characters it comes in numbered pieces.
+#[derive(Debug, Clone, Default)]
+struct Text {
+    id: u16,
+    next: u8,
+    whole: String,
+}
+
+impl Text {
+    /// Whether it is complete: the last piece is the one that is not full.
+    fn add(&mut self, piece: &apm::STATUSTEXT_DATA, payload: &[u8]) -> bool {
+        let extra = |i| payload.get(i).copied().unwrap_or(0);
+        let (id, number) = (u16::from_le_bytes([extra(51), extra(52)]), extra(53));
+        if number == 0 {
+            (self.id, self.next) = (id, 0);
+            self.whole.clear();
+        }
+        let piece = piece.text.to_str().unwrap_or_default();
+        if (id, number) != (self.id, self.next) {
+            return false;
+        }
+        self.next = self.next.wrapping_add(1);
+        self.whole.push_str(piece);
+        id == 0 || piece.len() < 50
+    }
+
+    /// Those of PX4 end in a tab.
+    fn read(&self) -> &str {
+        self.whole.trim()
+    }
 }
 
 impl TeleState {
@@ -421,6 +472,12 @@ impl TeleState {
         })
     }
 
+    /// ArduPilot refuses to arm or to take off anywhere else, and says so in its own terms.
+    fn takes_off(&self) -> bool {
+        self.autopilot != Some(apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA)
+            || matches!(self.mode(), Some(GUIDED | HOLDING))
+    }
+
     fn landing_mode(&self) -> bool {
         self.mode() == Some(LANDING)
     }
@@ -552,7 +609,6 @@ type PendingQueue = Arc<Mutex<VecDeque<(Instant, Command)>>>;
 /// Acciones de vuelo que la MAVLink UI puede encolar en caliente.
 #[derive(Debug)]
 pub enum Command {
-    Arm,
     Disarm,
     Land,
     /// Armado explícito y, solo tras estado armado, `MAV_CMD_NAV_TAKEOFF`.
@@ -849,6 +905,8 @@ impl DriverSession for MavlinkSession {
             )
         } else if !snap.control_ready() {
             Some("No puede despegar · No llegan datos recientes del dron".to_string())
+        } else if snap.no_takeoff_mode {
+            Some("Este modo de vuelo no deja despegar · Pon antes el dron en Loiter".to_string())
         } else if let Some(b) = &snap.batt {
             let soc_limit = crate::sync::lock(&self.shared.controls).batt_land_soc;
             if b.soc <= soc_limit {
@@ -1118,6 +1176,10 @@ impl Wire {
             }
             self.rx += 1;
             tele.heard = Some(now);
+            if matches!(&msg, apm::MavMessage::STATUSTEXT(piece) if !tele.text.add(piece, raw.payload()))
+            {
+                continue;
+            }
             ingest(tele, &msg, now);
             on_message(self, tele, &msg);
         }
@@ -1157,7 +1219,6 @@ fn manual_control(
     controls: &Controls,
 ) -> Option<apm::MANUAL_CONTROL_DATA> {
     if controls.dry
-        || controls.ui_modal
         || !(0.0..1.0).contains(&controls.deadzone)
         || !raw.iter().all(|v| v.is_finite())
     {
@@ -1178,6 +1239,14 @@ fn manual_control(
         buttons: 0,
         target: peer.system,
     })
+}
+
+/// A low battery (`low`, its charge) makes it land, and again for every 4 points it goes on
+/// losing in this flight: on PX4 the pilot can call a landing off.
+fn lands_for_battery(last: &mut Option<u8>, flying: bool, low: Option<u8>) -> bool {
+    let lands = low.is_some_and(|soc| last.is_none_or(|last| soc + 4 <= last));
+    *last = if lands { low } else { last.filter(|_| flying) };
+    lands
 }
 
 fn axes_neutral(raw: [f64; 4]) -> bool {
@@ -1205,6 +1274,15 @@ fn update_neutral_gate(
         *since = None;
     }
     false
+}
+
+/// PX4 only yields to a stick that moves for several samples. A key goes from end to end in
+/// one, and it was noise to it.
+fn ease(last: &mut [f64; 4], raw: [f64; 4]) -> [f64; 4] {
+    for (last, raw) in last.iter_mut().zip(raw).filter(|(_, raw)| raw.is_finite()) {
+        *last += (raw - *last) * 0.5;
+    }
+    *last
 }
 
 fn raw_sticks(shared: &Shared) -> Option<[f64; 4]> {
@@ -1269,15 +1347,25 @@ fn arm_command(peer: Peer, arm: bool) -> apm::MavMessage {
     )
 }
 
-fn takeoff_command(peer: Peer) -> apm::MavMessage {
-    command_long(
+fn takeoff_command(peer: Peer, tele: &TeleState) -> apm::MavMessage {
+    let mut msg = command_long(
         peer,
         apm::MavCmd::MAV_CMD_NAV_TAKEOFF,
         0.0,
         0.0,
         f32::NAN,
         TAKEOFF_ALT_M,
-    )
+    );
+    // PX4 wants the height above the sea, and here is no latitude 0: with 2 m it drags
+    // the drone along the ground. Not knowing the height, it goes up to its own.
+    if tele.autopilot == Some(apm::MavAutopilot::MAV_AUTOPILOT_PX4) {
+        if let apm::MavMessage::COMMAND_LONG(body) = &mut msg {
+            let ground = tele.pos.as_ref().map(|(pos, _)| pos.alt as f32 / 1000.0);
+            (body.param5, body.param6) = (f32::NAN, f32::NAN);
+            body.param7 = ground.unwrap_or(f32::NAN) + TAKEOFF_ALT_M;
+        }
+    }
+    msg
 }
 
 fn link_log(endpoint: &str) -> String {
@@ -1443,12 +1531,18 @@ struct ControlGate {
     neutral_open: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum TakeoffPhase {
+    /// Before arming, the throttle goes down.
+    Throttle,
     ArmAck,
     Armed,
+    /// Armed, with the motors still for a moment.
+    Starting,
     TakeoffAck,
     Airborne,
+    /// It does not take off. The autopilot has until the deadline to say why.
+    Refused(&'static str),
 }
 
 /// Solo una operación a la vez. Ni la espera de ACK ni la transferencia de
@@ -1462,15 +1556,10 @@ enum Transaction {
         next_send: Instant,
         deadline: Instant,
     },
-    Command {
-        peer: Peer,
-        cmd: apm::MavCmd,
-        arm: bool,
-        deadline: Instant,
-    },
     Takeoff {
         peer: Peer,
         phase: TakeoffPhase,
+        began: Instant,
         deadline: Instant,
     },
     Upload {
@@ -1585,7 +1674,7 @@ fn emit(wire: &mut Wire, peer: Peer, msg: &apm::MavMessage, log: &LogSink) -> bo
 
 impl Transaction {
     fn cancelled_by_safe(&self) -> bool {
-        matches!(self, Self::Takeoff { .. } | Self::Command { arm: true, .. })
+        matches!(self, Self::Takeoff { .. })
     }
 
     fn begin(
@@ -1651,11 +1740,11 @@ impl Transaction {
             }
             Command::Land => None,
             Command::Disarm => Self::begin_safety(SafetyKind::Disarm, wire, tele, log),
-            Command::Arm | Command::Takeoff if gate.dry => {
+            Command::Takeoff if gate.dry => {
                 log.warn("[mavlink] command_blocked reason=safe");
                 None
             }
-            Command::Arm | Command::Takeoff if !gate.neutral_open => {
+            Command::Takeoff if !gate.neutral_open => {
                 log.warn("[mavlink] command_blocked reason=neutral_gate");
                 None
             }
@@ -1665,18 +1754,13 @@ impl Transaction {
                 log.warn("[mavlink] command_blocked reason=bridge_component");
                 None
             }
-            Command::Arm => Self::send_simple(wire, tele, peer, arm_command(peer, true), log),
             Command::Takeoff => {
-                let msg = arm_command(peer, true);
-                if !emit(wire, peer, &msg, log) {
-                    return None;
-                }
-                tele.ack = None;
-                log.info("[mavlink] takeoff_phase phase=arm param2=0");
+                log.info("[mavlink] takeoff_begins");
                 Some(Self::Takeoff {
                     peer,
-                    phase: TakeoffPhase::ArmAck,
-                    deadline: now + COMMAND_ACK_TIMEOUT,
+                    phase: TakeoffPhase::Throttle,
+                    began: now,
+                    deadline: now + THROTTLE_DOWN,
                 })
             }
         }
@@ -1704,6 +1788,25 @@ impl Transaction {
         })
     }
 
+    /// What is left to do when this is dropped halfway: the motors armed for a takeoff
+    /// that will not happen are stopped. In the air the autopilot refuses to.
+    fn abandon(self, wire: &mut Wire, tele: &mut TeleState, log: &LogSink) -> Option<Self> {
+        use TakeoffPhase::*;
+        match self {
+            Self::Takeoff { phase, .. } if !matches!(phase, Throttle | Airborne) => {
+                Self::begin_safety(SafetyKind::Disarm, wire, tele, log)
+            }
+            _ => None,
+        }
+    }
+
+    /// Until the motors are armed. With the stick centred again it does not climb by itself,
+    /// and with the throttle down ArduPilot would give the takeoff up.
+    fn holds_throttle_down(&self) -> bool {
+        use TakeoffPhase::*;
+        matches!(self, Self::Takeoff { phase, .. } if matches!(phase, Throttle | ArmAck | Armed))
+    }
+
     /// Tells the owner of a cancelled transaction that it will not finish.
     fn superseded(self) {
         if let Self::Upload { reply, .. } = self {
@@ -1711,29 +1814,6 @@ impl Transaction {
                 "Subida cancelada · Una orden de vuelo tiene prioridad".into()
             ));
         }
-    }
-
-    fn send_simple(
-        wire: &mut Wire,
-        tele: &mut TeleState,
-        peer: Peer,
-        msg: apm::MavMessage,
-        log: &LogSink,
-    ) -> Option<Self> {
-        let apm::MavMessage::COMMAND_LONG(body) = &msg else {
-            return None;
-        };
-        let command = body.command;
-        if !emit(wire, peer, &msg, log) {
-            return None;
-        }
-        tele.ack = None;
-        Some(Self::Command {
-            peer,
-            cmd: command,
-            arm: command == apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM && body.param1 > 0.5,
-            deadline: Instant::now() + COMMAND_ACK_TIMEOUT,
-        })
     }
 
     /// Retorna true al consumir, agotar o cancelar la transacción.
@@ -1755,7 +1835,7 @@ impl Transaction {
             } => {
                 if tele.peer != Some(*peer) || now >= *deadline {
                     log.warn(&format!("[mavlink] safety_order_expired kind={kind:?}"));
-                    tele.refusal = Some(kind.unconfirmed_text());
+                    tele.refusal = Some(kind.unconfirmed_text().into());
                     return true;
                 }
                 // A flicker keeps the order alive: nothing is sent until the link is back.
@@ -1787,7 +1867,7 @@ impl Transaction {
                                     ack.result
                                 ));
                                 tele.ack = Some((ack.command, ack.result, now));
-                                tele.refusal = Some(kind.rejected_text());
+                                tele.refusal = Some(kind.rejected_text().into());
                                 return true;
                             }
                         }
@@ -1796,7 +1876,7 @@ impl Transaction {
                 if now >= *next_send {
                     if *sends >= SAFETY_MAX_SENDS {
                         log.warn(&format!("[mavlink] safety_unconfirmed kind={kind:?}"));
-                        tele.refusal = Some(kind.unconfirmed_text());
+                        tele.refusal = Some(kind.unconfirmed_text().into());
                         return true;
                     }
                     if emit(wire, *peer, &kind.message(*peer, *sends), log) {
@@ -1806,45 +1886,32 @@ impl Transaction {
                 }
                 false
             }
-            Self::Command {
-                peer,
-                cmd,
-                deadline,
-                ..
-            } => {
-                if now >= *deadline || tele.peer != Some(*peer) || !tele.live(now) {
-                    log.warn(&format!("[mavlink] ack_timeout cmd={cmd:?}"));
-                    return true;
-                }
-                if let Some(apm::MavMessage::COMMAND_ACK(ack)) = msg {
-                    if ack.command == *cmd && ack.result != apm::MavResult::MAV_RESULT_IN_PROGRESS {
-                        if tele.bridge_at.is_some()
-                            && tele.ack_component != Some(AUTOPILOT_COMPONENT)
-                        {
-                            return false;
-                        }
-                        tele.ack = Some((*cmd, ack.result, now));
-                        return true;
-                    }
-                }
-                false
-            }
             Self::Takeoff {
                 peer,
                 phase,
+                began,
                 deadline,
-            } => poll_takeoff(
-                wire,
-                tele,
-                msg,
-                log,
-                TakeoffStep {
+            } => {
+                let step = TakeoffStep {
                     peer: *peer,
                     phase,
+                    began: *began,
                     deadline,
-                },
-                now,
-            ),
+                };
+                if !poll_takeoff(wire, tele, msg, log, step, now) {
+                    return false;
+                }
+                // It stays on the ground: the motors armed for it are stopped.
+                let why = tele.refusal.take();
+                let stop = (why.is_some() && tele.armed)
+                    .then(|| Self::begin_safety(SafetyKind::Disarm, wire, tele, log));
+                tele.refusal = why;
+                match stop.flatten() {
+                    Some(stop) => *self = stop,
+                    None => return true,
+                }
+                false
+            }
             Self::Upload {
                 peer,
                 items,
@@ -1925,6 +1992,7 @@ fn classify_ack(ack: &apm::COMMAND_ACK_DATA, expected: apm::MavCmd) -> Option<bo
 struct TakeoffStep<'a> {
     peer: Peer,
     phase: &'a mut TakeoffPhase,
+    began: Instant,
     deadline: &'a mut Instant,
 }
 
@@ -1936,76 +2004,83 @@ fn poll_takeoff(
     step: TakeoffStep<'_>,
     now: Instant,
 ) -> bool {
+    use TakeoffPhase::*;
     let TakeoffStep {
         peer,
         phase,
+        began,
         deadline,
     } = step;
-    if now >= *deadline || tele.peer != Some(peer) || !tele.live(now) {
-        log.warn("[mavlink] takeoff_failed reason=timeout_or_link");
+    if tele.peer != Some(peer) || !tele.live(now) {
+        log.warn("[mavlink] takeoff_failed reason=link");
         return true;
     }
-    let ack = visible_ack(tele, msg);
-    match *phase {
-        TakeoffPhase::ArmAck => match ack
-            .and_then(|ack| classify_ack(ack, apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM))
-        {
-            None => false,
-            Some(false) => {
-                log.warn("[mavlink] takeoff_failed reason=arm_rejected");
-                true
+    let late = now >= *deadline;
+    let answer = |command| visible_ack(tele, msg).and_then(|ack| classify_ack(ack, command));
+    let (next, wait) = match *phase {
+        Throttle if late => {
+            if !emit(wire, peer, &arm_command(peer, true), log) {
+                log.warn("[mavlink] takeoff_failed reason=send_arm");
+                return true;
             }
-            Some(true) => {
-                *phase = TakeoffPhase::Armed;
-                *deadline = now + COMMAND_ACK_TIMEOUT;
-                log.info("[mavlink] takeoff_phase phase=await_armed accepted_is_not_complete=true");
-                false
-            }
+            tele.ack = None;
+            (ArmAck, COMMAND_ACK_TIMEOUT)
+        }
+        Throttle => return false,
+        ArmAck => match answer(apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM) {
+            Some(true) => (Armed, COMMAND_ACK_TIMEOUT),
+            Some(false) => (
+                Refused("El autopiloto no deja armar los motores"),
+                REASON_WAIT,
+            ),
+            None if late => (Refused(NO_ANSWER), Duration::ZERO),
+            None => return false,
         },
-        TakeoffPhase::Armed => {
-            if !arm_confirmed(tele) {
-                return false;
-            }
-            if !emit(wire, peer, &takeoff_command(peer), log) {
+        Armed if arm_confirmed(tele) => (Starting, ARMING_DELAY),
+        Armed if late => (Refused(NO_ANSWER), Duration::ZERO),
+        Armed => return false,
+        Starting if late => {
+            if !emit(wire, peer, &takeoff_command(peer, tele), log) {
                 log.warn("[mavlink] takeoff_failed reason=send_nav_takeoff");
                 return true;
             }
-            *phase = TakeoffPhase::TakeoffAck;
-            *deadline = now + COMMAND_ACK_TIMEOUT;
-            log.info("[mavlink] takeoff_phase phase=nav_takeoff param2=0");
-            false
+            (TakeoffAck, COMMAND_ACK_TIMEOUT)
         }
-        TakeoffPhase::TakeoffAck => {
-            match ack.and_then(|ack| classify_ack(ack, apm::MavCmd::MAV_CMD_NAV_TAKEOFF)) {
-                None => false,
-                Some(false) => {
-                    log.warn("[mavlink] takeoff_failed reason=takeoff_rejected");
-                    true
-                }
-                Some(true) => {
-                    *phase = TakeoffPhase::Airborne;
-                    *deadline = now + COMMAND_ACK_TIMEOUT;
-                    log.info(
-                        "[mavlink] takeoff_phase phase=await_airborne accepted_is_not_complete=true",
-                    );
-                    false
-                }
-            }
+        Starting => return false,
+        TakeoffAck => match answer(apm::MavCmd::MAV_CMD_NAV_TAKEOFF) {
+            Some(true) => (Airborne, LIFT_TIMEOUT),
+            Some(false) => (Refused("El autopiloto no acepta el despegue"), REASON_WAIT),
+            None if late => (Refused(NO_ANSWER), Duration::ZERO),
+            None => return false,
+        },
+        Airborne if airborne_confirmed(tele, now) => {
+            let accepted = apm::MavResult::MAV_RESULT_ACCEPTED;
+            tele.ack = Some((apm::MavCmd::MAV_CMD_NAV_TAKEOFF, accepted, now));
+            log.info("[mavlink] takeoff_complete");
+            return true;
         }
-        TakeoffPhase::Airborne => {
-            if !airborne_confirmed(tele, now) {
+        Airborne if late => (Refused("El dron no se ha levantado"), Duration::ZERO),
+        Airborne => return false,
+        Refused(what) => {
+            let why = tele.warning.as_ref().filter(|(_, at)| *at >= began);
+            if why.is_none() && !late {
                 return false;
             }
-            tele.ack = Some((
-                apm::MavCmd::MAV_CMD_NAV_TAKEOFF,
-                apm::MavResult::MAV_RESULT_ACCEPTED,
-                now,
-            ));
-            log.info("[mavlink] takeoff_complete");
-            true
+            let why = why.map_or(String::new(), |(why, _)| format!(" · {why}"));
+            tele.refusal = Some(format!("{what}{why}"));
+            return true;
         }
+    };
+    if matches!(next, Refused(_)) {
+        log.warn(&format!("[mavlink] takeoff_failed phase={phase:?}"));
+    } else {
+        log.info(&format!("[mavlink] takeoff_phase phase={next:?}"));
     }
+    (*phase, *deadline) = (next, now + wait);
+    false
 }
+
+const NO_ANSWER: &str = "El autopiloto no ha contestado al despegue";
 
 fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pending: PendingQueue) {
     let log: &LogSink = &shared.log;
@@ -2035,9 +2110,15 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
     let mut neutral_open = false;
     let mut neutral_since: Option<Instant> = None;
     let mut bridge_logged = false;
-    let mut safety_latched = false;
-    // The autopilot did not take the latched Land: the sticks are the only way back.
-    let mut land_failed = false;
+    // Charge at which it was last told to land, and whether it is out of the geofence.
+    let mut low_at = None;
+    let mut outside = false;
+    // Since a Land the sticks go out centred, until the pilot lets go of theirs and pushes
+    // again on purpose: a landing with a stick still pushed is not one, and on PX4 even
+    // letting go of it would call it off.
+    let mut resting = false;
+    let mut moved_at = session_t0;
+    let mut eased = [0.0; 4];
     while !stop.load(Ordering::SeqCst) {
         let now = Instant::now();
         if tele.bridge_at.is_some() && !bridge_logged {
@@ -2058,7 +2139,8 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             tele = TeleState {
                 peer: tele.peer,
                 bridge_at: tele.bridge_at,
-                heard: tele.heard,
+                // Other messages may still arrive: without its heartbeat it is lost all the same.
+                heard: tele.heartbeat,
                 flight_t0: tele.flight_t0,
                 ..Default::default()
             };
@@ -2066,17 +2148,19 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
         }
         let mut dry_now = crate::sync::lock(&shared.controls).dry;
         if dry_now {
-            // SAFE aborts an arm/takeoff transaction before it can send
-            // NAV_TAKEOFF; a disarm already in progress is allowed to finish.
+            // SAFE aborts a takeoff before it can send NAV_TAKEOFF; a disarm
+            // already in progress is allowed to finish.
             if active.as_ref().is_some_and(Transaction::cancelled_by_safe) {
-                active = None;
+                active = active.and_then(|op| op.abandon(&mut wire, &mut tele, log));
                 log.info("[mavlink] transaction_cancelled reason=safe");
             }
             neutral_open = false;
             neutral_since = None;
+            eased = [0.0; 4];
         } else {
             match raw_sticks(&shared) {
                 Some(raw) => {
+                    resting &= tele.armed && (!neutral_open || axes_neutral(raw));
                     let was_open = neutral_open;
                     if update_neutral_gate(&mut neutral_open, &mut neutral_since, raw, now)
                         && !was_open
@@ -2094,7 +2178,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                     }
                     // SAFE never cancels a Land/Disarm order: it keeps retrying.
                     if !matches!(active, Some(Transaction::Safety { .. })) {
-                        active = None;
+                        active = active.and_then(|op| op.abandon(&mut wire, &mut tele, log));
                     }
                     neutral_open = false;
                     neutral_since = None;
@@ -2110,6 +2194,13 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
         let rx = wire.receive(&mut tele, |wire, tele, msg| {
             if stop.load(Ordering::SeqCst) {
                 return;
+            }
+            if let apm::MavMessage::STATUSTEXT(st) = msg {
+                log.info(&format!(
+                    "[mavlink] autopilot level={:?} text=\"{}\"",
+                    st.severity,
+                    tele.text.read()
+                ));
             }
             if active
                 .as_mut()
@@ -2145,48 +2236,60 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                     log.info(&format!("[mavlink] telemetry_requested messages={asked}"));
                 }
             }
-            // Battery and geofence safety rules apply before manual sticks:
-            // trigger one NAV_LAND and stop sending manual control while latched.
+            // Battery and geofence safety rules apply before manual sticks.
             let osd_now = tele.to_osd(now);
-            let driving = osd_now.as_ref().is_some_and(|o| o.motors_running());
-            let mut safety_land = false;
-            if driving {
+            let (watching, low, out) = {
                 let controls = crate::sync::lock(&shared.controls);
-                if !controls.dry {
-                    let low_batt = tele
-                        .batt(now)
-                        .is_some_and(|b| b.soc <= controls.batt_land_soc);
-                    let alt = osd_now.as_ref().map(|o| o.height_m);
-                    let home = tele.home.as_ref().map(|(h, _)| h);
-                    let dist = distance_to_home_m(osd_now.as_ref(), home);
-                    let geo = controls.geofence_land
-                        && (alt.is_some_and(|a| a > controls.geofence_alt_m * 1.2)
-                            || dist.is_some_and(|d| d > controls.geofence_dist_m * 1.2));
-                    safety_land = low_batt || geo;
-                }
+                let watching = tele.motors_running(osd_now.as_ref()) && !controls.dry;
+                let low = tele
+                    .batt(now)
+                    .map(|b| b.soc)
+                    .filter(|soc| watching && *soc <= controls.batt_land_soc);
+                let alt = osd_now.as_ref().map(|o| o.height_m);
+                let home = tele.home.as_ref().map(|(h, _)| h);
+                let dist = distance_to_home_m(osd_now.as_ref(), home);
+                let out = watching
+                    && controls.geofence_land
+                    && (alt.is_some_and(|a| a > controls.geofence_alt_m * 1.2)
+                        || dist.is_some_and(|d| d > controls.geofence_dist_m * 1.2));
+                (watching, low, out)
+            };
+            if lands_for_battery(&mut low_at, watching, low) || (out && !outside) {
+                log.warn("[mavlink] safety_land reason=battery_or_geofence");
+                crate::sync::lock(&pending).push_back((now, Command::Land));
             }
-            if safety_land {
-                if !safety_latched {
-                    safety_latched = true;
-                    land_failed = false;
-                    log.warn("[mavlink] safety_land reason=battery_or_geofence");
-                    crate::sync::lock(&pending).push_back((Instant::now(), Command::Land));
-                }
-            } else {
-                safety_latched = false;
-            }
-            if neutral_open
-                && (!safety_latched || land_failed)
-                && osd_now.is_some()
+            outside = out;
+            if (neutral_open || resting)
+                // The pilot of a drone already armed is heard even without its position.
+                && (osd_now.is_some() || tele.armed)
                 && now.duration_since(last_mc) >= Duration::from_millis(ENGINE_TICK_MS)
             {
                 if let Some(raw) = raw_sticks(&shared) {
                     let controls = crate::sync::lock(&shared.controls);
-                    if !controls.dry {
-                        if let Some(mc) = manual_control(peer, raw, &controls) {
-                            last_mc = now;
-                            let _ = wire.send(peer, &apm::MavMessage::MANUAL_CONTROL(mc));
+                    // For the autopilot silence is a lost pilot: without a radio it leaves
+                    // for home, and with one it obeys its throttle, which may be down.
+                    // Centred sticks hold it while the pilot is in a menu or it lands.
+                    let raw = if controls.ui_modal || resting {
+                        [0.0; 4]
+                    } else {
+                        raw
+                    };
+                    let raw = match tele.autopilot {
+                        Some(apm::MavAutopilot::MAV_AUTOPILOT_PX4) => ease(&mut eased, raw),
+                        _ => raw,
+                    };
+                    if let Some(mut mc) = manual_control(peer, raw, &controls) {
+                        last_mc = now;
+                        if (mc.x, mc.y, mc.z, mc.r) != (0, 0, 500, 0) {
+                            moved_at = now;
                         }
+                        if active
+                            .as_ref()
+                            .is_some_and(Transaction::holds_throttle_down)
+                        {
+                            mc.z = 0;
+                        }
+                        let _ = wire.send(peer, &apm::MavMessage::MANUAL_CONTROL(mc));
                     }
                 }
             }
@@ -2200,15 +2303,23 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                 let now = Instant::now();
                 let osd = tele.to_osd(now);
                 let slot = safety_slot(active.as_ref(), kind);
+                let land = kind == SafetyKind::Land;
+                if land && !std::mem::replace(&mut resting, true) {
+                    neutral_open = false;
+                    neutral_since = None;
+                }
                 if enqueued.elapsed() >= SAFETY_ORDER_TTL {
                     log.warn(&format!("[mavlink] safety_order_dropped kind={kind:?}"));
-                    tele.refusal = Some(kind.unconfirmed_text());
+                    tele.refusal = Some(kind.unconfirmed_text().into());
                 } else if slot == SafetySlot::Duplicate {
                     // The order in flight already covers it.
-                } else if !tele.live(now) || slot == SafetySlot::Wait {
-                    deferred.push_back((enqueued, cmd));
-                } else if kind == SafetyKind::Land && !tele.motors_running(osd.as_ref()) {
+                } else if land && !tele.motors_running(osd.as_ref()) && tele.live(now) {
                     log.info("[mavlink] land_dropped reason=no_motors");
+                } else if !tele.live(now)
+                    || slot == SafetySlot::Wait
+                    || (land && now.duration_since(moved_at) < STICKS_REST)
+                {
+                    deferred.push_back((enqueued, cmd));
                 } else {
                     if slot == SafetySlot::Replace {
                         log.warn(&format!(
@@ -2219,8 +2330,6 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                         }
                     }
                     active = Transaction::begin_safety(kind, &mut wire, &mut tele, log);
-                    // A new Land in flight mutes the sticks again.
-                    land_failed &= kind != SafetyKind::Land || active.is_none();
                     if active.is_none() {
                         deferred.push_back((enqueued, cmd));
                     } else {
@@ -2230,8 +2339,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                 }
                 continue;
             }
-            let flight = matches!(cmd, Command::Arm | Command::Takeoff);
-            let needs_neutral = matches!(cmd, Command::Arm | Command::Takeoff);
+            let takeoff = matches!(cmd, Command::Takeoff);
             if active.is_some() || !tele.live(now) {
                 if let Command::UploadMission(_, _, reply) = cmd {
                     let _ = reply.try_send(Err(
@@ -2245,15 +2353,15 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                     let _ = reply.try_send(Err(
                         "Subida cancelada · Comprueba el enlace y vuelve a intentarlo".into(),
                     ));
-                } else if needs_neutral {
+                } else if takeoff {
                     log.warn("[mavlink] command_dropped reason=neutral_gate");
                 }
                 continue;
             }
-            if flight && dry_now {
+            if takeoff && dry_now {
                 continue;
             }
-            if needs_neutral && !neutral_open {
+            if takeoff && !neutral_open {
                 deferred.push_back((enqueued, cmd));
                 continue;
             }
@@ -2270,15 +2378,7 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             }
         }
         if let Some(text) = tele.refusal.take() {
-            let land = SafetyKind::Land;
-            if safety_latched && (text == land.rejected_text() || text == land.unconfirmed_text()) {
-                land_failed = true;
-                // Back through the neutral gate: no sudden stick jump.
-                neutral_open = false;
-                neutral_since = None;
-                log.warn("[mavlink] safety_land_failed action=sticks_after_neutral");
-            }
-            crate::sync::lock(&shared.snapshot).takeoff_refusal = text.into();
+            crate::sync::lock(&shared.snapshot).takeoff_refusal = text;
         }
         publish(&shared, &tele, &wire, now, session_t0, neutral_open);
         std::thread::sleep(Duration::from_millis(ENGINE_TICK_MS));
@@ -2323,10 +2423,10 @@ fn ingest(tele: &mut TeleState, msg: &apm::MavMessage, now: Instant) {
             ));
         }
         apm::MavMessage::EXTENDED_SYS_STATE(e) => tele.landed = Some((e.landed_state, now)),
-        apm::MavMessage::STATUSTEXT(st) => {
-            if let Ok(text) = st.text.to_str() {
-                tele.statustext = Some((text.to_string(), now));
-            }
+        apm::MavMessage::STATUSTEXT(st)
+            if st.severity as u8 <= apm::MavSeverity::MAV_SEVERITY_WARNING as u8 =>
+        {
+            tele.warning = Some((tele.text.read().into(), now));
         }
         _ => {}
     }
@@ -2421,6 +2521,10 @@ fn publish(
     s.input_source = input_source;
     s.land_ready = land_ready;
     if live {
+        if land_ready && !s.flew_this_session {
+            // Whatever kept it on the ground is over.
+            s.takeoff_refusal.clear();
+        }
         // Out of touch it stays as it was: for all Cometa knows, it still flies.
         s.flew_this_session = land_ready;
     }
@@ -2442,6 +2546,10 @@ fn publish(
         .map(|t0| now.duration_since(t0).as_secs_f64());
     if s.fc_mode.as_deref() != mode {
         s.fc_mode = mode.map(str::to_owned);
+    }
+    s.no_takeoff_mode = live && !tele.takes_off();
+    if s.fc_warning != tele.warning {
+        s.fc_warning = tele.warning.clone();
     }
     s.osd = osd;
     s.osd_age_s = tele
@@ -2778,10 +2886,11 @@ mod tests {
         let mut tele = TeleState {
             peer: Some(peer),
             heartbeat: Some(Instant::now()),
+            armed: true,
             ..Default::default()
         };
         let mut op = Transaction::begin(
-            Command::Arm,
+            Command::Disarm,
             &mut wire,
             &mut tele,
             ControlGate {
@@ -2829,23 +2938,20 @@ mod tests {
         tele.ack = None;
         ingest(&mut tele, &right, Instant::now());
         assert!(tele.ack.is_none(), "Unsolicited ack must be ignored");
-        let mut stale = Transaction::Command {
+        let disarm = |deadline| Transaction::Safety {
             peer,
-            cmd: c.command,
-            arm: false,
-            deadline: Instant::now(),
+            kind: SafetyKind::Disarm,
+            sends: 1,
+            next_send: deadline,
+            deadline,
         };
+        let mut stale = disarm(Instant::now());
         assert!(stale.poll(&mut wire, &mut tele, Some(&right), &log));
         assert!(
             tele.ack.is_none(),
             "Expired operation must stay unconfirmed"
         );
-        let mut changed = Transaction::Command {
-            peer,
-            cmd: c.command,
-            arm: false,
-            deadline: Instant::now() + Duration::from_secs(2),
-        };
+        let mut changed = disarm(Instant::now() + Duration::from_secs(2));
         tele.peer = Some(Peer { system: 7, ..peer });
         assert!(changed.poll(&mut wire, &mut tele, Some(&right), &log));
         assert!(
@@ -3135,6 +3241,8 @@ mod tests {
 
     type SeenItem = (u16, u16, i32, i32, f32, f32, f32, u8);
 
+    const PX4_LAND: u32 = 4 << 16 | 6 << 24;
+
     #[derive(Default)]
     struct Observed {
         heartbeats: AtomicU64,
@@ -3159,8 +3267,16 @@ mod tests {
         mode: AtomicU32,
         /// Raw `MAV_AUTOPILOT` of the heartbeat.
         autopilot: AtomicU8,
+        /// The command that does not get it off the ground and what it says of it.
+        refuses: Mutex<Option<(apm::MavCmd, &'static str)>>,
         /// Only a heartbeat until a message is asked for, like ArduPilot out of the box.
         quiet: AtomicBool,
+        /// The message that never arrives.
+        mute: AtomicU32,
+        /// Throttle of the last MANUAL_CONTROL, from 0 to 1000.
+        throttle: AtomicI32,
+        /// The other three sticks, and when one of them last jumped.
+        sticks: Mutex<([i16; 3], Option<Instant>)>,
         /// (message, period in µs) of every telemetry request.
         asked: Mutex<Vec<(u32, u32)>>,
         /// (seq, command, x, y, z, param1, param2, frame) of every MISSION_ITEM_INT.
@@ -3176,13 +3292,16 @@ mod tests {
                 deny_with: AtomicI32::new(-1),
                 mode: AtomicU32::new(2),
                 autopilot: AtomicU8::new(apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA as u8),
+                mute: AtomicU32::new(u32::MAX),
                 ..Default::default()
             }
         }
 
         fn sends(&self, message: u32) -> bool {
-            !self.quiet.load(Ordering::SeqCst)
-                || self.asked.lock().unwrap().iter().any(|a| a.0 == message)
+            self.mute.load(Ordering::SeqCst) != message
+                && (!self.quiet.load(Ordering::SeqCst)
+                    || message == 0
+                    || self.asked.lock().unwrap().iter().any(|a| a.0 == message))
         }
     }
 
@@ -3269,7 +3388,9 @@ mod tests {
                             sequence: seq,
                         };
                         seq = seq.wrapping_add(1);
-                        send_raw(&sock, dst, &header, &hb);
+                        if received.sends(0) {
+                            send_raw(&sock, dst, &header, &hb);
+                        }
                         let att = apm::MavMessage::ATTITUDE(apm::ATTITUDE_DATA {
                             time_boot_ms: t0.elapsed().as_millis() as u32,
                             roll: 0.05,
@@ -3377,6 +3498,13 @@ mod tests {
         }
     }
 
+    fn warning(text: &str) -> apm::MavMessage {
+        apm::MavMessage::STATUSTEXT(apm::STATUSTEXT_DATA {
+            severity: apm::MavSeverity::MAV_SEVERITY_CRITICAL,
+            text: text.into(),
+        })
+    }
+
     fn known_cmd(raw: u16) -> Option<apm::MavCmd> {
         Some(match raw {
             20 => apm::MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH,
@@ -3423,9 +3551,31 @@ mod tests {
                 if p.len() >= 8 {
                     let x = i16::from_le_bytes([p[0], p[1]]);
                     let y = i16::from_le_bytes([p[2], p[3]]);
+                    let z = i16::from_le_bytes([p[4], p[5]]);
+                    observed.throttle.store(z.into(), Ordering::SeqCst);
                     let r = i16::from_le_bytes([p[6], p[7]]);
                     if x != 0 || y != 0 || r != 0 {
                         observed.nonneutral.fetch_add(1, Ordering::SeqCst);
+                    }
+                    let mut sticks = observed.sticks.lock().unwrap();
+                    let moved = [x, y, r]
+                        .iter()
+                        .zip(sticks.0)
+                        .any(|(a, b)| a.abs_diff(b) > 15);
+                    *sticks = (
+                        [x, y, r],
+                        if moved {
+                            Some(Instant::now())
+                        } else {
+                            sticks.1
+                        },
+                    );
+                    // «Pilot took over using sticks», PX4 says, and it stops landing.
+                    let recent = |at: Instant| at.elapsed() < Duration::from_millis(200);
+                    if observed.mode.load(Ordering::SeqCst) == PX4_LAND
+                        && sticks.1.is_some_and(recent)
+                    {
+                        observed.mode.store(3 << 16, Ordering::SeqCst);
                     }
                 }
             }
@@ -3470,8 +3620,21 @@ mod tests {
                     return;
                 }
                 let deny = observed.deny_with.load(Ordering::SeqCst);
+                let arm = apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM;
+                let refused = *observed.refuses.lock().unwrap();
+                let refused = if cmd == arm && param1 < 0.5 {
+                    None
+                } else if cmd == arm && observed.throttle.load(Ordering::SeqCst) != 0 {
+                    // What ArduPilot does in any mode.
+                    Some((cmd, "Arm: Throttle (RC3) is not neutral"))
+                } else {
+                    refused.filter(|(what, _)| *what == cmd)
+                };
                 let result = if forbidden || forced {
                     apm::MavResult::MAV_RESULT_DENIED
+                } else if let Some((_, why)) = refused {
+                    send_raw(socket, dst, &header, &warning(why));
+                    apm::MavResult::MAV_RESULT_FAILED
                 } else if deny >= 0
                     && matches!(
                         cmd,
@@ -3506,7 +3669,7 @@ mod tests {
                                 if observed.autopilot.load(Ordering::SeqCst)
                                     == apm::MavAutopilot::MAV_AUTOPILOT_PX4 as u8
                                 {
-                                    (4 << 16) | (6 << 24)
+                                    PX4_LAND
                                 } else {
                                     9
                                 },
@@ -3677,9 +3840,8 @@ mod tests {
         let snap = session.snapshot();
         assert!(snap.dry && snap.stage == Stage::Live && snap.osd.is_some());
         assert!(!session.request_takeoff());
-        // Incluso si se saltara la UI, el transmisor debe rechazar Arm/Takeoff.
+        // Incluso si se saltara la UI, el transmisor debe rechazar Takeoff.
         // Disarm is deliberately allowed even in SEGURO (safety command).
-        session.push(Command::Arm);
         session.push(Command::Takeoff);
         session.push(Command::Land);
         // SEGURO is `dry`; the vehicle link is what grants the authority.
@@ -3695,7 +3857,7 @@ mod tests {
     }
 
     /// La cola de comandos llega al engine: el mock responde COMMAND_ACK y el
-    /// snapshot lo refleja en fc_ack. (regresión del flujo ARM del driver)
+    /// snapshot lo refleja en fc_ack.
     #[test]
     fn mavlink_driver_command_ack_roundtrip() {
         let vehicle = MockVehicle::spawn(true);
@@ -3710,8 +3872,8 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        // Enqueue ARM; el engine lo envía, el mock contesta ACCEPTED.
-        session.push(Command::Arm);
+        // El engine lo envía, el mock contesta ACCEPTED.
+        session.push(Command::Disarm);
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut got = None;
         while Instant::now() < deadline {
@@ -3725,7 +3887,11 @@ mod tests {
         // MAV_RESULT_ACCEPTED = 0
         assert_eq!(got, Some(0), "ACK del mock debe ser ACCEPTED");
         assert!(!vehicle.observed.forced.load(Ordering::SeqCst));
-        assert!(vehicle.observed.manual.load(Ordering::SeqCst) > 0);
+        assert!(wait_until(3, || vehicle
+            .observed
+            .manual
+            .load(Ordering::SeqCst)
+            > 0));
         session.stop();
     }
 
@@ -4206,9 +4372,9 @@ mod tests {
         ));
         let mut tele = TeleState::default();
         assert!(!arm_confirmed(&tele));
-        tele.statustext = Some(("ARMED".into(), Instant::now()));
+        tele.warning = Some(("ARMED".into(), Instant::now()));
         assert!(!arm_confirmed(&tele), "STATUSTEXT ARMED no confirma armado");
-        tele.statustext = Some(("NOT ARMED".into(), Instant::now()));
+        tele.warning = Some(("NOT ARMED".into(), Instant::now()));
         assert!(!arm_confirmed(&tele));
         tele.armed = true;
         assert!(arm_confirmed(&tele));
@@ -4311,24 +4477,21 @@ mod tests {
     }
 
     #[test]
-    fn safe_cancels_arm_and_takeoff_but_lets_disarm_finish() {
+    fn safe_cancels_a_takeoff_but_lets_disarm_finish() {
         let log = test_log("safe-cancel");
         let sock = socket();
         let mut wire = Wire::open("udpin:127.0.0.1:0").unwrap();
         let (peer, mut tele) = live_peer(sock.local_addr().unwrap());
-        let takeoff = Transaction::Takeoff {
+        let takeoff = |phase| Transaction::Takeoff {
             peer,
-            phase: TakeoffPhase::Armed,
+            phase,
+            began: Instant::now(),
             deadline: Instant::now() + Duration::from_secs(3),
         };
-        assert!(takeoff.cancelled_by_safe());
-        let arm = Transaction::Command {
-            peer,
-            cmd: apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
-            arm: true,
-            deadline: Instant::now() + Duration::from_secs(3),
-        };
-        assert!(arm.cancelled_by_safe());
+        assert!(takeoff(TakeoffPhase::Armed).cancelled_by_safe());
+        // It is already going up: that is for the pilot to land.
+        let rising = takeoff(TakeoffPhase::Airborne);
+        assert!(rising.abandon(&mut wire, &mut tele, &log).is_none());
         let disarm = Transaction::begin(Command::Disarm, &mut wire, &mut tele, gate_open(), &log)
             .expect("disarm");
         assert!(!disarm.cancelled_by_safe());
@@ -4342,6 +4505,12 @@ mod tests {
         let (_peer, mut tele) = live_peer(sock.local_addr().unwrap());
         let mut op =
             Transaction::begin(Command::Takeoff, &mut wire, &mut tele, gate_open(), &log).unwrap();
+        assert!(op.holds_throttle_down());
+        assert!(!op.poll(&mut wire, &mut tele, None, &log));
+        assert_eq!(wire.tx, 0, "the throttle goes down before arming");
+        expire(&mut op);
+        assert!(!op.poll(&mut wire, &mut tele, None, &log));
+        assert!(op.holds_throttle_down());
         let apm::MavMessage::COMMAND_LONG(arm) = read_message(&sock) else {
             panic!("arm");
         };
@@ -4395,19 +4564,28 @@ mod tests {
             sock.recv(&mut buf).is_err(),
             "sin NAV_TAKEOFF antes del estado armado"
         );
-        tele.statustext = Some(("NOT ARMED".into(), Instant::now()));
+        tele.warning = Some(("NOT ARMED".into(), Instant::now()));
         assert!(!op.poll(&mut wire, &mut tele, None, &log));
         assert!(
             sock.recv(&mut buf).is_err(),
             "NOT ARMED no dispara NAV_TAKEOFF"
         );
-        tele.statustext = Some(("UNARMED".into(), Instant::now()));
+        tele.warning = Some(("UNARMED".into(), Instant::now()));
         assert!(!op.poll(&mut wire, &mut tele, None, &log));
         assert!(
             sock.recv(&mut buf).is_err(),
             "UNARMED no dispara NAV_TAKEOFF"
         );
         tele.armed = true;
+        for _ in 0..3 {
+            assert!(!op.poll(&mut wire, &mut tele, None, &log));
+        }
+        assert!(
+            sock.recv(&mut buf).is_err(),
+            "the motors do not turn yet: ArduPilot would accept it and stay on the ground"
+        );
+        assert!(!op.holds_throttle_down());
+        assert!(expire(&mut op) > Duration::from_secs(2));
         assert!(!op.poll(&mut wire, &mut tele, None, &log));
         sock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let apm::MavMessage::COMMAND_LONG(takeoff) = read_message(&sock) else {
@@ -4437,7 +4615,7 @@ mod tests {
             }),
             now,
         );
-        tele.statustext = Some(("Takeoff".into(), now));
+        tele.warning = Some(("Takeoff".into(), now));
         assert!(op.poll(&mut wire, &mut tele, None, &log));
         assert_eq!(tele.ack.unwrap().0, apm::MavCmd::MAV_CMD_NAV_TAKEOFF);
     }
@@ -4450,11 +4628,12 @@ mod tests {
         let (_peer, mut tele) = live_peer(sock.local_addr().unwrap());
         let mut op =
             Transaction::begin(Command::Takeoff, &mut wire, &mut tele, gate_open(), &log).unwrap();
+        expire(&mut op);
+        assert!(!op.poll(&mut wire, &mut tele, None, &log));
         let _ = read_message(&sock);
         let sent = wire.tx;
-        if let Transaction::Takeoff { deadline, .. } = &mut op {
-            *deadline = Instant::now();
-        }
+        expire(&mut op);
+        assert!(!op.poll(&mut wire, &mut tele, None, &log));
         assert!(op.poll(
             &mut wire,
             &mut tele,
@@ -4466,6 +4645,132 @@ mod tests {
         ));
         assert!(tele.ack.is_none());
         assert_eq!(wire.tx, sent);
+        assert_eq!(tele.refusal.as_deref(), Some(NO_ANSWER));
+    }
+
+    /// Ends the wait of this phase. Returns what was left of it.
+    fn expire(op: &mut Transaction) -> Duration {
+        let Transaction::Takeoff { deadline, .. } = op else {
+            panic!("takeoff");
+        };
+        let now = Instant::now();
+        std::mem::replace(deadline, now).duration_since(now)
+    }
+
+    /// On the ground, disarmed and in Loiter.
+    fn ready_to_take_off() -> MockVehicle {
+        let vehicle = MockVehicle::spawn_with(true, false);
+        vehicle.observed.mode.store(5, Ordering::SeqCst);
+        vehicle
+    }
+
+    #[test]
+    fn a_refused_takeoff_says_why_and_leaves_no_motor_running() {
+        for (what, why, arms) in [
+            (
+                apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+                "Arm: Throttle too high",
+                0,
+            ),
+            (apm::MavCmd::MAV_CMD_NAV_TAKEOFF, "Not now", 1),
+        ] {
+            let vehicle = ready_to_take_off();
+            let seen = &vehicle.observed;
+            *seen.refuses.lock().unwrap() = Some((what, why));
+            let mut session = flying_session(&vehicle, "refused");
+            assert!(session.request_takeoff());
+            let told = || session.snapshot().takeoff_refusal;
+            assert!(wait_until(8, || told().ends_with(why)), "{}", told());
+            assert!(wait_until(3, || !session.snapshot().motors_running()));
+            assert_eq!(seen.arms.load(Ordering::SeqCst), arms);
+            assert!(!seen.forced.load(Ordering::SeqCst));
+            assert!(told().ends_with(why), "{}", told());
+            session.stop();
+        }
+    }
+
+    #[test]
+    fn the_safe_stops_the_motors_of_a_takeoff_that_has_not_begun() {
+        let vehicle = ready_to_take_off();
+        let mut session = flying_session(&vehicle, "safe-takeoff");
+        assert!(session.request_takeoff());
+        assert!(wait_until(3, || session.snapshot().motors_running()));
+        session.set_dry(true);
+        assert!(wait_until(2, || !session.snapshot().motors_running()));
+        std::thread::sleep(ARMING_DELAY);
+        assert_eq!(vehicle.observed.takeoffs.load(Ordering::SeqCst), 0);
+        assert!(!vehicle.observed.forced.load(Ordering::SeqCst));
+        session.stop();
+    }
+
+    #[test]
+    fn a_mode_that_does_not_take_off_is_said_before_arming() {
+        let vehicle = MockVehicle::spawn_with(true, false);
+        let mut session = flying_session(&vehicle, "wrong-mode");
+        assert!(!session.request_takeoff());
+        let told = session.snapshot().takeoff_refusal;
+        assert!(told.starts_with("Este modo de vuelo"), "{told}");
+        assert_eq!(vehicle.observed.commands.load(Ordering::SeqCst), 0);
+        session.stop();
+
+        let px4 = apm::MavAutopilot::MAV_AUTOPILOT_PX4;
+        let ardupilot = apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA;
+        for (autopilot, custom_mode, takes_off) in [
+            (ardupilot, 0, false),
+            (ardupilot, 4, true),
+            (ardupilot, 5, true),
+            (ardupilot, 9, false),
+            (ardupilot, 16, true),
+            // PX4 changes to its own mode for it.
+            (px4, 1 << 16, true),
+        ] {
+            let tele = TeleState {
+                autopilot: Some(autopilot),
+                kind: Some(apm::MavType::MAV_TYPE_QUADROTOR),
+                custom_mode,
+                ..Default::default()
+            };
+            assert_eq!(tele.takes_off(), takes_off, "{custom_mode}");
+        }
+    }
+
+    /// What does not fit in 50 characters comes in pieces, and none is read by itself.
+    #[test]
+    fn a_long_text_is_read_whole_and_only_warnings_are_for_the_pilot() {
+        let mut wire = Wire::open("udpin:127.0.0.1:0").unwrap();
+        let mut tele = grounded_tele(0, Instant::now());
+        let peer = tele.peer.unwrap();
+        let mut hear = |level: u8, id: u16, number: u8, text: &str| {
+            let mut payload = [0; 54];
+            payload[0] = level;
+            payload[1..=text.len()].copy_from_slice(text.as_bytes());
+            payload[51..53].copy_from_slice(&id.to_le_bytes());
+            payload[53] = number;
+            let mut frame = vec![0xfd, 54, 0, 0, 0];
+            frame.extend([peer.system, peer.component, 253, 0, 0]);
+            frame.extend(payload);
+            frame.extend(mavlink::calculate_crc(&frame[1..], 83).to_le_bytes());
+            let mut heard = false;
+            let on_message = |_: &mut Wire, _: &mut TeleState, _: &apm::MavMessage| heard = true;
+            wire.datagram(&mut tele, peer.addr, &frame, Instant::now(), on_message);
+            let warning = tele.warning.as_ref().map(|(text, _)| text.clone());
+            (heard, warning.unwrap_or_default())
+        };
+        let first = "Arming denied: Resolve system health failures firs";
+        let whole = "Arming denied: Resolve system health failures first";
+        assert_eq!(first.len(), 50);
+        assert_eq!(hear(6, 0, 0, "EKF3 IMU0 is using GPS"), (true, "".into()));
+        assert_eq!(hear(2, 7, 0, first), (false, "".into()));
+        assert_eq!(hear(2, 7, 1, "t\t"), (true, whole.into()));
+        // It may be exactly that long, and any of its pieces may be lost.
+        assert_eq!(hear(4, 0, 0, first), (true, first.into()));
+        assert_eq!(hear(2, 8, 1, "lost"), (false, first.into()));
+        assert_eq!(hear(2, 9, 0, first), (false, first.into()));
+        assert_eq!(hear(2, 9, 2, "lost"), (false, first.into()));
+        assert_eq!(
+            hear(4, 10, 0, "Radio Failsafe"),
+            (true, "Radio Failsafe".into())
+        );
     }
 
     #[test]
@@ -4640,7 +4945,7 @@ mod tests {
 
     #[test]
     fn request_takeoff_arms_then_nav_takeoff_without_force() {
-        let vehicle = MockVehicle::spawn_with(true, false);
+        let vehicle = ready_to_take_off();
         let mut session = MavlinkSession::new(vehicle.endpoint(), test_cfg("nav-takeoff"));
         session.start();
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -4835,22 +5140,189 @@ mod tests {
         );
     }
 
+    /// Its left stick is where the test puts it.
+    struct Pushed(Arc<AtomicBool>);
+
+    impl GamepadProvider for Pushed {
+        fn read_full(&self) -> Option<crate::sticks::GamepadReading> {
+            let mut pad = CenteredPad.read_full()?;
+            if self.0.load(Ordering::SeqCst) {
+                (pad.lx, pad.ly) = (0.8, -0.9);
+            }
+            Some(pad)
+        }
+        fn rumble(&self, _strength: f64, _ms: u32) {}
+    }
+
+    /// Live, armed, with the controls on and the left stick pushed.
+    fn pushed_session(vehicle: &MockVehicle, tag: &str) -> (MavlinkSession, Arc<AtomicBool>) {
+        let pushed = Arc::new(AtomicBool::new(false));
+        let mut cfg = SessionConfig::new(test_log(tag), Arc::new(Pushed(pushed.clone())));
+        cfg.dry = false;
+        let mut session = MavlinkSession::new(vehicle.endpoint(), cfg);
+        session.start();
+        let seen = &vehicle.observed;
+        assert!(wait_until(6, || seen.manual.load(Ordering::SeqCst) > 0));
+        pushed.store(true, Ordering::SeqCst);
+        assert!(wait_until(3, || seen.nonneutral.load(Ordering::SeqCst) > 0));
+        (session, pushed)
+    }
+
+    /// The vehicle keeps hearing sticks, and all of them are centred.
+    fn held_centred(seen: &Observed) {
+        std::thread::sleep(Duration::from_millis(200));
+        let manual = seen.manual.load(Ordering::SeqCst);
+        let moved = seen.nonneutral.load(Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(seen.manual.load(Ordering::SeqCst) > manual + 3, "silent");
+        assert_eq!(seen.nonneutral.load(Ordering::SeqCst), moved);
+        assert_eq!(seen.throttle.load(Ordering::SeqCst), 500);
+    }
+
     #[test]
-    fn a_refused_safety_land_gives_the_sticks_back() {
+    fn a_menu_and_an_automatic_landing_centre_the_sticks_and_never_silence_them() {
         let vehicle = MockVehicle::spawn_with(true, true);
-        let session = flying_session(&vehicle, "land-refused-sticks");
-        vehicle.observed.deny_with.store(0, Ordering::SeqCst);
+        let (mut session, _pushed) = pushed_session(&vehicle, "hold");
+        let seen = &vehicle.observed;
+        session.set_ui_modal(true);
+        held_centred(seen);
+        session.set_ui_modal(false);
+        let moved = seen.nonneutral.load(Ordering::SeqCst);
+        assert!(wait_until(3, || seen.nonneutral.load(Ordering::SeqCst) > moved));
+        crate::sync::lock(&session.shared.controls).batt_land_soc = 100;
+        assert!(wait_until(3, || seen.lands.load(Ordering::SeqCst) == 1));
+        held_centred(seen);
+        session.stop();
+    }
+
+    /// The sticks are pushed when the battery runs low: centring them is moving them, and
+    /// that would make PX4 stop landing.
+    #[test]
+    fn the_sticks_rest_before_px4_is_told_to_land() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let seen = &vehicle.observed;
+        let px4 = apm::MavAutopilot::MAV_AUTOPILOT_PX4 as u8;
+        seen.autopilot.store(px4, Ordering::SeqCst);
+        let (mut session, _pushed) = pushed_session(&vehicle, "px4-rest");
+        crate::sync::lock(&session.shared.controls).batt_land_soc = 100;
+        assert!(wait_until(3, || seen.lands.load(Ordering::SeqCst) == 1));
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(seen.mode.load(Ordering::SeqCst), PX4_LAND);
+        held_centred(seen);
+        session.stop();
+    }
+
+    /// Once the pilot lets go, the sticks steer the landing.
+    #[test]
+    fn a_landing_leaves_the_sticks_to_a_pilot_who_pushes_again() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let (mut session, pushed) = pushed_session(&vehicle, "land-steer");
+        let seen = &vehicle.observed;
+        session.request_land();
+        assert!(wait_until(3, || seen.lands.load(Ordering::SeqCst) == 1));
+        held_centred(seen);
+        pushed.store(false, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(500));
+        held_centred(seen);
+        let moved = seen.nonneutral.load(Ordering::SeqCst);
+        pushed.store(true, Ordering::SeqCst);
+        assert!(wait_until(3, || seen.nonneutral.load(Ordering::SeqCst) > moved));
+        assert_eq!(seen.land_sends.load(Ordering::SeqCst), 1);
+        session.stop();
+    }
+
+    #[test]
+    fn a_low_battery_lands_again_every_four_points() {
+        let mut last = None;
+        // A charge that hovers around the limit is still the same warning.
+        for (low, lands) in [
+            (None, false),
+            (Some(12), true),
+            (None, false),
+            (Some(12), false),
+            (Some(9), false),
+            (Some(8), true),
+        ] {
+            assert_eq!(lands_for_battery(&mut last, true, low), lands, "{low:?}");
+        }
+        // The next flight starts afresh.
+        assert!(!lands_for_battery(&mut last, false, None));
+        assert!(lands_for_battery(&mut last, true, Some(12)));
+    }
+
+    /// PX4 1.18 counts three samples that move the same way, and fast.
+    #[test]
+    fn a_key_moves_the_sticks_of_px4_little_by_little() {
+        let mut last = [0.0; 4];
+        let mut before = 0.0;
+        for _ in 0..3 {
+            let now = ease(&mut last, [1.0, f64::NAN, 0.0, 0.0])[0];
+            assert!(now - before > 0.1);
+            before = now;
+        }
+        assert!(ease(&mut last, [1.0; 4])[0] > 0.9);
+        for _ in 0..10 {
+            ease(&mut last, [0.0; 4]);
+        }
+        assert!(last.iter().all(|v| v.abs() < 1e-3));
+    }
+
+    #[test]
+    fn px4_takes_off_to_a_height_above_the_sea() {
+        let mut tele = grounded_tele(0, Instant::now());
+        tele.pos.as_mut().unwrap().0.alt = 650_000;
+        let peer = tele.peer.unwrap();
+        let mut takeoff = |autopilot| {
+            tele.autopilot = Some(autopilot);
+            let apm::MavMessage::COMMAND_LONG(body) = takeoff_command(peer, &tele) else {
+                unreachable!()
+            };
+            body
+        };
+        let copter = takeoff(apm::MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA);
+        assert_eq!((copter.param5, copter.param7), (0.0, TAKEOFF_ALT_M));
+        let px4 = takeoff(apm::MavAutopilot::MAV_AUTOPILOT_PX4);
+        assert!(px4.param5.is_nan() && px4.param6.is_nan());
+        assert_eq!(px4.param7, 650.0 + TAKEOFF_ALT_M);
+    }
+
+    #[test]
+    fn an_armed_vehicle_hears_the_sticks_even_if_its_position_stops_coming() {
+        for armed in [true, false] {
+            let vehicle = MockVehicle::spawn_with(true, armed);
+            let mut session = flying_session(&vehicle, "no-position");
+            let seen = &vehicle.observed;
+            seen.mute.store(33, Ordering::SeqCst);
+            assert!(wait_until(8, || session.snapshot().osd.is_none()));
+            std::thread::sleep(Duration::from_millis(200));
+            let before = seen.manual.load(Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(400));
+            assert_eq!(seen.manual.load(Ordering::SeqCst) > before, armed);
+            session.stop();
+        }
+    }
+
+    #[test]
+    fn a_refused_safety_land_gives_the_sticks_back_once_they_are_centred() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let (mut session, pushed) = pushed_session(&vehicle, "land-refused-sticks");
+        let seen = &vehicle.observed;
+        seen.deny_with.store(0, Ordering::SeqCst);
         crate::sync::lock(&session.shared.controls).batt_land_soc = 100;
         assert!(wait_until(4, || {
             session.snapshot().takeoff_refusal.contains("rechazado")
         }));
-        let manual = vehicle.observed.manual.load(Ordering::SeqCst);
+        held_centred(seen);
+        pushed.store(false, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(500));
+        let moved = seen.nonneutral.load(Ordering::SeqCst);
+        pushed.store(true, Ordering::SeqCst);
         assert!(
-            wait_until(3, || vehicle.observed.manual.load(Ordering::SeqCst)
-                > manual + 3),
-            "the sticks stay muted after the autopilot refused to land"
+            wait_until(3, || seen.nonneutral.load(Ordering::SeqCst) > moved),
+            "the sticks stay held after the autopilot refused to land"
         );
-        assert_eq!(vehicle.observed.land_sends.load(Ordering::SeqCst), 1);
+        assert_eq!(seen.land_sends.load(Ordering::SeqCst), 1);
+        session.stop();
     }
 
     #[test]
@@ -4894,8 +5366,8 @@ mod tests {
         let session = flying_session(&vehicle, "land-replaces");
         // The arm command is lost: its transaction waits 3 s for an ACK.
         vehicle.observed.cmd_drop.store(1, Ordering::SeqCst);
-        session.push(Command::Arm);
-        assert!(wait_until(2, || vehicle
+        session.push(Command::Takeoff);
+        assert!(wait_until(3, || vehicle
             .observed
             .commands
             .load(Ordering::SeqCst)
@@ -4903,7 +5375,7 @@ mod tests {
         session.request_land();
         assert!(
             wait_until(2, || vehicle.observed.lands.load(Ordering::SeqCst) == 1),
-            "land waited behind the arm transaction"
+            "land waited behind the takeoff"
         );
     }
 
@@ -4941,6 +5413,17 @@ mod tests {
             session.stop();
             assert!(!session.snapshot().flew_this_session);
         }
+    }
+
+    #[test]
+    fn a_vehicle_without_a_heartbeat_is_lost_even_if_its_data_keeps_coming() {
+        let vehicle = MockVehicle::spawn_with(true, true);
+        let mut session = flying_session(&vehicle, "faint");
+        vehicle.observed.mute.store(0, Ordering::SeqCst);
+        assert!(wait_until(8, || session.snapshot().osd.is_none()));
+        let age = session.snapshot().link_age_s;
+        assert!(age.is_some_and(|age| age > LINK_LOST_TIMEOUT_S), "{age:?}");
+        session.stop();
     }
 
     #[test]
@@ -5016,7 +5499,6 @@ mod tests {
         );
         assert!(survives_link_loss(&Command::Land));
         assert!(survives_link_loss(&Command::Disarm));
-        assert!(!survives_link_loss(&Command::Arm));
         assert!(!survives_link_loss(&Command::Takeoff));
     }
 

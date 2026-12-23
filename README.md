@@ -47,7 +47,7 @@ Version 2.0.0 has not been flown. MAVLink, streaming and the USB bench were chec
 | --- | --- |
 | **DJI Neo** (first generation) | On the ground with the real drone: pairing, Wi-Fi, video, telemetry, photos and recording. Airborne failsafes are not validated. |
 | **Betaflight** (MSP), including compatible BETAFPV boards | [Read-only USB bench](docs/en/bench.md), with recorded data and a simulated controller. No flight control over MSP. |
-| **MAVLink** (ArduPilot / PX4) and DroneBridge | Experimental UDP telemetry and mission upload. The geofence is not uploaded. Not validated in flight. |
+| **MAVLink** (ArduPilot / PX4) and DroneBridge | Experimental UDP telemetry, control and mission upload. Flown in simulation with ArduCopter 4.7.3 and PX4 1.17 and 1.18. The geofence is not uploaded. Not validated in flight. |
 | **ExpressLRS** (CRSF) | Experimental serial link. Bench-tested with props off on 2026-12-18 with a BetaFPV 1 W Micro TX over USB and a Meteor75 Pro P1 (link, telemetry, arming). Not validated in flight. |
 
 Before connecting hardware, read the [compatibility guide](docs/COMPATIBILITY.md) and the [first-session checklist](docs/en/first-session.md).

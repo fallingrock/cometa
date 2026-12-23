@@ -196,6 +196,10 @@ pub struct Snapshot {
     /// Fresh or None. ELRS + Betaflight: the FC's own text (CRSF 0x21). MAVLink:
     /// the name of the mode, in Spanish like the rest of the texts.
     pub fc_mode: Option<String>,
+    /// MAVLink: the autopilot's last warning, in its own words, and when it came.
+    pub fc_warning: Option<(String, Instant)>,
+    /// MAVLink: in this mode the autopilot does not take off when told to.
+    pub no_takeoff_mode: bool,
     /// Manual CRSF throttle, independent of the radio's physical stick position.
     pub crsf_gas: super::crsf::GasStatus,
 }
@@ -258,6 +262,8 @@ impl Default for Snapshot {
             pilot_descent_age_s: None,
             descent_timeout_age_s: None,
             fc_mode: None,
+            fc_warning: None,
+            no_takeoff_mode: false,
             crsf_gas: Default::default(),
         }
     }
@@ -4264,6 +4270,8 @@ impl Engine {
                 .descent_timeout_at
                 .map(|t| now.duration_since(t).as_secs_f64()),
             fc_mode: None,
+            fc_warning: None,
+            no_takeoff_mode: false,
             crsf_gas: Default::default(),
         }
     }

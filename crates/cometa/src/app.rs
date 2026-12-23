@@ -1038,7 +1038,8 @@ impl CometaApp {
             {
                 self.edit_settings(|s| s.last_transport = snap.method.clone());
             }
-            self.snapshot = snap;
+            let told = std::mem::replace(&mut self.snapshot, snap).fc_warning;
+            self.tell_autopilot_warning(told);
             self.remember_live_mavlink();
             // ELRS and MAVLink drivers drop to SEGURO by themselves (pad or link
             // lost, arm refused): ARMADO on screen must never outlive it.
@@ -1297,6 +1298,8 @@ impl CometaApp {
                         "Mando desconectado · Se ha pedido desarmar"
                     } else if source == InputSource::Keyboard {
                         "Mando desconectado · Sigues con el teclado"
+                    } else if self.is_mavlink() {
+                        "Mando desconectado · El dron ya no recibe las palancas: lo lleva tu emisora o el autopiloto"
                     } else {
                         "Mando desconectado · El dron recibe las palancas centradas"
                     },
@@ -2053,7 +2056,11 @@ impl CometaApp {
         if dry && !self.dry && (self.flying() || self.maybe_flying()) {
             self.open_confirm(
                 t("¿Poner el seguro en vuelo?"),
-                t("El dron recibe las palancas centradas hasta que quites el seguro. Un aterrizaje en curso continúa."),
+                if self.is_mavlink() {
+                    t("Cometa deja de mandarle las palancas. Obedecerá a tu emisora o, si no hay, hará lo que tenga puesto para una pérdida de señal: de fábrica, volver a casa, aunque esté aterrizando.")
+                } else {
+                    t("El dron recibe las palancas centradas hasta que quites el seguro. Un aterrizaje en curso continúa.")
+                },
                 t("Poner el seguro"),
                 true,
                 ConfirmAction::ArmInFlight,
@@ -2243,6 +2250,12 @@ impl CometaApp {
             self.toast(why, Tone::Warn);
         } else {
             self.controller.log.info("[preflight] takeoff_queued");
+            if self.is_mavlink() {
+                self.toast(
+                    "Despegando · Arranca los motores y en unos segundos sube a 2 m",
+                    Tone::Info,
+                );
+            }
             self.controller.gamepad.rumble(0.7, 150);
         }
     }
@@ -2627,6 +2640,20 @@ impl CometaApp {
             return;
         }
         self.controller.request_gimbal(self.gimbal_target);
+    }
+
+    /// The autopilot's own words: Cometa does not know what each one means. One that
+    /// keeps coming is said once.
+    fn tell_autopilot_warning(&mut self, before: Option<(String, Instant)>) {
+        let Some((text, at)) = &self.snapshot.fc_warning else {
+            return;
+        };
+        let again = before.is_some_and(|(last, then)| {
+            last == *text && at.duration_since(then) < Duration::from_secs(20)
+        });
+        if !again && self.flying() {
+            self.toast(format!("El autopiloto avisa · {text}"), Tone::Warn);
+        }
     }
 
     /// Opening a UDP endpoint proves nothing: a mistyped bridge IP must not
@@ -6801,6 +6828,41 @@ pub(crate) mod interaction {
         assert!(app
             .current_toast()
             .is_some_and(|(text, _)| text == why.message()));
+    }
+
+    #[test]
+    fn a_mavlink_pilot_is_told_what_the_autopilot_says_and_what_the_safe_does() {
+        let mut app = isolated_app();
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        app.snapshot.method = "mavlink".into();
+        let at = Instant::now();
+        let warning = |secs| Some(("Radio Failsafe".to_string(), at + Duration::from_secs(secs)));
+        let said = |app: &CometaApp| {
+            let toasts = app.toasts.iter();
+            toasts
+                .filter(|toast| toast.text == "El autopiloto avisa · Radio Failsafe")
+                .count()
+        };
+        app.snapshot.fc_warning = warning(0);
+        app.tell_autopilot_warning(None);
+        assert_eq!(said(&app), 1);
+        app.toasts.clear();
+        // It repeats itself every few seconds.
+        app.snapshot.fc_warning = warning(5);
+        app.tell_autopilot_warning(warning(0));
+        assert_eq!(said(&app), 0);
+        app.snapshot.fc_warning = warning(40);
+        app.tell_autopilot_warning(warning(5));
+        assert_eq!(said(&app), 1);
+
+        for (method, start) in [("ble", "El dron recibe"), ("mavlink", "Cometa deja de")] {
+            app.snapshot.method = method.into();
+            app.confirm = None;
+            app.dry = false;
+            app.request_dry(true);
+            let text = &app.confirm.as_ref().unwrap().text;
+            assert!(text.starts_with(start), "{text}");
+        }
     }
 
     struct RejectTakeoff {

@@ -8,7 +8,7 @@ Lee esto antes de conectar un dron. Ensaya primero sin él: pulsa **F9**, o elig
 - **No hay ningún vuelo libre validado con Cometa.** Ningún failsafe (lo que hacen Cometa o el dron cuando algo falla) se ha comprobado en el aire. Los descensos automáticos solo se han probado en simulación y en pruebas locales.
 - **Aterrizar ya** no se ha probado en vuelo.
 - ELRS/CRSF se probó en banco, sin hélices, el 2026-12-18. No está validado en vuelo.
-- MAVLink solo se ha probado con un vehículo simulado. Betaflight solo se revisa por USB, sin volar.
+- MAVLink solo se ha volado en simulación, con ArduCopter y PX4. Betaflight solo se revisa por USB, sin volar.
 - Lo que se ha probado con cada equipo está en [DRIVERS.md](DRIVERS.md#estado-de-un-vistazo).
 
 Si eso no te basta, usa la aplicación o el mando oficial del fabricante.
@@ -115,6 +115,18 @@ Se vuela con mando. No hay despegue, aterrizaje ni vuelta automáticos, ni actú
 5. **LB + RB durante 0,3 s desarma, también en vuelo: el dron cae.** El botón **Desarmar** pide confirmación.
 
 Si se pierde el mando, Cometa desarma sin preguntar: en vuelo, el dron cae. Si se pierde el enlace, avisa de que no llega telemetría: actúa el failsafe de tu receptor y controladora, que se configura en Betaflight. Los botones **B**, **Y** y **Vista** del mando no hacen nada con ELRS ni con MAVLink.
+
+## MAVLink: quién lleva el dron
+
+ArduPilot y PX4 vuelan por su cuenta. Cometa les manda las palancas y las órdenes, y ellos deciden cómo cumplirlas. Configura en el autopiloto lo que debe hacer si pierde la señal.
+
+- **Despegar** arranca los motores y, unos segundos después, sube a 2 m. Un ArduPilot tiene que estar en **Loiter**: Cometa no cambia el modo de vuelo.
+- Con **Mandos activos**, Cometa manda siempre las palancas, también con un menú abierto (al centro). En ArduPilot, las de tu emisora no actúan mientras tanto.
+- **Poner el seguro en vuelo** suelta el dron: obedece a tu emisora o, si no hay, hace lo que tenga puesto para una pérdida de señal. De fábrica, vuelve a casa.
+- **Aterrizar** centra las palancas. Suéltalas. Si después empujas una, en ArduPilot el dron se desplaza mientras baja y en PX4 deja de aterrizar.
+- Si pierdes el enlace en vuelo, Cometa avisa y **Aterrizar** espera hasta 10 s a que vuelva.
+
+Cómo ajustar cada autopiloto está en [DRIVERS.md](DRIVERS.md#mavlink-ardupilot--px4).
 
 ## Comprobar los failsafes sin dron
 

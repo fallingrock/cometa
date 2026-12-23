@@ -91,7 +91,8 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<War
         return Some(Warning::new(Tone::Danger, t("Sin telemetría del dron"), detail).lost());
     }
     let soc = s.batt.map(|b| b.soc).unwrap_or(100);
-    let flying = s.osd.as_ref().map(|o| o.motors_running()).unwrap_or(false);
+    // A MAVLink vehicle may fly without saying where it is.
+    let flying = s.motors_running() || (s.method == "mavlink" && s.flew_this_session);
     let sats = s.osd.as_ref().map(|o| o.sats as i32);
     let age = s.link_age_s.unwrap_or(0.0);
     if s.stage == Stage::Live && age > 4.0 {
@@ -116,6 +117,17 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<War
                 t("Centra las palancas un momento. Después, subir el gas cancela.")
             } else {
                 t("Sube el gas para cancelar.")
+            },
+        );
+    }
+    // A MAVLink autopilot lands by itself, with the sticks centred until they move again.
+    if !s.dry && s.fc_mode.as_deref() == Some("Aterrizando") {
+        return warn(
+            t("Aterrizando"),
+            if s.awaiting_neutral {
+                t("Suelta las palancas y vuelve a moverlas para dirigirlo.")
+            } else {
+                t("Mueve una palanca para dirigirlo.")
             },
         );
     }
@@ -173,6 +185,10 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<War
             return Some(Warning::new(Tone::Info, t("Vuelas con el teclado"), detail));
         }
         return warn(t("Sin mando"), t("Conecta uno y compruébalo con F5."));
+    }
+    if flying && !s.dry && s.fc_mode.as_deref() == Some("Guiado") {
+        let detail = t("En este modo las palancas no lo llevan. Cambia de modo para pilotar.");
+        return Some(Warning::new(Tone::Info, t("Guiado"), detail));
     }
     // A MAVLink vehicle has its own radio or mission: Cometa may be there to watch.
     if s.dry && flying && s.method != "mavlink" {
@@ -656,6 +672,27 @@ mod tests {
         assert_eq!(title, "Seguro activo con los motores en marcha");
         s.method = "mavlink".into();
         assert_eq!(warning_message(Some(&s), 12), None);
+    }
+
+    #[test]
+    fn a_mavlink_pilot_is_told_what_the_sticks_do_and_when_the_battery_is_low() {
+        let mut s = demo_snapshot();
+        s.method = "mavlink".into();
+        let told = |s: &Snapshot| warning_message(Some(s), 12).map(|w| (w.title, w.detail));
+        assert_eq!(told(&s), None);
+        s.fc_mode = Some("Guiado".into());
+        assert_eq!(told(&s).unwrap().0, "Guiado");
+        s.fc_mode = Some("Aterrizando".into());
+        assert_eq!(told(&s).unwrap().1, "Mueve una palanca para dirigirlo.");
+        s.awaiting_neutral = true;
+        assert!(told(&s).unwrap().1.starts_with("Suelta las palancas"));
+        // With the safe on it lands without Cometa.
+        (s.dry, s.awaiting_neutral) = (true, false);
+        assert_eq!(told(&s), None);
+        // It may fly without saying where.
+        (s.fc_mode, s.osd, s.flew_this_session) = (None, None, true);
+        s.batt.as_mut().unwrap().soc = 25;
+        assert_eq!(told(&s).unwrap().1, "Ve pensando en volver.");
     }
 
     #[test]

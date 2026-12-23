@@ -8,7 +8,7 @@ Press **F9**, or choose **Simulator** in **Connection** and press **Fly**. The s
 
 ## What has been tested
 
-Only the first-generation DJI Neo has been used with real hardware for video and telemetry, always on the ground. **No free flight has been validated with Cometa**, no failsafe (what Cometa or the drone does when something fails) has been checked in the air, and **Land now** has not been flight-tested. ELRS was bench-tested with props off on 2026-12-18. MAVLink has only been tested against a simulated vehicle. See [drone compatibility](../COMPATIBILITY.md).
+Only the first-generation DJI Neo has been used with real hardware for video and telemetry, always on the ground. **No free flight has been validated with Cometa**, no failsafe (what Cometa or the drone does when something fails) has been checked in the air, and **Land now** has not been flight-tested. ELRS was bench-tested with props off on 2026-12-18. MAVLink has only been flown in simulation, with ArduCopter and PX4. See [drone compatibility](../COMPATIBILITY.md).
 
 ## Before you fly
 
@@ -33,5 +33,15 @@ Automatic descents hold minimum throttle; they are not a return. Raising the thr
 Press **Enable control** with the throttle fully down and everything else centred. After the flight controller confirms arming in Acro, Angle, Horizon or Air (only Angle if you turned on **Progressive response in ANGLE**), centre both sticks and press **Start climb**. The centre holds the throttle level, not the height. Fully down locks it at minimum; the **Min throttle** button only works with the stick already there. **Min throttle does not disarm**. **LB + RB for 0.3 s disarms, even in flight: the drone falls.** If the controller is lost, Cometa disarms without asking. There is no automatic take-off, landing or return, and the geofence, battery landing and GPS checks do not act.
 
 Do the first ELRS checks with the propellers off.
+
+## MAVLink
+
+ArduPilot and PX4 fly by themselves. Cometa sends them the sticks and the orders, and they decide how to carry them out. Set in the autopilot what it must do when it loses the signal.
+
+- **Take off** starts the motors and, a few seconds later, climbs to 2 m. An ArduPilot has to be in **Loiter**: Cometa does not change the flight mode.
+- With **Controls active**, Cometa always sends the sticks, also with a menu open (centred). On ArduPilot, those of your radio do nothing meanwhile.
+- **Turning safe mode on in flight** lets go of the drone: it obeys your radio or, without one, does whatever it is set to do when it loses the signal. By default, it returns home.
+- **Land** centres the sticks. Let go of them. If you push one afterwards, on ArduPilot the drone moves sideways as it descends and on PX4 it stops landing.
+- If you lose the link in flight, Cometa warns you and **Land** waits up to 10 s for it to come back.
 
 The [detailed safety reference](../primer-vuelo.md) (Spanish) lists every trigger, limit and the simulated failsafe check (`--firefight`).

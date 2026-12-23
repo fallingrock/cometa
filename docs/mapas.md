@@ -70,7 +70,7 @@ Solo con un autopiloto MAVLink (ArduPilot o PX4) conectado, desarmado, en espera
 2. Lee el resumen: puntos, recorrido, altura máxima, tramos cerca del suelo y el [estado de las zonas de ENAIRE](ENAIRE.md).
 3. Confirma con **Subir al dron**.
 
-Sustituye la misión que tenga el dron y no la inicia: no arma, no despega ni cambia el modo de vuelo. Si cambias el plan o los datos de zonas después de leer el resumen, hay que volver a empezar. La subida solo se ha probado con equipos simulados en esta versión.
+Sustituye la misión que tenga el dron y no la inicia: no arma, no despega ni cambia el modo de vuelo. Si cambias el plan o los datos de zonas después de leer el resumen, hay que volver a empezar. Se empieza desde la emisora o desde otra estación. En esta versión solo se han volado planes en simulación, con ArduCopter y PX4.
 
 ## Comparar
 
@@ -167,7 +167,7 @@ Only with a MAVLink autopilot (ArduPilot or PX4) connected, disarmed, in standby
 2. Read the summary: points, distance, highest point, legs close to the ground and the [state of the ENAIRE zones](ENAIRE.md#english).
 3. Confirm with **Upload to drone**.
 
-It replaces the mission on the drone and does not start it: it does not arm, take off or change the flight mode. If the plan or the zone data change after you read the summary, you start again. In this version the upload has only been tested with simulated equipment.
+It replaces the mission on the drone and does not start it: it does not arm, take off or change the flight mode. If the plan or the zone data change after you read the summary, you start again. It is started from the radio or from another ground station. In this version plans have only been flown in simulation, with ArduCopter and PX4.
 
 ## Compare
 

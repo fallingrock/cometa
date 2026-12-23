@@ -14,7 +14,7 @@ Las pruebas con equipos reales son comprobaciones anteriores, en tierra. **La in
 | ELRS / CRSF | Serie CRSF | Experimental. Enlace, telemetría y armado en banco sin hélices el 2026-12-18 (Micro TX 1 W y Meteor75 Pro P1). Vuelo sin validar | **Conexión › BETAFPV** |
 | Capturadora HDMI | Entrada de vídeo de Windows o macOS | Conversión de imagen y negociación simuladas; pendiente de hardware | **Conexión › BETAFPV** |
 | Betaflight (MSP) | USB serie | Banco de solo lectura probado con capturas y una placa simulada. El driver de vuelo, solo en simulación | **Conexión › Betaflight** (banco, no vuelo) |
-| MAVLink (ArduPilot / PX4, DroneBridge) | UDP `udpin:` o `udpout:ip:14550` | Experimental, con vehículo simulado. Sin banco físico | **Conexión › MAVLink** |
+| MAVLink (ArduPilot / PX4, DroneBridge) | UDP `udpin:` o `udpout:ip:14550` | Experimental. Volado en simulación con ArduCopter 4.7.3 y con PX4 1.17 y 1.18. Sin banco físico | **Conexión › MAVLink** |
 
 BETAFPV es un fabricante. Betaflight es el firmware de algunos de sus modelos, como el [Air65 Racing](https://support.betafpv.com/hc/en-us/articles/32980449219865-CLI-and-Firmware-for-Air65-Racing). Cometa no ha validado ese dron ni otros modelos Betaflight.
 
@@ -108,11 +108,16 @@ Se intenta 1080p o 720p a 60, 59,94, 50, 30 o 29,97 fps antes que los valores pr
 - Un ArduPilot recién instalado solo manda su baliza. A los 2 s Cometa pide los datos que no llegan (`MAV_CMD_SET_MESSAGE_INTERVAL`: actitud, posición, estado, GPS, aterrizado o en vuelo y punto de casa) y lo repite cada 5 s mientras falte alguno, también con el seguro puesto. No cambia parámetros ni se guarda en el dron. ArduPilot anterior a la 4.0 no lo admite.
 - La sesión arranca con el seguro puesto. Para quitarlo hacen falta una de esas dos direcciones y telemetría reciente del vehículo, con su posición. Si falta la entrada fiable, vuelve al seguro.
 - Con el seguro puesto no salen ejes ni armado. El desarmado nunca se bloquea y el aterrizaje solo se pide con motores en marcha: basta con que la baliza lo diga, aunque no llegue la posición. **Aterrizar ya** manda la misma orden que **Aterrizar** (`NAV_LAND`).
-- Tras 0,25 s de neutro los ejes salen como `MANUAL_CONTROL`. Armar y despegar son órdenes explícitas.
+- Tras 0,25 s de neutro los ejes salen como `MANUAL_CONTROL`, siempre que los mandos estén activos: con un menú abierto o desde otra ventana, centrados. Un autopiloto que deja de recibirlos da la emisora por perdida: ArduPilot, en 1 s, y vuelve a casa; PX4, en 0,5 s, espera 5 s quieto y vuelve.
+- **Poner el seguro en vuelo** deja de mandarlos. El dron obedece a su emisora o, sin ella, hace ese failsafe.
+- Cometa no cambia el modo de vuelo: se elige en la emisora o en otra estación. ArduPilot solo despega en **Loiter** o **Guided**, y en Guided las palancas solo giran el dron.
+- **Despegar** baja el gas medio segundo (ArduPilot no arma de otra forma), arma, espera 2,5 s y manda subir a 2 m. Tarda de 5 a 8 s. Si el autopiloto se niega, la cabina enseña su motivo y Cometa desarma lo que haya armado. En vuelo también salen sus avisos, con su texto original. PX4 manda el motivo detallado por otro canal (*events*) que Cometa no lee.
+- PX4 y ArduPilot tienen además su propio gesto: con el dron en el suelo, gas abajo del todo y giro a la derecha arma los motores; a la izquierda, los para.
 - Aterrizar o desarmar sustituye a la operación en curso y se reenvía cada segundo, hasta 5 veces, hasta que se acepta o la telemetría lo confirma. Si el enlace se corta, espera hasta 10 s; si caduca, lo dice. Perder el mando no la cancela.
 - Perder el enlace en vuelo avisa con sonido, enseña la última posición y deja **Aterrizar** a mano.
 - Junto al nombre sale el modo del autopiloto, con PX4 y con los multirrotores de ArduPilot. Sus aviones, vehículos de tierra y barcos numeran los modos de otra manera y salen sin nombre.
-- El aterrizaje por batería o geocerca silencia los ejes; si el autopiloto lo rechaza o no lo confirma, vuelven tras 0,25 s de neutro.
-- Subir una misión exige el vehículo en tierra y desarmado. Se envía antes la velocidad de crucero (`DO_CHANGE_SPEED`); en ArduPilot, además, el elemento de casa. La geocerca no se sube.
+- Al aterrizar, lo pidas tú, la batería o la geocerca, los ejes se centran y no vuelven hasta que sueltas las palancas y empujas de nuevo. Entonces, en ArduPilot desplazan el dron mientras baja y en PX4 cancelan el aterrizaje. Con la batería baja se ordena otra vez cada 4 puntos que pierda.
+- Si vuelas ArduPilot sin emisora, pon `INITIAL_MODE` en 5 para que arranque en Loiter y suma 8 a `FS_OPTIONS` para que perder a Cometa no interrumpa un aterrizaje.
+- Subir una misión exige el vehículo en tierra y desarmado. Se empieza desde la emisora o desde otra estación. Se envía antes la velocidad de crucero (`DO_CHANGE_SPEED`); en ArduPilot, además, el elemento de casa. La geocerca no se sube.
 
-Queda por validar con ArduPilot SITL y con hardware.
+El despegue, las palancas, el aterrizaje, el seguro, la batería baja, los cortes de enlace y las misiones se han volado con los autopilotos oficiales en simulación ([cómo repetirlo](SITL.md#con-ardupilot-y-px4-de-verdad)). Falta un autopiloto físico.

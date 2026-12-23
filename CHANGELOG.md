@@ -44,6 +44,8 @@ The cockpit, the menus, the maps and the simulator have been drawn again for sma
 
 - **Betaflight.** Pitch was read upside down. Earlier recordings keep the old sign. If the board refuses to arm, Cometa gives the real reason. The guided failsafe test checks the right throttle channel, fails after 15 s without a reaction and no longer counts a loose cable as a pass.
 - **MAVLink.** A live vehicle can leave Safe. Land and disarm are sent again until the vehicle accepts them, and **Land now** is sent at last. Losing the link in flight raises the alarm; if you ask to land then, the order waits up to 10 s for the link. Cometa asks an ArduPilot that keeps quiet for its data and shows heading, speed, distance, flight time and mode. Uploaded missions keep their first point and their speed. The home point no longer disappears after 60 s.
+- **MAVLink takeoff.** An ArduPilot refused to arm and a PX4 dragged itself along the ground. Now both climb to 2 m, and if the autopilot refuses, the cockpit says why.
+- **MAVLink sticks.** Opening a menu or another window in flight left the drone without sticks and sent it home. Now they stay centred. When landing, let go of the sticks: they come back when you push them again. Turning safe mode on in flight still lets go of the drone, and now it says so.
 - **ELRS.** With GPS, the cockpit shows speed and course.
 - **DJI Neo.** A wrong Wi-Fi name no longer deletes the pairing. Disconnecting no longer freezes the window. A slow disk cannot hold up the flight.
 - **Gamepad.** If the interface stops responding, the gamepad still flies and lands.
@@ -51,14 +53,14 @@ The cockpit, the menus, the maps and the simulator have been drawn again for sma
 - **Recording.** HDMI video and the copies with data are saved in H.264, which any browser can play. The DJI Neo video is still kept as it arrives, in HEVC. If the disk fills up, Cometa says so and keeps what was recorded. On a Mac, flights are no longer sent to a network drive.
 - **Streaming.** RTMP now sends video. It only goes to a program on this computer and never during a flight.
 - **Cloud.** An interrupted sync goes on where it stopped and large videos can be retried.
-- **Traffic.** ADS-B warns by distance when it does not know your height, and forgets aircraft that stopped reporting.
+- **Traffic.** ADS-B measures from the drone, warns by distance when it does not know your height and forgets aircraft that stopped reporting.
 - **Files.** GPX keeps waits and photos. An orthophoto in an unknown coordinate system is no longer placed on the map. A damaged battery log is copied before it is replaced.
 - **Windows.** No black console window appears. The update replaces the program in a single operation.
 - **Messages.** Errors say what to do. The technical cause goes to the log.
 
 #### Not verified yet
 
-- **This version has not been flown.** MAVLink, streaming and the USB bench have only been tested with simulated equipment. Check the controls without propellers before the first flight.
+- **This version has not been flown with a real drone.** MAVLink has flown in simulation with ArduCopter 4.7.3 and PX4 1.17 and 1.18. Streaming and the USB bench have only been tested with simulated equipment. Check the controls without propellers before the first flight.
 
 ### Una interfaz nueva de principio a fin
 
@@ -100,6 +102,8 @@ La cabina, los menús, los mapas y el simulador se han dibujado de nuevo para pa
 
 - **Betaflight.** El cabeceo se leía al revés. Las grabaciones anteriores conservan el signo antiguo. Si la placa no deja armar, Cometa dice el motivo real. La prueba guiada de failsafe mira el canal de gas correcto, falla a los 15 s sin reacción y ya no da por buena la prueba si se suelta el cable.
 - **MAVLink.** Un vehículo conectado puede salir de Seguro. Aterrizar y desarmar se reenvían hasta que el vehículo los acepta, y **Aterrizar ya** por fin se envía. Perder el enlace en vuelo da la alarma; si entonces pides aterrizar, la orden espera el enlace hasta 10 s. Cometa pide sus datos a un ArduPilot que calla y enseña rumbo, velocidad, distancia, tiempo de vuelo y modo. Las misiones subidas conservan su primer punto y su velocidad. El punto de casa ya no desaparece a los 60 s.
+- **Despegar por MAVLink.** Un ArduPilot se negaba a armar y un PX4 se arrastraba por el suelo. Ahora los dos suben a 2 m y, si el autopiloto se niega, la cabina dice por qué.
+- **Palancas por MAVLink.** Abrir un menú u otra ventana en vuelo dejaba al dron sin palancas y se iba a casa. Ahora siguen centradas. Al aterrizar, suelta las palancas: vuelven cuando empujas de nuevo. Poner el seguro en vuelo sigue soltando el dron, y ahora lo dice.
 - **ELRS.** Con GPS, la cabina enseña la velocidad y el rumbo.
 - **DJI Neo.** Escribir mal el nombre de la Wi-Fi ya no borra el emparejamiento. Desconectar ya no congela la ventana. Un disco lento no puede frenar el vuelo.
 - **Mando.** Si la interfaz deja de responder, el mando sigue volando y aterrizando.
@@ -107,14 +111,14 @@ La cabina, los menús, los mapas y el simulador se han dibujado de nuevo para pa
 - **Grabación.** El vídeo por HDMI y las copias con datos se guardan en H.264, que se abre en cualquier navegador. El del DJI Neo se sigue guardando como llega, en HEVC. Si el disco se llena, Cometa avisa y guarda lo grabado. En Mac, los vuelos ya no van a parar a un disco de red.
 - **Emisión.** RTMP ya envía vídeo. Solo va a un programa de este equipo y nunca en vuelo.
 - **Nube.** Una copia interrumpida sigue por donde iba y los vídeos grandes se pueden reintentar.
-- **Tráfico.** ADS-B avisa por distancia cuando no conoce tu altura y olvida los aviones que dejan de emitir.
+- **Tráfico.** ADS-B mide desde el dron, avisa por distancia cuando no conoce tu altura y olvida los aviones que dejan de emitir.
 - **Archivos.** GPX conserva esperas y fotos. Una ortofoto con un sistema de coordenadas desconocido ya no se coloca en el mapa. Un diario de baterías dañado se copia antes de sustituirlo.
 - **Windows.** Ya no aparece una consola negra. La actualización cambia el programa en una sola operación.
 - **Mensajes.** Los errores dicen qué hacer. La causa técnica va al registro.
 
 #### Sin comprobar todavía
 
-- **No se ha volado con esta versión.** MAVLink, la emisión y el banco USB solo se han probado con equipos simulados. Comprueba los mandos sin hélices antes del primer vuelo.
+- **No se ha volado un dron real con esta versión.** MAVLink ha volado en simulación con ArduCopter 4.7.3 y con PX4 1.17 y 1.18. La emisión y el banco USB solo se han probado con equipos simulados. Comprueba los mandos sin hélices antes del primer vuelo.
 
 ## [1.13.4] — 2026-12-21
 
