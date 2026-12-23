@@ -9,7 +9,7 @@ import { Empty } from '../kit/layout'
 import { cx } from '../lib/format'
 import { lang, t } from '../lib/t'
 import { scaleBar } from './scale'
-import { credits, type Look, mapStyle, type Over } from './style'
+import { credits, freshData, type Look, mapStyle, type Over } from './style'
 
 maplibre.setWorkerUrl(workerUrl)
 
@@ -124,8 +124,11 @@ export function MapView({
   }, [ready])
   useEffect(() => {
     if (!map || !style || drawn.current === style) return
+    const fresh = drawn.current && freshData(drawn.current, style)
     drawn.current = style
-    map.setStyle(style, { diff: true })
+    // On every `setStyle`, MapLibre reloads the sources that came from an address, like the world.
+    if (fresh) for (const { id, data } of fresh) map.getSource<maplibre.GeoJSONSource>(id)?.setData(data)
+    else map.setStyle(style, { diff: true })
   }, [map, style])
   // A flat map is seen from above; heights, from the side.
   useEffect(() => {

@@ -366,6 +366,19 @@ function shade(strength: number): LayerSpecification {
   }
 }
 
+const withoutData = (key: string, value: unknown) => (key === 'data' ? undefined : value)
+
+/** The sources with new data, when that is all that changed. Without it, the style has to be compared. */
+export function freshData(before: StyleSpecification, after: StyleSpecification) {
+  if (JSON.stringify(before, withoutData) !== JSON.stringify(after, withoutData)) return
+  return Object.entries(after.sources).flatMap(([id, source]) => {
+    const old = before.sources[id]
+    return source.type === 'geojson' && old?.type === 'geojson' && source.data !== old.data
+      ? [{ id, data: source.data }]
+      : []
+  })
+}
+
 /** Who made what is on the screen, in the order it is drawn. */
 export function credits(has: Basemap, look: Look): string {
   const shown: (Ground | null | false | undefined)[] = [
