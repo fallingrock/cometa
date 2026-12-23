@@ -2730,9 +2730,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "problem": {
-        "title": "Esperando el modo de Betaflight",
-        "detail": "Hasta entonces no se puede armar.",
-        "tone": "warn"
+        "title": "Con vídeo",
+        "detail": "",
+        "tone": "danger"
       },
       "offers": [],
       "neo": {

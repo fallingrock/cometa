@@ -27,7 +27,7 @@ const said = (step, lang) => {
   return `${name}:${row[HEAD.indexOf(lang)]}`
 }
 
-// Three seconds forward: with more, it leaves the 50 m fence and the picture shows a warning.
+// Three seconds forward: with more, it leaves the 60 m fence and the picture shows a warning.
 const FLY = ['wait:1500', 'hold:W', 'wait:5000', 'drop:W', 'hold:ArrowUp', 'wait:3000']
 const PHOTO = ['click:Capas', 'click:Foto aérea', 'click:Capas']
 const ROUTE = ['700,520', '760,330', '930,250', '1080,340', '1010,480']
@@ -90,7 +90,13 @@ const PICTURES = {
   bench: {
     langs: ['es', 'en'],
     env: { COMETA_BENCH_MOCK: 'demo' },
-    steps: ['click:Banco USB', 'wait:3000', 'click:Conectar', 'wait:5000'],
+    steps: [
+      'until:document.body.innerText.includes("USB")',
+      'click:Banco USB',
+      'wait:3000',
+      'click:Conectar',
+      'wait:5000',
+    ],
   },
   demo: {
     demo: true,

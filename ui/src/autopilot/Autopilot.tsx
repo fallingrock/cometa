@@ -409,7 +409,9 @@ function Watching({ observed }: { observed: Observed }) {
           <div class="px-8">
             <Empty icon="video" title={t('Sin vídeo')}>
               {['elrs', 'mavlink'].includes(slice('flight').value.source)
-                ? t('Este enlace no trae imagen. Abre una capturadora HDMI en Conexión.')
+                ? slice('deck').value.capture?.on
+                  ? t('La capturadora está abierta, pero no llega imagen.')
+                  : t('Este enlace no trae imagen. Abre una capturadora HDMI en Conexión.')
                 : t('Cuando llegue la imagen del dron, aquí verás lo que reconoce la visión.')}
             </Empty>
           </div>

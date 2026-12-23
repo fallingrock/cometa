@@ -9,7 +9,7 @@ import { useLayer } from '../kit/overlay'
 import { cx } from '../lib/format'
 import { t } from '../lib/t'
 import Flight from './Flight'
-import { ENTRIES, PAGES } from './find'
+import { ENTRIES, PAGES, shown } from './find'
 import Keys from './Keys'
 import Links from './Links'
 import Log from './Log'
@@ -86,7 +86,13 @@ export default function Settings() {
   const [query, setQuery] = useState('')
   const [wanted, setWanted] = useState<Result | null>(null)
   const body = useRef<HTMLDivElement>(null)
-  const found = search(ENTRIES, query, t)
+  const { source } = slice('flight').value
+  const ownRates = useSlice('flight_setup')?.own_rates ?? false
+  const found = search(
+    ENTRIES.filter((entry) => shown(entry.id, source, ownRates)),
+    query,
+    t,
+  )
   const searching = !!query.trim()
   useLayer(searching ? () => setQuery('') : undefined)
 

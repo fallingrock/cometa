@@ -313,11 +313,21 @@ export default function Safety() {
           </Section>
         </>
       ) : (
-        <Note tone="warn" title={t('Con ELRS no hay límites automáticos')}>
-          {t(
-            'No actúan la geocerca, el aterrizaje por batería ni la espera del GPS. Vigila tú la batería y configura el failsafe en el dron.',
-          )}
-        </Note>
+        <>
+          <Note tone="warn" title={t('Con ELRS no hay límites automáticos')}>
+            {t(
+              'No actúan la geocerca, el aterrizaje por batería ni la espera del GPS. Vigila tú la batería y configura el failsafe en el dron.',
+            )}
+          </Note>
+          <Section title={t('Batería')}>
+            <Amount
+              of="batt_land_soc"
+              title={t('Reserva de batería')}
+              detail={t('Cometa avisa desde 15 puntos antes, y con urgencia a 5. No aterriza solo.')}
+              format={(n) => `${figure(n)} %`}
+            />
+          </Section>
+        </>
       )}
       <Section title={t('Sonidos')}>
         <Toggle

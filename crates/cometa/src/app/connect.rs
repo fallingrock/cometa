@@ -366,6 +366,12 @@ fn problem(app: &CometaApp, family: Family, stage: &str) -> Value {
             t("Enciende el dron y comprueba que está emparejado con esta radio."),
             Tone::Info,
         ),
+        // A mode nobody confirms any more would say that all is well.
+        (Family::Fpv | Family::Mav, "live") if link(app).0 == "lost" => {
+            let lost = text(telemetry_hint(s).unwrap_or(&s.status_text));
+            let (title, detail) = split(&lost);
+            notice(title, detail, Tone::Danger)
+        }
         (Family::Fpv, "live") => radio_note(app),
         (Family::Mav, "connecting") if s.status_text == mavlink::OLD_PROTOCOL => notice(
             t("El vehículo habla MAVLink 1"),
@@ -377,11 +383,6 @@ fn problem(app: &CometaApp, family: Family, stage: &str) -> Value {
             t("Enciéndelo y comprueba la dirección. Conecta solo en cuanto responde."),
             Tone::Info,
         ),
-        (Family::Mav, "live") if link(app).0 == "lost" => {
-            let lost = text(&s.status_text);
-            let (title, detail) = split(&lost);
-            notice(title, detail, Tone::Danger)
-        }
         (Family::Mav, "live") => {
             let Some(hold) = app.mavlink_leave_block().filter(|_| app.dry) else {
                 return Value::Null;
@@ -981,6 +982,19 @@ mod tests {
         // Another aircraft has nothing to do with that failure.
         app.connect_brand = "mavlink".into();
         assert_eq!(connect(&mut app)["stage"], "idle");
+    }
+
+    #[test]
+    fn an_armed_elrs_drone_that_goes_quiet_says_what_fails() {
+        let mut app = isolated_app();
+        app.dry = false;
+        let s = &mut app.snapshot;
+        (s.method, s.stage, s.dry) = ("crsf".into(), Stage::Connecting, false);
+        s.status_text = format!("ELRS 90 % · {}", crsf::TELEMETRY_NONE);
+        let page = connect(&mut app);
+        let hint = text(crsf::TELEMETRY_NONE);
+        assert_eq!(page["problem"]["title"], split(&hint).0);
+        assert_eq!(page["problem"]["tone"], "danger");
     }
 
     #[test]

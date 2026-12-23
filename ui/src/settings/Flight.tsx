@@ -114,6 +114,16 @@ function Sticks({ flight, live }: { flight: FlightSetup; live: PadLive['pad'] })
 function Profiles({ flight }: { flight: FlightSetup }) {
   const [name, setName] = useState('')
   const [doomed, setDoomed] = useState<Profile | null>(null)
+  const elrs = slice('flight').value.source === 'elrs'
+  /** Only what the aircraft on the link will do with it. */
+  const limits = (p: Profile) => {
+    const battery = `${p.battery} %`
+    if (elrs) return t('Velocidad ~ · avisa de la batería al ~', percent(p.gain), battery)
+    const fence = [`${figure(p.height)} m`, `${figure(p.distance)} m`]
+    return flight.own_rates
+      ? t('Aterriza al ~ · límite ~ de alto y ~ de lejos', battery, ...fence)
+      : t('Velocidad ~ · aterriza al ~ · límite ~ de alto y ~ de lejos', percent(p.gain), battery, ...fence)
+  }
   const own = flight.profiles.filter((p) => p.own)
   const full = own.length >= 8 && !own.some((p) => p.name === name.trim())
   const blocked = flight.demo
@@ -124,7 +134,13 @@ function Profiles({ flight }: { flight: FlightSetup }) {
   return (
     <Section
       title={t('Perfiles')}
-      note={t('Un perfil guarda la velocidad, la suavidad, la zona muerta y los límites de seguridad.')}
+      note={
+        elrs
+          ? t(
+              'Un perfil guarda también los límites de seguridad, pero con ELRS no actúan: ni geocerca ni aterrizaje por batería.',
+            )
+          : t('Un perfil guarda la velocidad, la suavidad, la zona muerta y los límites de seguridad.')
+      }
     >
       <ul id="profiles">
         {flight.profiles.map((p) => (
@@ -133,15 +149,7 @@ function Profiles({ flight }: { flight: FlightSetup }) {
               <div class="truncate font-medium" title={p.name}>
                 {p.name}
               </div>
-              <div class="text-paper-2 text-sm tabular-nums">
-                {t(
-                  'Velocidad ~ · aterriza al ~ · límite ~ de alto y ~ de lejos',
-                  percent(p.gain),
-                  `${p.battery} %`,
-                  `${figure(p.height)} m`,
-                  `${figure(p.distance)} m`,
-                )}
-              </div>
+              <div class="text-paper-2 text-sm tabular-nums">{limits(p)}</div>
             </div>
             {p.current ? (
               <span class="flex items-center gap-2 px-2 text-mint text-sm">
@@ -223,7 +231,7 @@ export default function Flight() {
         title={t('Respuesta')}
         note={
           flight.own_rates
-            ? source === 'sim'
+            ? source === 'sim' || source === 'clip'
               ? t('Este Meteor75 del simulador vuela con sus propias velocidades.')
               : t('Con MAVLink, la velocidad y la suavidad las decide el autopiloto.')
             : source === 'elrs'

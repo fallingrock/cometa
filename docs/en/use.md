@@ -46,7 +46,7 @@ Buttons that do not apply to your link are not shown. If one is greyed out, it s
 
 - With a controller and a good GPS fix, **Take off** (**T**, or **Y** on the controller) takes off without asking. With the keyboard or without GPS it asks for confirmation: focus starts on **Cancel** and ← and → move between buttons.
 - With **Keyboard**, press **T**, press **T** again in the confirmation to check the keyboard, then confirm.
-- Without GPS you must confirm every take-off. Without GPS there is no return to the home point (where the drone took off) and no geofence (the limit on height and distance).
+- Without GPS you must confirm every take-off. Without GPS there is no return to the home point (where the drone took off) and no distance limit.
 - **Return home** (**Home** key, from the cockpit only) asks for confirmation. It needs active controls, a link and a home point.
 - **Land** (**L**, or **B** on the controller) brings the drone down. **Land now** is a forced landing: hold the button, **F** or **View** for 1 s. If you let go or something else opens, start again. It has not been tested in real flight.
 

@@ -233,6 +233,7 @@ function OnAir({ of }: { of: State }) {
 /** Settings → Broadcast: the live video over RTMP. */
 export default function Stream() {
   const of = useSlice('stream')
+  const open = useSlice('deck')?.capture?.on
   if (!of) return null
   const { source } = slice('flight').value
   const hdmi = source === 'elrs' || source === 'mavlink'
@@ -249,7 +250,9 @@ export default function Stream() {
               <p class="font-medium">{t('No hay imagen que emitir')}</p>
               <p class="max-w-prose text-paper-2 text-sm">
                 {hdmi
-                  ? t('Este enlace no trae imagen. Abre una capturadora HDMI en Conexión.')
+                  ? open
+                    ? t('La capturadora está abierta, pero no llega imagen.')
+                    : t('Este enlace no trae imagen. Abre una capturadora HDMI en Conexión.')
                   : t('Conecta tu dron o abre el simulador.')}
               </p>
             </div>

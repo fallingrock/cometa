@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ENTRIES } from '../src/settings/find'
+import type { Source } from '../src/bridge/types'
+import { ENTRIES, shown } from '../src/settings/find'
 import { search } from '../src/settings/search'
 
 const found = (query: string, read = (text: string) => text) =>
@@ -17,4 +18,14 @@ describe('the search of Settings', () => {
     const english = (text: string) => (text === 'Idioma' ? 'Language' : text)
     expect(found('language', english)).toEqual(['language'])
   })
+})
+
+it('a row the link does not obey is not offered', () => {
+  const offered = (source: Source, ownRates = false) =>
+    ENTRIES.filter((entry) => shown(entry.id, source, ownRates)).map((entry) => entry.id)
+  expect(offered('neo')).toHaveLength(ENTRIES.length)
+  expect(offered('elrs')).not.toContain('geofence_alt_m')
+  expect(offered('elrs')).toContain('batt_land_soc')
+  expect(offered('mavlink', true)).not.toContain('gain')
+  expect(offered('mavlink', true)).toContain('geofence_alt_m')
 })

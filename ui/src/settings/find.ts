@@ -1,4 +1,4 @@
-import type { SettingsPage } from '../bridge/types'
+import type { SettingsPage, Source } from '../bridge/types'
 import { msg } from '../lib/t'
 import type { Find } from './types'
 
@@ -106,3 +106,19 @@ const FIND: Record<SettingsPage, Find[]> = {
 export const ENTRIES: (Find & { page: SettingsPage })[] = PAGES.flatMap(({ id }) =>
   FIND[id].map((entry) => ({ ...entry, page: id })),
 )
+
+const LIMITS = [
+  'gps_takeoff_min',
+  'gps_stable_s',
+  'no_gps',
+  'geofence_alt_m',
+  'geofence_dist_m',
+  'geofence_land',
+]
+
+/** Whether a row is on its page with this link: the pages leave out what it does not obey. */
+export function shown(id: string, source: Source, ownRates: boolean) {
+  if (ownRates && (id === 'gain' || id === 'expo')) return false
+  if (source === 'mavlink') return id !== 'gps_stable_s' && id !== 'no_gps'
+  return source !== 'elrs' || !LIMITS.includes(id)
+}
