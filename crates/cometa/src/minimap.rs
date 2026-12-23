@@ -281,6 +281,12 @@ pub(crate) fn aircraft(app: &CometaApp) -> Option<Point> {
     Whereabouts::now(app).drone
 }
 
+/// The moment it was seen, for the page to write as the pilot does.
+pub(crate) fn when(seen: &LastSeen) -> Option<i64> {
+    let when = chrono::DateTime::parse_from_rfc3339(&seen.time).ok()?;
+    Some(when.timestamp())
+}
+
 /// The large maps of the page: everyone in degrees, longitude first.
 pub(crate) fn spots(app: &mut CometaApp) -> Value {
     let app = &*app;
@@ -294,25 +300,27 @@ pub(crate) fn spots(app: &mut CometaApp) -> Value {
     if let Some(mark) = marks.last_mut().filter(|mark| mark.kind == "last") {
         mark.label = who.silence();
     }
-    // Where an earlier flight ended, while nothing newer is known.
-    let earlier = app.tracker.previous.as_ref();
-    if let Some(seen) = earlier.filter(|_| who.drone.is_none() && app.demo.is_none()) {
-        let when = seen.time.get(..16).unwrap_or(&seen.time).replace('T', " ");
-        marks.push(Mark {
-            kind: "last",
-            at: [seen.lat, seen.lon],
-            turn: seen.heading_deg,
-            label: fill("Visto por última vez: ~", &[&when]),
-            stale: true,
-        });
-    }
-    let marks = marks.iter().map(|mark| {
+    let on_map = |mark: &Mark| {
         let mut out = mark.json();
         out["at"] = json!(turned(mark.at));
         out
-    });
+    };
+    let mut marks: Vec<_> = marks.iter().map(on_map).collect();
+    // Where an earlier flight ended, while nothing newer is known.
+    let earlier = app.tracker.previous.as_ref();
+    if let Some(seen) = earlier.filter(|_| who.drone.is_none() && app.demo.is_none()) {
+        let mut last = on_map(&Mark {
+            kind: "last",
+            at: [seen.lat, seen.lon],
+            turn: seen.heading_deg,
+            label: String::new(),
+            stale: true,
+        });
+        last["when"] = json!(when(seen));
+        marks.push(last);
+    }
     json!({
-        "marks": marks.collect::<Vec<_>>(),
+        "marks": marks,
         "trail": app.trail().into_iter().map(turned).collect::<Vec<_>>(),
     })
 }
@@ -430,7 +438,7 @@ pub(crate) fn pilot_point(app: &CometaApp) -> Option<Point> {
         }
         return home(&app.snapshot).map(|[lat, lon]| [lat - 4e-5, lon - 4e-5]);
     }
-    app.tracker.pilot_fix().map(|f| f.point())
+    app.tracker.pilot.precise().map(|f| f.point())
 }
 
 /// Unified app location for the map and services: pilot source first, then
@@ -547,7 +555,7 @@ pub fn track(app: &mut CometaApp) {
         battery: s.batt.map(|b| b.soc),
         sats: o.map_or(0, |o| o.sats),
         home: home(s),
-        pilot: app.tracker.pilot_fix().map(|f| f.point()),
+        pilot: app.tracker.pilot.precise().map(|f| f.point()),
         time: position::stamp(age),
     };
     app.tracker.beacon.offer(&seen);
@@ -571,7 +579,7 @@ pub fn lost_line(app: &CometaApp) -> Option<String> {
         let (d, b) = (atlas::distance(q, drone), position::bearing(q, drone));
         format!("{} {}", distance(d), crate::i18n::compass(b))
     };
-    if let Some(q) = app.tracker.pilot_fix() {
+    if let Some(q) = app.tracker.pilot.precise() {
         parts.push(format!("{} de ti", from(q.point())));
     } else if let Some(h) = s.home {
         parts.push(format!("{} del despegue", from(h)));

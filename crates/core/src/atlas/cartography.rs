@@ -1,5 +1,6 @@
 //! Network-free cartography. Coordinates stay in Web Mercator metres until rasterization.
-//! Natural Earth supplies the overview and local gazetteer. Detailed tiles are local extracts.
+//! Natural Earth supplies the overview and GeoNames the towns to search. Detailed tiles
+//! are local extracts.
 use super::{
     packs::{inflate, Area, Pack, WORLD},
     Point,
@@ -27,6 +28,9 @@ fn fold(name: &str) -> String {
             'ú' | 'ù' | 'û' | 'ü' => 'u',
             'ñ' => 'n',
             'ç' => 'c',
+            '\u{451}' => '\u{435}',
+            '-' => ' ',
+            '’' => '\'',
             c => c,
         })
         .collect()
@@ -84,40 +88,62 @@ pub fn outline() -> &'static [u8] {
             .unwrap_or_default()
     })
 }
-/// Matches with the width in metres to frame: a city, or a whole country.
+/// Towns to search, the largest first: folded names, name, region, latitude,
+/// longitude and kilometres to frame. `scripts/build-towns.py` makes the file.
+fn towns() -> &'static str {
+    static TEXT: OnceLock<String> = OnceLock::new();
+    TEXT.get_or_init(|| {
+        let raw = inflate(include_bytes!("../../assets/towns.tsv.gz")).expect("GeoNames");
+        String::from_utf8(raw).expect("GeoNames")
+    })
+}
+/// How well some names answer: 0 is all of one, then its start, a word and any piece.
+fn rank(names: &str, asked: &str) -> Option<usize> {
+    let how = |name: &str| {
+        let at = name.find(asked)?;
+        Some(match at {
+            _ if name == asked => 0,
+            0 => 1,
+            _ if name[..at].ends_with(' ') => 2,
+            _ => 3,
+        })
+    };
+    names
+        .contains(asked)
+        .then(|| names.split('|').filter_map(how).min())?
+}
+/// Matches with the width in metres to frame: a town, or a whole country.
 pub fn search(text: &str) -> Vec<(String, Point, f64)> {
-    let q = fold(text.trim());
-    if q.is_empty() {
+    let asked = fold(text.trim());
+    if asked.is_empty() {
         return vec![];
     }
-    let mut result: Vec<_> = base()
-        .places
-        .iter()
-        .filter(|(k, _)| k.contains(&q))
-        .collect();
-    result.sort_by_key(|(k, _)| {
-        if k.split('|').any(|s| s == q) {
-            0
-        } else if k.split('|').any(|s| s.starts_with(&q)) {
-            1
-        } else {
-            2
+    let mut found: [Vec<(String, Point, f64)>; 4] = Default::default();
+    // Country entries carry no code.
+    let countries = base().places.iter().filter(|(_, p)| p.2.is_empty());
+    for (names, (name, english, _, xy, _)) in countries {
+        if let Some(rank) = rank(names, &asked) {
+            let name = format!("{name} · {english}");
+            found[rank].push((name, xy.map(f64::from), 1_200_000.));
         }
-    });
-    result
-        .into_iter()
-        .take(6)
-        .map(|(_, (name, english, code, xy, _))| {
-            // Country entries carry no code.
-            let (name, span) = if code.is_empty() {
-                (format!("{name} · {english}"), 1_200_000.)
-            } else {
-                (format!("{name} · {code}"), 24_000.)
-            };
-            (name, xy.map(f64::from), span)
-        })
-        .collect()
+    }
+    for line in towns().lines() {
+        let (names, town) = line.split_once('\t').unwrap_or_default();
+        let Some(found) = rank(names, &asked).map(|rank| &mut found[rank]) else {
+            continue;
+        };
+        let [name, region, lat, lon, km] = town.split('\t').collect::<Vec<_>>()[..] else {
+            continue;
+        };
+        if found.len() < FOUND {
+            let [lat, lon, km] = [lat, lon, km].map(|n| n.parse().unwrap_or(0.));
+            let at = super::project([lat, lon]);
+            found.push((format!("{name} · {region}"), at, km * 1000.));
+        }
+    }
+    found.into_iter().flatten().take(FOUND).collect()
 }
+const FOUND: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct View {
@@ -486,13 +512,29 @@ pub fn render_scaled(view: View, packs: &[Pack], dpi_scale: f32) -> Option<Chart
 mod tests {
     use super::*;
     #[test]
-    fn offline_world_and_local_search() {
-        assert!(!search("malaga").is_empty());
-        assert!(
-            search("malaga").iter().all(|r| r.2 < 100_000.),
-            "una ciudad se encuadra de cerca"
-        );
-        assert!(!search("Tokyo").is_empty());
+    fn the_search_finds_villages_and_foreign_names() {
+        for (asked, first) in [
+            ("cambrils", "Cambrils · Tarragona, ES"),
+            (" EL BOALO ", "El Boalo · Madrid, ES"),
+            ("vitoria-gasteiz", "Gasteiz / Vitoria · Araba / Álava, ES"),
+            ("rascafri", "Rascafría · Madrid, ES"),
+            ("Londres", "London · England, GB"),
+            ("Тверь", "Tver · Tver Oblast, RU"),
+            ("Орёл", "Orël · Oryol oblast, RU"),
+            ("北京", "Beijing · Beijing, CN"),
+            ("alemania", "Alemania · Germany"),
+        ] {
+            let found = search(asked);
+            assert_eq!(found.first().map(|f| f.0.as_str()), Some(first), "{asked}");
+        }
+        let (_, at, span) = search("Cambrils").remove(0);
+        let [lat, lon] = super::super::unproject(at);
+        assert!((lat - 41.07).abs() < 0.01 && (lon - 1.06).abs() < 0.01);
+        assert_eq!(span, 10_000.);
+        assert!(search("zzzz").is_empty() && search(" ").is_empty());
+    }
+    #[test]
+    fn the_offline_world_has_land_sea_and_names() {
         let v = View {
             center: super::super::project([40., -3.]),
             span: 2_600_000.,

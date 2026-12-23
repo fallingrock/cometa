@@ -383,8 +383,7 @@ fn places(app: &CometaApp) -> Vec<Value> {
         (None, Some(seen)) => {
             let at = Some([seen.lat, seen.lon]);
             let mut last = place("drone", "Última posición del dron", at, "");
-            let when = chrono::DateTime::parse_from_rfc3339(&seen.time);
-            last["when"] = json!(when.ok().map(|when| when.timestamp()));
+            last["when"] = json!(crate::minimap::when(seen));
             last["height"] = json!(seen.alt_m.round());
             last
         }
@@ -395,14 +394,21 @@ fn places(app: &CometaApp) -> Vec<Value> {
             "Sin posición: conecta un dron con GPS",
         ),
     };
+    let mut you = place(
+        "pilot",
+        "Tú",
+        pilot,
+        "Sin tu posición: mira Ajustes, Espacio aéreo",
+    );
+    // Knowing the town is enough to take the map there, as long as it is said.
+    let near = app.tracker.pilot_fix().filter(|_| app.demo.is_none());
+    if let Some(near) = near.filter(|_| pilot.is_none()) {
+        you["at"] = json!(turned(near.point()));
+        you["detail"] = json!(format!("±{}", crate::minimap::distance(near.accuracy_m)));
+    }
     vec![
         drone,
-        place(
-            "pilot",
-            "Tú",
-            pilot,
-            "Sin tu posición: mira Ajustes, Espacio aéreo",
-        ),
+        you,
         place("home", "Despegue", home, "Aún no hay punto de casa"),
         place(
             "encinar",

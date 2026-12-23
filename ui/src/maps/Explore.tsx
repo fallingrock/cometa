@@ -6,8 +6,8 @@ import { Section, TEXT } from '../kit/layout'
 import { item } from '../kit/lists'
 import { Num } from '../kit/Num'
 import { Sure, useLayer } from '../kit/overlay'
-import { bytes, cx, day, daySaved, figure, hour, meters, NONE } from '../lib/format'
-import { t } from '../lib/t'
+import { bytes, cx, daySaved, figure, meters, moment, NONE } from '../lib/format'
+import { lang, t } from '../lib/t'
 import { useMap } from '../map/MapView'
 import { Pin } from '../map/Pin'
 import { goTo, type Mode, mode } from './mode'
@@ -19,6 +19,12 @@ function show(found: Found) {
   if ('bounds' in found) return goTo({ bounds: found.bounds })
   goTo({ center: found.at, zoom: 16 })
   mark(found.at)
+}
+
+/** «Cambrils · Tarragona, ES», with the country as the user calls it. */
+const withCountry = (found: Found): Found => {
+  const country = new Intl.DisplayNames(lang.value, { type: 'region' })
+  return { ...found, name: found.name.replace(/\b[A-Z]{2}$/, (code) => country.of(code) ?? code) }
 }
 
 /** A town, a city or coordinates. */
@@ -35,7 +41,7 @@ function Search({ marked, onFound }: { marked?: string; onFound: (found: Found[]
     latest.current = typed
     if (typed.trim().length < 2) return set(null)
     call<Found[]>('maps.find', { q: typed.slice(0, 100) })
-      .then((next) => latest.current === typed && set(next))
+      .then((next) => latest.current === typed && set(next.map(withCountry)))
       .catch(() => {})
   }
   // Once a place is chosen, or the map is tapped, the results make way for its sheet.
@@ -93,10 +99,7 @@ function Search({ marked, onFound }: { marked?: string; onFound: (found: Found[]
 
 /** When and how high a drone that is gone was last seen. */
 const seen = ({ when, height }: Named) =>
-  [
-    when != null && `${day(when, 'short')}, ${hour(when)}`,
-    height != null && t('a ~ de altura', meters(height)),
-  ]
+  [when != null && moment(when), height != null && t('a ~ de altura', meters(height))]
     .filter(Boolean)
     .join(' · ')
 
@@ -136,7 +139,7 @@ function Places() {
               {place.at ? (
                 <button
                   type="button"
-                  class={cx(item(false), 'min-h-13 px-1!')}
+                  class={cx(item(false), 'min-h-13 px-1! py-1.5')}
                   onClick={() => {
                     const at = place.at as [number, number]
                     // A drone in the air moves on: a mark would stay behind.

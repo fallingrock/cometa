@@ -48,16 +48,22 @@ function Camera() {
   return null
 }
 
+const within = ([lon, lat]: Place, [west, south, east, north]: [number, number, number, number]) =>
+  lon >= west && lon <= east && lat >= south && lat <= north
+
 function useStart(): Eye | { bounds: [Place, Place] } | undefined {
   const has = useSlice('basemap')
   const spots = useSlice('spots')
+  const places = useSlice('maps')?.places
   if (left) return left
-  if (!has || !spots) return undefined
+  if (!has || !spots || !places) return undefined
   const someone = ['drone', 'pilot', 'home', 'last'].flatMap(
     (kind) => spots.marks.find((mark) => mark.kind === kind) ?? [],
   )[0]
   if (someone) return { center: someone.at, zoom: 15 }
   const field = has.aerial ?? has.topo ?? has.streets
+  const town = places.find(({ id }) => id === 'pilot')?.at
+  if (town && (!field || within(town, field.bounds))) return { center: town, zoom: 11 }
   if (!field) return { bounds: NOWHERE }
   const [west, south, east, north] = field.bounds
   return {

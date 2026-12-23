@@ -54,11 +54,15 @@ export function daySaved(stamp: string | null, style: 'long' | 'short' = 'long')
   return Number.isNaN(at) ? NONE : day(at / 1000, style)
 }
 
-export function hour(epochSeconds: number): string {
+function hour(epochSeconds: number): string {
   return new Intl.DateTimeFormat(lang.value, { hour: '2-digit', minute: '2-digit' }).format(
     epochSeconds * 1000,
   )
 }
+
+/** 23 dic 2026, 07:59 */
+export const moment = (epochSeconds: number, style: 'long' | 'short' = 'short') =>
+  `${day(epochSeconds, style)}, ${hour(epochSeconds)}`
 
 export const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ')

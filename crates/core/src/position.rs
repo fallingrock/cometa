@@ -277,6 +277,11 @@ impl Pilot {
             (None, None) => None,
         }
     }
+    /// Where the pilot stands, to measure from them. One from the internet, good
+    /// to kilometres, only says which town they are in.
+    pub fn precise(&self) -> Option<Fix> {
+        self.latest().filter(|f| f.accuracy_m <= 100.)
+    }
     pub fn status(&self) -> String {
         self.status
             .lock()
@@ -844,9 +849,12 @@ mod tests {
         let pilot = Pilot::default();
         pilot.set_internet(ip);
         assert_eq!(pilot.latest().map(|f| f.source), Some(Source::Internet));
+        // Nobody measures a distance from a position good to 5 km.
+        assert!(pilot.precise().is_none());
         // A lower-accuracy-m number wins: Windows over IP.
         pilot.set_windows(make(Source::Windows, 35.));
         assert_eq!(pilot.latest().map(|f| f.source), Some(Source::Windows));
+        assert_eq!(pilot.precise().map(|f| f.source), Some(Source::Windows));
         // The USB receiver always wins over both fallbacks.
         pilot.set_receiver(make(Source::Receiver, 2.));
         assert_eq!(pilot.latest().map(|f| f.source), Some(Source::Receiver));

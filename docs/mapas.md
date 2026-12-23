@@ -24,7 +24,7 @@ El botón **Capas** cambia el fondo (**Mapa**, **Foto aérea**, **Topográfico**
 
 ## Explorar
 
-- **Buscar un lugar**: escribe una ciudad, un país o unas coordenadas, como `40.4168, -3.7038`, y pulsa **Intro**. Funciona sin conexión. Si un pueblo no sale, usa sus coordenadas.
+- **Buscar un lugar**: escribe un pueblo, un país o unas coordenadas, como `40.4168, -3.7038`, y pulsa **Intro**. Funciona sin conexión. Están todos los pueblos de España y, del resto del mundo, los de más de 5.000 habitantes; valen también sus nombres en los idiomas de Cometa. Si uno no sale, usa sus coordenadas.
 - **Ir a**: **Dron**, **Tú**, **Despegue** y **El Encinar, el campo del simulador**. Si un sitio no tiene posición, debajo dice qué falta. Sin posición en vivo aparece **Última posición del dron**, con la hora y la altura de la última vez.
 - **Aquí**: toca un punto (un toque corto, sin arrastrar) o pulsa **Marcar el centro del mapa**. Verás las coordenadas (puedes copiarlas), a qué distancia está de ti, la **Altitud del terreno** (si tienes relieve), el **Viento** (si has activado el tiempo) y las zonas de ENAIRE de ese punto. No tener zonas en los datos no significa que se pueda volar.
 - **Mapas guardados**: pulsa uno para ir a su zona. **Borrar el mapa** pide confirmación.
@@ -93,7 +93,7 @@ Es una estimación por color, no un inventario. No cuenta árboles, no distingue
 | Topográfico | MTN, IGN / CNIG, CC BY 4.0, scne.es. Solo España |
 | Relieve | Terrarium de Mapzen en AWS: EU-DEM (Copernicus) y SRTM |
 | Simulador | PNOA y MDT, IGN / CNIG, CC BY 4.0, scne.es; vienen con la aplicación |
-| Mapa general y buscador | Natural Earth; vienen con la aplicación |
+| Mapa general y buscador | Natural Earth y GeoNames (CC BY 4.0); vienen con la aplicación |
 
 El mapa muestra el crédito de lo que dibuja. Si publicas una imagen exportada, cita la fuente.
 
@@ -121,7 +121,7 @@ The **Layers** button changes the ground (**Map**, **Aerial photo**, **Topograph
 
 ## Explore
 
-- **Find a place**: type a city, a country or coordinates, such as `40.4168, -3.7038`, and press **Enter**. It works offline. If a village does not come up, use its coordinates.
+- **Find a place**: type a town, a country or coordinates, such as `40.4168, -3.7038`, and press **Enter**. It works offline. It has every village in Spain and, elsewhere, those above 5,000 people, also by their names in the languages of Cometa. If one does not come up, use its coordinates.
 - **Go to**: **Drone**, **You**, **Take-off** and **El Encinar, the simulator field**. A place with no position says what is missing. Without a live position you get **Drone’s last position**, with the time and height last seen.
 - **Here**: tap a point (a short tap, without dragging) or press **Mark the centre of the map**. You see the coordinates (you can copy them), how far it is from you, the **Ground elevation** (with relief saved), the **Wind** (if you turned weather on) and the ENAIRE zones at that point. No zones in the data does not mean you may fly there.
 - **Saved maps**: press one to go to its area. **Delete the map** asks first.
@@ -190,6 +190,6 @@ It is an estimate by colour, not an inventory. It does not count trees, it canno
 | Topographic | MTN, IGN / CNIG, CC BY 4.0, scne.es. Spain only |
 | Relief | Mapzen Terrarium on AWS: EU-DEM (Copernicus) and SRTM |
 | Simulator | PNOA and MDT, IGN / CNIG, CC BY 4.0, scne.es; bundled |
-| Overview map and search | Natural Earth; bundled |
+| Overview map and search | Natural Earth and GeoNames (CC BY 4.0); bundled |
 
 The map shows the credit of what it draws. If you publish an exported image, credit the source.

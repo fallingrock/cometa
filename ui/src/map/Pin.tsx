@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useSlice } from '../bridge/client'
 import type { Spot } from '../bridge/types'
 import { MarkShape } from '../kit/marks'
+import { moment } from '../lib/format'
+import { t } from '../lib/t'
 import { type Place, useMap } from './MapView'
 import { route } from './route'
 import type { Over } from './style'
@@ -60,7 +62,8 @@ export function Pin({
 type Look = Partial<Spot> & Pick<Spot, 'kind'>
 
 /** The drawing of the minimap. It turns with the map. */
-export function Face({ kind, turn, label, stale }: Look) {
+export function Face({ kind, turn, label, stale, when }: Look) {
+  const says = when ? t('Visto por última vez: ~', moment(when)) : label
   return (
     <div class="pointer-events-none relative flex items-center" style={{ opacity: stale ? 0.55 : 1 }}>
       <svg width="28" height="28" viewBox="-14 -14 28 28" class="overflow-visible" aria-hidden="true">
@@ -68,8 +71,8 @@ export function Face({ kind, turn, label, stale }: Look) {
           <MarkShape kind={kind} />
         </g>
       </svg>
-      {label && (
-        <span class="on-video absolute left-full whitespace-nowrap font-semibold text-sm">{label}</span>
+      {says && (
+        <span class="on-video absolute left-full whitespace-nowrap font-semibold text-sm">{says}</span>
       )}
     </div>
   )

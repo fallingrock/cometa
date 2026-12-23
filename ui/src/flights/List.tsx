@@ -7,7 +7,7 @@ import { item, Rows } from '../kit/lists'
 import { Num } from '../kit/Num'
 import { Popover } from '../kit/overlay'
 import { Thread } from '../kit/Thread'
-import { clock, cx, day, hour, meters, NONE } from '../lib/format'
+import { clock, cx, day, meters, moment, NONE } from '../lib/format'
 import { t } from '../lib/t'
 import { useJson } from './json'
 import type { Flights, Row } from './types'
@@ -275,7 +275,7 @@ function Figure({ value, class: cls }: { value: string; class?: string }) {
 }
 
 function Flight({ row }: { row: Row }) {
-  const when = row.when == null ? t('Sin fecha') : `${day(row.when, 'short')}, ${hour(row.when)}`
+  const when = row.when == null ? t('Sin fecha') : moment(row.when)
   const title = row.name ?? when
   return (
     <button

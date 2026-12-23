@@ -6,7 +6,7 @@ import { Button, Segmented, Select, takeFocus } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Num } from '../kit/Num'
 import { type Moment, Timeline } from '../kit/Timeline'
-import { clock, cx, day, figure, hour, meters } from '../lib/format'
+import { clock, cx, figure, meters, moment } from '../lib/format'
 import { t } from '../lib/t'
 import { Charts } from './Charts'
 import { Export } from './Export'
@@ -94,7 +94,7 @@ export function ReviewPage({ review }: { review: Extract<Review, { state: 'ready
 }
 
 function Title({ data }: { data: Data }) {
-  const when = data.when == null ? null : `${day(data.when)}, ${hour(data.when)}`
+  const when = data.when == null ? null : moment(data.when, 'long')
   return (
     <div class="min-w-0">
       <h1 class="display truncate text-d2 compact:text-d1">{data.name ?? when ?? t('Vuelo sin fecha')}</h1>

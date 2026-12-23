@@ -5,7 +5,7 @@ export interface Named {
   id: 'drone' | 'pilot' | 'home' | 'encinar'
   name: string
   at: Place | null
-  /** How far from the pilot, or why there is nowhere to go. */
+  /** How far from the pilot (from them, how rough their position is), or why there is nowhere to go. */
   detail: string | null
   /** Only the last position of a drone that is gone: seconds since 1970, and metres. */
   when?: number | null
