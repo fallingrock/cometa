@@ -5360,7 +5360,7 @@ mod tests {
         assert!(wait_until(3, || seen.lands.load(Ordering::SeqCst) == 1));
         held_centred(seen);
         pushed.store(false, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(500));
+        assert!(wait_until(5, || !session.snapshot().awaiting_neutral));
         held_centred(seen);
         let moved = seen.nonneutral.load(Ordering::SeqCst);
         pushed.store(true, Ordering::SeqCst);
@@ -5495,7 +5495,7 @@ mod tests {
         }));
         held_centred(seen);
         pushed.store(false, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(500));
+        assert!(wait_until(5, || !session.snapshot().awaiting_neutral));
         let moved = seen.nonneutral.load(Ordering::SeqCst);
         pushed.store(true, Ordering::SeqCst);
         assert!(
