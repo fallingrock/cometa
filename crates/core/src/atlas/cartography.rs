@@ -532,6 +532,21 @@ mod tests {
         assert!((lat - 41.07).abs() < 0.01 && (lon - 1.06).abs() < 0.01);
         assert_eq!(span, 10_000.);
         assert!(search("zzzz").is_empty() && search(" ").is_empty());
+        // Those that share a name say where each one is.
+        for (asked, second) in [
+            ("la laguna", "La Laguna · Linares, Jaén, ES"),
+            ("shenzhen", "Shenzhen · Maoming Shi, Guangdong, CN"),
+        ] {
+            assert!(search(asked).iter().any(|f| f.0 == second), "{asked}");
+        }
+    }
+    #[test]
+    fn no_town_is_twice_in_the_same_place() {
+        let mut seen = std::collections::HashSet::new();
+        for line in towns().lines() {
+            let town = line.split_once('\t').unwrap().1;
+            assert!(seen.insert(town), "{town}");
+        }
     }
     #[test]
     fn the_offline_world_has_land_sea_and_names() {
