@@ -1,6 +1,112 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 1.13.4.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 2.0.0.
+
+## [2.0.0] — 2026-12-23
+
+### A new interface from start to finish
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v2.0.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v2.0.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v2.0.0/Cometa-macOS-arm64.zip)
+
+The cockpit, the menus, the maps and the simulator have been drawn again for small and large screens, and for mouse, touch, keyboard and gamepad. The flight code is the same one, with the fixes listed below.
+
+- **Cockpit.** The picture takes the center. F8, or its button, leaves only the picture with the landing controls still at hand. Without a camera the map takes its place, follows the drone and draws its track. The Home key (fn + ← on a Mac laptop) asks to return home.
+- **Maps.** Find a town or coordinates, or tap a point to see its height, the wind and the published zones. One page downloads streets, aerial photos and terrain, with sizes, progress and a way to cancel. Cometa remembers where the drone was last seen.
+- **Planner.** Tap to add points and drag to move them. The profile marks where the route flies too low. Cover an area with parallel passes, open and save GPX and KML, and confirm twice before uploading over MAVLink. Cometa asks before closing with unsaved changes.
+- **Flights.** Video, route, charts, events and photos share one page and one clock. The flight in progress opens too. The PDF report is new and comes out in your language (in English for Russian and Chinese).
+- **Simulator.** A new 3D field with evening sky, haze and shadows. If the graphics card fails, it goes on with the processor.
+- **Autopilot.** Pick an exercise, see on the map what is going to happen, start it from the cockpit and review it afterwards. It only flies in the simulator.
+- **Betaflight bench.** Plug in the board and Connection becomes the bench: a drawing that leans like the real board, axes, receiver, guided failsafe test and black box. It only reads.
+- **Vision.** Each model has a page with what it finds, what it needs and, if it cannot run, why. People, vehicles and 73 species are named in your language.
+- **Assistant.** It answers in the language of the question and can be stopped. The voice model is downloaded from the app.
+- **Settings.** Eleven sections with search. The response curve moves with the stick, the gamepad is drawn on screen and the geofence is to scale. The language changes at once.
+- **Accessibility.** Interface up to 200 %, as far as the window allows. Everything can be reached with the keyboard or the gamepad, screen readers get a name for each control, and motion can be reduced.
+
+#### What changes if you come from 1.13
+
+- **Esc no longer closes Cometa.** It goes back one step. Quit with the window button, Cmd + Q, Alt + F4 or Settings › System.
+- **Without GPS** you confirm every takeoff, also when you climb again after landing.
+- **Confirmations.** The focus starts on Cancel. If something interrupts **Land now**, hold it again from the beginning.
+- **Gamepad.** On the USB bench, A and X no longer connect or export.
+- **Cloud.** The live cockpit has its own switch and starts off, also if you were already syncing.
+- **Voice.** Answers are read aloud only if voice is on.
+- **Updates.** A line in the sidebar replaces the dialog at startup.
+- **Data over the video.** Settings › Video shows or hides each piece. Pieces can no longer be dragged and the three styles are gone.
+- **New places.** History, Map, Player and Charts are now **Flights**. The model store is **Vision › Models**. Links is **Settings › Web panel and cloud**. Laboratory is part of the bench.
+- **Limits.** The geofence starts at 10 m high. Plans no longer have a return altitude, because no drone used it.
+- **Screen.** It stays on while a drone, a capture card or the simulator is running.
+- **Windows** needs WebView2, included in Windows 11 and in almost every Windows 10. If it is missing, Cometa opens the Microsoft download.
+- **Scripts.** The environment variables that opened a page or saved a picture at startup are gone.
+
+#### Fixed
+
+- **Betaflight.** Pitch was read upside down. Earlier recordings keep the old sign. If the board refuses to arm, Cometa gives the real reason. The guided failsafe test checks the right throttle channel, fails after 15 s without a reaction and no longer counts a loose cable as a pass.
+- **MAVLink.** A live vehicle can leave Safe. Land and disarm are sent again until the vehicle accepts them. Uploaded missions keep their first point and their speed. The home point no longer disappears after 60 s.
+- **DJI Neo.** A wrong Wi-Fi name no longer deletes the pairing. Disconnecting no longer freezes the window. A slow disk cannot hold up the flight.
+- **Gamepad.** If the interface stops responding, the gamepad still flies and lands.
+- **Recording.** HDMI video and the copies with data are saved in H.264, which any browser can play. The DJI Neo video is still kept as it arrives, in HEVC. If the disk fills up, Cometa says so and keeps what was recorded. On a Mac, flights are no longer sent to a network drive.
+- **Streaming.** RTMP now sends video. It only goes to a program on this computer and never during a flight.
+- **Cloud.** An interrupted sync goes on where it stopped and large videos can be retried.
+- **Traffic.** ADS-B warns by distance when it does not know your height, and forgets aircraft that stopped reporting.
+- **Files.** GPX keeps waits and photos. An orthophoto in an unknown coordinate system is no longer placed on the map. A damaged battery log is copied before it is replaced.
+- **Windows.** No black console window appears. The update replaces the program in a single operation.
+- **Messages.** Errors say what to do. The technical cause goes to the log.
+
+#### Not verified yet
+
+- **This version has not been flown.** MAVLink, streaming and the USB bench have only been tested with simulated equipment. Check the controls without propellers before the first flight.
+
+### Una interfaz nueva de principio a fin
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v2.0.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v2.0.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v2.0.0/Cometa-macOS-arm64.zip)
+
+La cabina, los menús, los mapas y el simulador se han dibujado de nuevo para pantallas pequeñas y grandes, y para ratón, dedo, teclado y mando. El código de vuelo es el mismo, con los arreglos de más abajo.
+
+- **Cabina.** La imagen ocupa el centro. F8, o su botón, deja solo la imagen con lo que aterriza siempre a mano. Sin cámara, el mapa ocupa su sitio, sigue al dron y dibuja su recorrido. La tecla Inicio (fn + ← en un portátil Mac) pide volver a casa.
+- **Mapas.** Busca un pueblo o unas coordenadas, o toca un punto para ver su altitud, el viento y las zonas publicadas. Una sola página descarga calles, foto aérea y relieve, con tamaños, avance y botón de cancelar. Cometa recuerda dónde se vio el dron por última vez.
+- **Planificador.** Toca para poner puntos y arrastra para moverlos. El perfil marca dónde la ruta pasa demasiado baja. Cubre un área con pasadas paralelas, abre y guarda GPX y KML, y confirma dos veces antes de subir por MAVLink. Cometa pregunta antes de cerrarse con cambios sin guardar.
+- **Vuelos.** Vídeo, ruta, gráficas, sucesos y fotos comparten página y reloj. El vuelo en curso también se abre. El informe PDF es nuevo y sale en tu idioma (en ruso y chino, en inglés).
+- **Simulador.** Un campo 3D nuevo con cielo de tarde, bruma y sombras. Si falla la tarjeta gráfica, sigue con el procesador.
+- **Autopilot.** Elige un ejercicio, mira en el mapa lo que va a pasar, empieza desde la cabina y repásalo después. Solo vuela en el simulador.
+- **Banco Betaflight.** Al enchufar la placa, Conexión se convierte en el banco: un dibujo que se inclina como la placa real, ejes, receptor, prueba guiada de failsafe y caja negra. Solo lee.
+- **Visión.** Cada modelo tiene una ficha con lo que encuentra, lo que necesita y, si no puede funcionar, por qué. Las personas, los vehículos y 73 especies salen con su nombre en tu idioma.
+- **Asistente.** Contesta en el idioma de la pregunta y se puede parar. El modelo de voz se descarga desde la aplicación.
+- **Ajustes.** Once secciones con buscador. La curva de respuesta se mueve con la palanca, el mando sale dibujado y la geocerca está a escala. El idioma cambia al momento.
+- **Accesibilidad.** Interfaz de hasta el 200 %, lo que quepa en la ventana. A todo se llega con el teclado o con el mando, los lectores de pantalla leen el nombre de cada control y se puede reducir el movimiento.
+
+#### Qué cambia si vienes de la 1.13
+
+- **Esc ya no cierra Cometa.** Vuelve un paso. Se sale con el botón de la ventana, Cmd + Q, Alt + F4 o Ajustes › Sistema.
+- **Sin GPS** hay que confirmar cada despegue, también al volver a subir después de aterrizar.
+- **Confirmaciones.** El foco empieza en Cancelar. Si algo interrumpe **Aterrizar ya**, hay que mantenerlo de nuevo desde el principio.
+- **Mando.** En el banco USB, A y X ya no conectan ni exportan.
+- **Nube.** La cabina en directo tiene su propio interruptor y empieza apagada, también si ya sincronizabas.
+- **Voz.** Las respuestas solo se leen en voz alta si la voz está encendida.
+- **Actualizaciones.** Una línea en la barra lateral sustituye al diálogo del arranque.
+- **Datos sobre el vídeo.** En Ajustes › Vídeo se enseña o se oculta cada pieza. Ya no se arrastran y desaparecen los tres estilos.
+- **Sitios nuevos.** Historial, Mapa, Reproductor y Gráficas son ahora **Vuelos**. La tienda de modelos es **Visión › Modelos**. Enlaces es **Ajustes › Panel web y nube**. Laboratorio forma parte del banco.
+- **Límites.** La geocerca empieza en 10 m de altura. Los planes ya no llevan altura de vuelta, porque ningún dron la usaba.
+- **Pantalla.** No se apaga mientras haya un dron, una capturadora o el simulador en marcha.
+- **Windows** necesita WebView2, incluido en Windows 11 y en casi todos los Windows 10. Si falta, Cometa abre la descarga de Microsoft.
+- **Guiones.** Desaparecen las variables de entorno que abrían una página o guardaban una imagen al arrancar.
+
+#### Arreglado
+
+- **Betaflight.** El cabeceo se leía al revés. Las grabaciones anteriores conservan el signo antiguo. Si la placa no deja armar, Cometa dice el motivo real. La prueba guiada de failsafe mira el canal de gas correcto, falla a los 15 s sin reacción y ya no da por buena la prueba si se suelta el cable.
+- **MAVLink.** Un vehículo conectado puede salir de Seguro. Aterrizar y desarmar se reenvían hasta que el vehículo los acepta. Las misiones subidas conservan su primer punto y su velocidad. El punto de casa ya no desaparece a los 60 s.
+- **DJI Neo.** Escribir mal el nombre de la Wi-Fi ya no borra el emparejamiento. Desconectar ya no congela la ventana. Un disco lento no puede frenar el vuelo.
+- **Mando.** Si la interfaz deja de responder, el mando sigue volando y aterrizando.
+- **Grabación.** El vídeo por HDMI y las copias con datos se guardan en H.264, que se abre en cualquier navegador. El del DJI Neo se sigue guardando como llega, en HEVC. Si el disco se llena, Cometa avisa y guarda lo grabado. En Mac, los vuelos ya no van a parar a un disco de red.
+- **Emisión.** RTMP ya envía vídeo. Solo va a un programa de este equipo y nunca en vuelo.
+- **Nube.** Una copia interrumpida sigue por donde iba y los vídeos grandes se pueden reintentar.
+- **Tráfico.** ADS-B avisa por distancia cuando no conoce tu altura y olvida los aviones que dejan de emitir.
+- **Archivos.** GPX conserva esperas y fotos. Una ortofoto con un sistema de coordenadas desconocido ya no se coloca en el mapa. Un diario de baterías dañado se copia antes de sustituirlo.
+- **Windows.** Ya no aparece una consola negra. La actualización cambia el programa en una sola operación.
+- **Mensajes.** Los errores dicen qué hacer. La causa técnica va al registro.
+
+#### Sin comprobar todavía
+
+- **No se ha volado con esta versión.** MAVLink, la emisión y el banco USB solo se han probado con equipos simulados. Comprueba los mandos sin hélices antes del primer vuelo.
 
 ## [1.13.4] — 2026-12-21
 
