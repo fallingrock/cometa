@@ -71,6 +71,10 @@ export function startKeyboard() {
   }
   onNav(navigate)
   addEventListener('pointerdown', () => root.classList.remove('pad'), true)
+  // The browser's menu offers «Reload». In a field or over selected text it is the one to copy and paste.
+  addEventListener('contextmenu', (event) => {
+    if (!typing(event.target) && getSelection()?.isCollapsed !== false) event.preventDefault()
+  })
   addEventListener('keydown', onKey, true)
   addEventListener('keyup', onKey, true)
   addEventListener('blur', release)
