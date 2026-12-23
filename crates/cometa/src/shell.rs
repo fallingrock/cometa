@@ -8,7 +8,6 @@ use crate::bridge::{self, Msg};
 use cometa_core::session::LogSink;
 use std::cell::OnceCell;
 use std::rc::Rc;
-use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
@@ -267,7 +266,7 @@ fn failed(log: &LogSink, err: &dyn std::fmt::Display) -> i32 {
 /// Without this menu a web view cannot copy, paste or select on a Mac. Called
 /// again after a change of language.
 #[cfg(target_os = "macos")]
-pub(crate) fn menu(app: Sender<Msg>) {
+pub(crate) fn menu(app: std::sync::mpsc::Sender<Msg>) {
     use crate::i18n::t;
     use muda::accelerator::{Accelerator, Code, Modifiers};
     use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem as Item, Submenu};

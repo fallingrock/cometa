@@ -78,8 +78,11 @@ fn the_page_knows_every_shape_the_core_sends() {
         // On a busy machine a scene can grow old while it waits its turn: look twice.
         file = states();
         if file != known {
-            std::fs::write(path, file).unwrap();
-            panic!("ui/test/states.ts was old and has been written again: run `pnpm check` in ui/, which says whether the page agrees");
+            // Without them a failure on another machine cannot be understood from its log.
+            let old: HashSet<&str> = known.lines().collect();
+            let new: Vec<&str> = file.lines().filter(|l| !old.contains(l)).take(20).collect();
+            std::fs::write(path, &file).unwrap();
+            panic!("ui/test/states.ts was old and has been written again: run `pnpm check` in ui/, which says whether the page agrees. New lines: {new:#?}");
         }
     }
 }
