@@ -62,7 +62,7 @@ body:
     id: diagnostico
     attributes:
       label: Diagnostics
-      description: Use F3 → Enviar in 1.7.1 or later to preview the redacted package and open this form prefilled. Logs are technical and in English. Remove private details and keep raw logs private.
+      description: Choose Send diagnostics in Settings › Log (F3). Cometa shows the redacted report and opens this form with it. Logs are technical and in English. Remove private details and keep raw logs private.
       render: text
     validations:
       required: true
@@ -70,5 +70,5 @@ body:
     id: upload
     attributes:
       label: Attached diagnostic file
-      description: If F3 said the diagnostic was too long, drag the saved cometa-diagnostic-*.txt file into this field (or mention its filename). Attachments up to 25 MB are supported.
+      description: If Cometa said the diagnostic was too long, drag the saved cometa-diagnostic-*.txt file into this field (or mention its filename). Attachments up to 25 MB are supported.
       render: text

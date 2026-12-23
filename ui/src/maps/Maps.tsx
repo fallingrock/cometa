@@ -108,7 +108,7 @@ export default function MapsPage() {
             onChange={(next) => {
               mode.value = next
             }}
-            class="no-scrollbar min-w-0 overflow-x-auto tight:mr-auto tight:auto-cols-auto! tight:*:px-2!"
+            class="no-scrollbar min-w-0 overflow-x-auto tight:mr-auto tight:*:px-2!"
           />
           <Button
             icon="panel-right"

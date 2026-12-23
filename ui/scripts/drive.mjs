@@ -2,12 +2,12 @@
 //   COMETA_NO_WINDOW=1 cometa --demo      (a debug build prints its address)
 //   CHROME=/path/to/chrome node scripts/drive.mjs ADDRESS OUT_DIR WxH step…
 // Steps:
-//   wait:MS   until:EXPR   eval:EXPR   text   shot:NAME   fps:MS
-//   click:TEXT   fill:LABEL=TEXT   key:T[:MS]   key:Shift+E   hold:W   drop:W
+//   wait:MS   until:EXPR   ready (nothing left to load)   eval:EXPR   text   shot:NAME[.webp]   fps:MS
+//   click:TEXT   fill:LABEL=TEXT   type:TEXT   key:T[:MS]   key:Shift+E   hold:W   drop:W
 //   tap:X,Y   drag:X,Y>X,Y   wheel:X,Y,DELTA   grab:TEXT (keeps it pressed)   free
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { openChrome, sleep } from './chrome.mjs'
+import { openChrome, READY, sleep } from './chrome.mjs'
 
 const [address, out, size, ...steps] = process.argv.slice(2)
 if (!steps.length) {
@@ -24,6 +24,7 @@ const NAMED = {
   Enter: ['Enter', 13],
   Tab: ['Tab', 9],
   Backspace: ['Backspace', 8],
+  Home: ['Home', 36],
 }
 const ARROWS = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }
 function key(name) {
@@ -90,9 +91,12 @@ const DO = {
   eval: async (code) => console.log(code.slice(0, 60), '=>', JSON.stringify(await page.run(code))),
   text: async () =>
     console.log(await page.run(`document.body.innerText.replace(/\\n+/g, ' / ').slice(0, 3000)`)),
+  ready: () => page.run(READY),
   async shot(name) {
-    writeFileSync(join(out, `${name}.png`), await page.picture())
-    console.log('shot', join(out, `${name}.png`))
+    const webp = name.endsWith('.webp')
+    const path = join(out, webp ? name : `${name}.png`)
+    writeFileSync(path, await page.picture(webp ? 'webp' : 'png'))
+    console.log('shot', path)
   },
   async fps(ms) {
     const from = [await page.run('window.__draws'), Date.now()]
@@ -104,8 +108,12 @@ const DO = {
   async fill(text) {
     const cut = text.indexOf('=')
     await click(text.slice(0, cut), 'input, textarea')
+    await DO.type(text.slice(cut + 1))
+  },
+  /** In the place of what the field with the focus says. */
+  async type(text) {
     await page.run('document.activeElement.select?.()')
-    await page.ask('Input.insertText', { text: text.slice(cut + 1) })
+    await page.ask('Input.insertText', { text })
   },
   async key(text) {
     const [name, ms] = text.split(':')

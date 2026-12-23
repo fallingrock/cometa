@@ -33,13 +33,13 @@ export function Rows<T>({
   items: T[]
   height: number
   label: string
-  /** The row that has to be in sight whenever this changes. */
+  /** The row that has to be in sight when the list opens and whenever this changes. */
   at?: number
   class?: string
   children: (item: T, index: number) => ComponentChildren
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const [{ top, room }, setSeen] = useState({ top: 0, room: 900 })
+  const [{ top, room }, setSeen] = useState({ top: (at ?? 0) * height, room: 900 })
   useEffect(() => {
     const el = box.current
     if (!el) return

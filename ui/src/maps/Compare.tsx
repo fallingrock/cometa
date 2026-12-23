@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'preact/hooks'
 import { ask, useSlice } from '../bridge/client'
 import { Button, Select } from '../kit/controls'
 import { Icon } from '../kit/Icon'
-import { clamp, figure } from '../lib/format'
+import { clamp, cx, figure } from '../lib/format'
 import { t } from '../lib/t'
 import { MapTools, MapView, useMap } from '../map/MapView'
 import { Everyone } from '../map/Pin'
@@ -131,7 +131,7 @@ function Curtain({ split }: { split: number }) {
         aria-valuemax={95}
         aria-valuenow={Math.round(at)}
         aria-valuetext={t('~ % a la izquierda', figure(at))}
-        class="-translate-x-1/2 pointer-events-auto absolute inset-y-0 left-0 flex w-12 cursor-ew-resize touch-none items-center justify-center"
+        class="-translate-x-1/2 pointer-events-auto absolute inset-y-0 left-0 flex w-12 cursor-ew-resize touch-none items-end justify-center pb-28"
         onKeyDown={(event) => {
           const args = curtainKey(event.key, event.shiftKey)
           if (!args) return
@@ -160,11 +160,12 @@ function Curtain({ split }: { split: number }) {
 }
 
 /** Which side is which, on the map itself. */
-function Tag({ name, credit, class: cls }: { name: string; credit: string; class: string }) {
+function Tag({ name, class: cls }: { name: string; class: string }) {
   return (
-    <p class={`cut cut-8 pointer-events-none absolute top-3 z-10 max-w-2/5 bg-night/85 px-3 py-2 ${cls}`}>
-      <span class="block truncate font-semibold">{name}</span>
-      <span class="block text-paper-2 text-xs">{credit}</span>
+    <p
+      class={`cut cut-8 pointer-events-none absolute top-3 z-10 max-w-2/5 truncate bg-night/85 px-3 py-2 font-semibold tight:max-w-[calc(50%-16px)] tight:px-2 tight:text-sm ${cls}`}
+    >
+      {name}
     </p>
   )
 }
@@ -181,9 +182,12 @@ function Instead({ start, children }: { start: Start; children: ComponentChildre
   const { a, b, has, compare } = sides
   const split = dragged.value ?? compare.split
   const over = (source: Source) => (source.sheet ? sheetOver(source.sheet) : undefined)
-  const credit = (source: Source) => (source.sheet ? source.name : credits(has, lookOf(source)))
+  // What both sides draw, said once.
+  const credit = new Set(
+    [a, b].flatMap(({ id, sheet }) => credits(has, { base: sheet?.layer ?? (id as Base) }).split(' · ')),
+  )
   return (
-    <div class="absolute inset-0 overflow-hidden">
+    <div class={cx('absolute inset-0 overflow-hidden', !sides.alone && '[--credit:none]')}>
       <div class="absolute inset-0">
         <MapView label={t('Lado izquierdo')} look={lookOf(a)} over={over(a)} start={start}>
           <Together side={0} />
@@ -197,11 +201,14 @@ function Instead({ start, children }: { start: Start; children: ComponentChildre
             <MapView label={t('Lado derecho')} look={lookOf(b)} over={over(b)} start={start}>
               <Together side={1} />
               <Everyone />
-              <MapTools class="top-22 right-4" />
+              <MapTools class="top-16 right-4" />
             </MapView>
           </div>
-          <Tag name={a.name} credit={credit(a)} class="left-3" />
-          <Tag name={b.name} credit={credit(b)} class="right-3 text-right" />
+          <Tag name={a.name} class="left-3" />
+          <Tag name={b.name} class="right-3" />
+          <p class="pointer-events-none absolute right-0 bottom-0 z-10 max-w-3/4 text-balance bg-night/70 px-2 py-1 text-right text-paper-2 text-xs">
+            {[...credit].join(' · ')}
+          </p>
           <Curtain split={compare.split} />
         </>
       )}

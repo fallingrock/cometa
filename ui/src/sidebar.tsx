@@ -36,34 +36,42 @@ function SmallCockpit() {
       <button
         type="button"
         onClick={() => ask('menu')}
-        aria-label={t('Volver a la cabina')}
         title={t('Volver a la cabina')}
-        class={cx(
-          'group cut cut-8 edge relative block w-full bg-plate',
-          picture.map ? 'aspect-4/3' : 'aspect-16/9',
-        )}
+        class="group grid w-full gap-2 text-left short:gap-0.5 short:py-0.5 short:hover:bg-plate-3"
       >
-        {picture.map ? mini && <Ground map={mini} /> : <Video channel={MAIN} fill />}
-        {!picture.map && !picture.live && (
-          <span class="absolute inset-0 flex items-center justify-center text-paper-3" title={picture.title}>
-            <Icon name="video-off" />
+        <span class="sr-only">{t('Volver a la cabina')}</span>
+        <span
+          class={cx(
+            'cut cut-8 edge relative block w-full bg-plate short:hidden',
+            picture.map ? 'aspect-4/3' : 'aspect-16/9',
+          )}
+        >
+          {picture.map ? mini && <Ground map={mini} /> : <Video channel={MAIN} fill />}
+          {!picture.map && !picture.live && (
+            <span
+              class="absolute inset-0 flex items-center justify-center text-paper-3"
+              title={picture.title}
+            >
+              <Icon name="video-off" />
+            </span>
+          )}
+          <span class="pointer-events-none absolute inset-0 flex items-center justify-center bg-night/60 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+            <Icon name="maximize" size={22} />
           </span>
-        )}
-        <span class="pointer-events-none absolute inset-0 flex items-center justify-center bg-night/60 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-          <Icon name="maximize" size={22} />
+          {alert && <span class={cx('absolute inset-x-0 bottom-0 h-1', FILL[alert.tone])} />}
         </span>
-        {alert && <span class={cx('absolute inset-x-0 bottom-0 h-1', FILL[alert.tone])} />}
+        <Icon name="maximize" size={16} class="hidden short:mx-auto short:block" />
+        <span class="flex items-baseline justify-between px-0.5 font-medium text-sm tabular-nums compact:grid compact:justify-center compact:text-center compact:text-xs short:flex short:flex-wrap short:gap-x-1.5">
+          <span class={link.tone === 'ok' ? undefined : TEXT[link.tone]}>
+            {link.text || (flight.airborne != null ? clock(flight.airborne) : flight.name)}
+          </span>
+          {battery?.percent != null && (
+            <span class={battery.tone === 'ok' ? 'text-paper-2' : TEXT[battery.tone]}>
+              {figure(battery.percent)} %
+            </span>
+          )}
+        </span>
       </button>
-      <p class="flex items-baseline justify-between px-0.5 font-medium text-sm tabular-nums compact:grid compact:justify-center compact:text-center compact:text-xs">
-        <span class={link.tone === 'ok' ? undefined : TEXT[link.tone]}>
-          {link.text || (flight.airborne != null ? clock(flight.airborne) : flight.name)}
-        </span>
-        {battery?.percent != null && (
-          <span class={battery.tone === 'ok' ? 'text-paper-2' : TEXT[battery.tone]}>
-            {figure(battery.percent)} %
-          </span>
-        )}
-      </p>
       {main && lands && (
         <button
           type="button"
@@ -94,7 +102,7 @@ export function Sidebar({ page }: { page: Page }) {
         <Mark size={26} />
         <span class="display text-d1 compact:sr-only">Cometa</span>
       </div>
-      {/* In a short window the rows give way before the last ones fall out of sight. */}
+      {/* The rows give way before the last ones fall out of sight. */}
       <nav aria-label={t('Menú')} class="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
         {PAGES.map(({ to, label, icon, key }) => {
           const here = to === page
@@ -108,6 +116,7 @@ export function Sidebar({ page }: { page: Page }) {
               class={cx(
                 'relative flex h-12 min-h-11 w-full items-center gap-3.5 px-5 font-medium transition-colors',
                 'compact:h-14 compact:flex-col compact:justify-center compact:gap-1 compact:px-1 compact:text-xs',
+                'short:min-h-10',
                 here
                   ? 'bg-plate-3 text-paper before:absolute before:inset-y-0 before:left-0 before:w-0.75 before:bg-flare'
                   : 'text-paper-2 hover:bg-plate-2 hover:text-paper',

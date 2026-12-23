@@ -42,6 +42,9 @@ impl CometaApp {
         if self.banco.active() {
             return Some("Cierra el banco USB antes de actualizar.");
         }
+        if self.map_studio.edited() {
+            return Some("Guarda el plan antes de actualizar.");
+        }
         None
     }
 }

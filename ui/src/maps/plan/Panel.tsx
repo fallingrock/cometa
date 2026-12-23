@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ask, useSlice } from '../../bridge/client'
-import { Button, Field, Slider, Switch } from '../../kit/controls'
+import { Button, Field, Slider, Switch, takeFocus } from '../../kit/controls'
 import { Icon } from '../../kit/Icon'
 import { Empty } from '../../kit/layout'
 import { item, Rows } from '../../kit/lists'
@@ -18,12 +18,15 @@ const back = () => {
 }
 const metres = (value: number) => `${figure(value)} m`
 
+/** What is open: a part of the panel or, by its place in the route, a point. */
+type Open = typeof view.value | number
+
 /** The title of a part of the panel, with the way back. */
 function Back({ title, onBack, end }: { title: string; onBack: () => void; end?: preact.ComponentChildren }) {
   useLayer(onBack)
   return (
     <header class="flex min-h-14 shrink-0 items-center gap-1 border-line border-b">
-      <Button kind="quiet" icon="arrow-left" label={t('Volver')} class="-ml-3" onClick={onBack} />
+      <Button kind="quiet" icon="arrow-left" label={t('Volver')} class="-ml-3" autofocus onClick={onBack} />
       <h2 class="mr-auto min-w-0 truncate font-semibold text-md">{title}</h2>
       {end}
     </header>
@@ -51,11 +54,22 @@ function Totals({ plan }: { plan: Plan }) {
   )
 }
 
-/** Opens one of the other parts of the panel. */
-function Opens({ title, detail, to }: { title: string; detail?: string; to: typeof view.value }) {
+/** Opens one of the other parts of the panel, and gets the focus back from it. */
+function Opens({
+  title,
+  detail,
+  to,
+  from,
+}: {
+  title: string
+  detail?: string
+  to: typeof view.value
+  from: Open
+}) {
   return (
     <button
       type="button"
+      ref={from === to ? takeFocus : undefined}
       onClick={() => {
         view.value = to
       }}
@@ -76,13 +90,13 @@ function Actions({ plan }: { plan: Plan }) {
   const save = plan.dirty || empty ? t('Guardar el plan') : t('Guardado')
   return (
     <footer class="grid shrink-0 gap-2 border-line border-t pt-4 compact:pt-3">
-      {/* In a short window one row: every other one hides a point of the plan. */}
+      {/* In a short window one row: every other one hides a point of the plan. At 200 % the words need two. */}
       <div class="relative flex flex-wrap gap-2">
         {upload && (
           <Button
             kind={plan.upload === 'ready' ? 'primary' : 'plain'}
             icon="upload"
-            class="w-full min-w-0 compact:w-auto compact:flex-1"
+            class="w-full min-w-0 compact:w-auto compact:flex-1 compact:px-2 tight:w-full tight:flex-none compact:[&>svg]:hidden tight:[&>svg]:block"
             busy={plan.upload === 'sending'}
             disabled={empty || plan.upload !== 'ready' || plan.terrain === 'computing'}
             onClick={() => ask('plan.review')}
@@ -93,12 +107,15 @@ function Actions({ plan }: { plan: Plan }) {
         <Button
           kind={plan.upload === 'ready' ? 'plain' : 'primary'}
           icon={plan.dirty ? 'download' : 'check'}
-          class={cx('min-w-0 flex-1', upload && 'compact:flex-none compact:w-11 compact:px-0')}
+          class={cx(
+            'min-w-0 flex-1',
+            upload && 'compact:w-11 compact:flex-none compact:px-0 tight:w-auto tight:flex-1 tight:px-4.5',
+          )}
           title={save}
           disabled={empty || !plan.dirty}
           onClick={() => ask('plan.save')}
         >
-          <span class={cx(upload && 'compact:sr-only')}>{save}</span>
+          <span class={cx(upload && 'compact:sr-only tight:not-sr-only')}>{save}</span>
         </Button>
         <Button
           icon="ellipsis-vertical"
@@ -154,7 +171,7 @@ function Actions({ plan }: { plan: Plan }) {
 
 const ROW = 44
 
-function Points({ plan }: { plan: Plan }) {
+function Points({ plan, from }: { plan: Plan; from: Open }) {
   const points = route.value.points
   // The list follows a point just laid, and stays put otherwise.
   const before = useRef(points.length)
@@ -167,6 +184,7 @@ function Points({ plan }: { plan: Plan }) {
       <header class="shrink-0 pt-3 compact:pt-2">
         <button
           type="button"
+          ref={from === 'plans' ? takeFocus : undefined}
           onClick={() => {
             view.value = 'plans'
           }}
@@ -183,7 +201,7 @@ function Points({ plan }: { plan: Plan }) {
           <Totals plan={plan} />
           <Rows
             items={points}
-            at={grew ? points.length - 1 : undefined}
+            at={grew ? points.length - 1 : typeof from === 'number' ? from : undefined}
             height={ROW}
             label={t('Puntos del plan')}
             class="-mx-6 min-h-0 flex-1 border-line border-t pb-5 compact:-mx-4 tight:h-40 tight:flex-none"
@@ -191,6 +209,7 @@ function Points({ plan }: { plan: Plan }) {
             {([, , alt, hold, photo], i) => (
               <button
                 type="button"
+                ref={from === i ? takeFocus : undefined}
                 class={cx(item(false), 'px-6! compact:px-4!')}
                 onClick={() => ask('plan.select', { index: i })}
               >
@@ -241,8 +260,9 @@ function Points({ plan }: { plan: Plan }) {
           title={t('Ajustes del vuelo')}
           detail={`${metres(plan.alt)} · ${figure(plan.speed)} m/s`}
           to="flight"
+          from={from}
         />
-        <Opens title={t('Cubrir una zona')} to="grid" />
+        <Opens title={t('Cubrir una zona')} to="grid" from={from} />
       </div>
       <Actions plan={plan} />
     </>
@@ -252,6 +272,8 @@ function Points({ plan }: { plan: Plan }) {
 function Point({ plan, point }: { plan: Plan; point: NonNullable<Plan['selected']> }) {
   const [wrong, setWrong] = useState(false)
   const { index, lat, lon, alt, hold, photo } = point
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the mistake was about the point before.
+  useEffect(() => setWrong(false), [index])
   const change = (args: Record<string, unknown>) => ask('plan.point', { index, ...args })
   const go = (to: number) => ask('plan.select', { index: to })
   return (
@@ -545,8 +567,15 @@ function Grid({ plan }: { plan: Plan }) {
 
 export function Panel() {
   const plan = useSlice('plan')
-  if (!plan) return null
   const part = view.value
+  const open: Open = part === 'points' ? (plan?.selected?.index ?? part) : part
+  // Of what was open before, for the list to give the focus back to what opened it.
+  const before = useRef(open)
+  const from = before.current
+  useEffect(() => {
+    before.current = open
+  }, [open])
+  if (!plan) return null
   return (
     <div class="-mb-6 flex h-[calc(100%+24px)] flex-col pb-4 compact:pb-3 tight:h-auto">
       {part === 'plans' ? (
@@ -556,9 +585,9 @@ export function Panel() {
       ) : part === 'grid' ? (
         <Grid plan={plan} />
       ) : plan.selected ? (
-        <Point key={plan.selected.index} plan={plan} point={plan.selected} />
+        <Point plan={plan} point={plan.selected} />
       ) : (
-        <Points plan={plan} />
+        <Points plan={plan} from={from} />
       )}
     </div>
   )

@@ -97,8 +97,9 @@ export async function openChrome() {
             throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
           return result.value
         },
-        async picture() {
-          const { data } = await ask('Page.captureScreenshot', { format: 'png' })
+        async picture(format = 'png') {
+          const quality = format === 'png' ? undefined : 84
+          const { data } = await ask('Page.captureScreenshot', { format, quality })
           return Buffer.from(data, 'base64')
         },
         async close() {
@@ -164,6 +165,19 @@ export const PROBE = `(() => {
     if (el.checkVisibility() && !(el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.labels?.length || el.innerText?.trim()))
       bad.push('no name: ' + el.outerHTML.slice(0, 80))
   if (document.documentElement.scrollWidth > innerWidth) bad.push('page scrolls sideways')
+  // Words that touch the edge of their button.
+  for (const el of top.querySelectorAll('button.inline-flex')) {
+    const box = el.getBoundingClientRect()
+    for (const node of el.childNodes) {
+      const words = document.createRange()
+      words.selectNodeContents(node)
+      const inner = (node.getBoundingClientRect ? node : words).getBoundingClientRect()
+      if (node.textContent.trim() && inner.width > 1 && (inner.left < box.left + 8 || inner.right > box.right - 8))
+        bad.push('no air: ' + node.textContent.trim().slice(0, 50))
+    }
+  }
+  const menu = document.querySelector('aside nav')
+  if (menu && menu.scrollHeight > menu.clientHeight + 1) bad.push('the menu does not fit')
   return [...new Set(bad)]
 })()`
 

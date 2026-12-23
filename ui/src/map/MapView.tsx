@@ -148,7 +148,8 @@ export function MapView({
     )
   return (
     <div class={cx('relative isolate h-full w-full overflow-hidden bg-night', cls)}>
-      <div ref={box} class="absolute inset-0" />
+      {/* The markers stay under the controls. */}
+      <div ref={box} class="absolute inset-0 isolate" />
       {map && has && (
         <Here.Provider value={map}>
           <Grab />
@@ -217,7 +218,9 @@ function Legend({ credit }: { credit: string }) {
       >
         {metres < 1000 ? `${metres} m` : `${metres / 1000} km`}
       </span>
-      <span class="ml-auto max-w-3/5 bg-night/70 px-2 py-1 text-right text-paper-2">{credit}</span>
+      <span class="ml-auto max-w-3/4 text-balance bg-night/70 px-2 py-1 text-right text-paper-2 [display:var(--credit,block)]">
+        {credit}
+      </span>
     </div>
   )
 }
@@ -227,10 +230,18 @@ export function MapTools({ children, class: cls }: { children?: ComponentChildre
   const map = useMap()
   const bearing = useMapValue(['rotate'], (map) => map.getBearing())
   return (
-    <div class={cx('absolute flex flex-col gap-2', cls ?? 'top-4 right-4')}>
+    <div
+      class={cx(
+        'pointer-events-none absolute flex flex-col gap-2 *:pointer-events-auto',
+        // On a short map, a second column to the left, clear of the credit.
+        cls ?? 'top-4 right-4 bottom-14 flex-wrap-reverse content-start',
+      )}
+    >
       {children}
-      <Button icon="plus" label={t('Acercar')} onClick={() => map.zoomIn()} />
-      <Button icon="minus" label={t('Alejar')} onClick={() => map.zoomOut()} />
+      <div class="flex gap-2 [flex-direction:inherit]">
+        <Button icon="plus" label={t('Acercar')} onClick={() => map.zoomIn()} />
+        <Button icon="minus" label={t('Alejar')} onClick={() => map.zoomOut()} />
+      </div>
       {Math.abs(bearing) > 0.5 && (
         <Button label={t('Norte arriba')} onClick={() => map.easeTo({ bearing: 0 })}>
           <span class="flex" style={{ transform: `rotate(${-bearing}deg)` }}>

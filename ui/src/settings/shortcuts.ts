@@ -11,13 +11,20 @@ export interface Shortcut {
   pad?: string
 }
 
-export const SHORTCUTS: { when: string; rows: Shortcut[] }[] = [
+/** With which drone the buttons count: said wherever they are listed. */
+export const PAD_NOTE = msg(
+  'Los botones de despegar, aterrizar, cámara y sport son para el DJI Neo y el simulador. Con ELRS, LB y RB a la vez desarman.',
+)
+
+export const SHORTCUTS: { when: string; note?: string; rows: Shortcut[] }[] = [
   {
     when: msg('En vuelo'),
+    note: PAD_NOTE,
     rows: [
       { keys: ['T'], does: msg('Despegar'), pad: 'Y' },
       { keys: ['L'], does: msg('Aterrizar'), pad: 'B' },
       { keys: ['F'], does: msg('Aterrizar ya (mantener 1 s)'), pad: 'Vista' },
+      { keys: ['Home'], does: msg('Volver a casa') },
       { keys: ['W', 'S', 'A', 'D'], does: msg('Palanca izquierda, si vuelas con teclado') },
       { keys: ['↑', '↓', '←', '→'], does: msg('Palanca derecha, si vuelas con teclado') },
       { keys: ['Q', 'E'], does: msg('Bajar y subir la cámara'), pad: 'LB · RB' },
@@ -61,6 +68,7 @@ export const SHORTCUTS: { when: string; rows: Shortcut[] }[] = [
       { keys: ['Space'], does: msg('Parar o seguir el vídeo de fondo') },
       { keys: ['1', '2', '3'], does: msg('Bosque, fauna o incendio en el vídeo de fondo') },
       { keys: ['Enter'], does: msg('Empezar la práctica preparada'), pad: 'A' },
+      { keys: ['F4'], does: msg('Repasar la última maniobra') },
     ],
   },
 ]
@@ -70,4 +78,6 @@ export const PRINTED: Record<string, string> = {
   Shift: msg('Mayús'),
   Space: msg('Espacio'),
   Enter: msg('Intro'),
+  // The laptops of Apple have no such key.
+  Home: /Mac/.test(navigator.platform) ? 'fn ←' : msg('Inicio'),
 }

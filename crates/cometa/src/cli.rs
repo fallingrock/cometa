@@ -65,11 +65,11 @@ USO: cometa [opciones]
   --psk <clave>         contraseña Wi-Fi del dron
   --no-wifi             no tocar la Wi-Fi del SO (ya conectado al dron)
   --dry                 sin efecto: Cometa siempre arranca en SEGURO (se mantiene por compatibilidad)
-  --gain <0.1-1.0>      ganancia de sticks (por defecto 0.60 o settings.json)
+  --gain <0.1-1.0>      ganancia de las palancas (por defecto 0.60 o la guardada en Ajustes)
   --record <fichero>    guardar el stream HEVC crudo en un .hevc
   --ip <ip>             IP del dron (por defecto 192.168.2.1)
   --port <puerto>       puerto UDP (por defecto 9003)
-  --demo                HUD con una sesión simulada (sin dron ni Wi-Fi)
+  --demo                abrir el simulador (sin dron ni Wi-Fi)
   --demo-bench [seg]    vuelo de prueba 3D en GPU (por defecto 30 s) y métricas JSON
   --firefight           banco de failsafes en seco: 5 casos simulados con PASS/FAIL \
                         (sin dron, sin Wi-Fi, sin ventana)

@@ -28,18 +28,32 @@ impl CometaApp {
         if self.demo.is_some() {
             self.toggle_demo();
         } else if self.at_start() {
-            self.menu_open = false;
+            self.show_cockpit();
         } else {
             // En una conexión activa nunca se simula estar desconectado.
             self.show_tab(Tab::Connection);
         }
     }
+    /// The only way to a page: the map would cover any other.
     pub(super) fn show_tab(&mut self, tab: Tab) {
         if tab == Tab::Connection {
-            self.open_connection_picker();
-            return;
+            self.capture_devices.cancel_auto_open();
         }
+        self.map_studio.open = false;
         self.menu_tab = tab;
         self.menu_open = true;
+    }
+    /// The only way out of all of them.
+    pub(super) fn show_cockpit(&mut self) {
+        self.map_studio.open = false;
+        self.menu_open = false;
+    }
+    pub(super) fn page_open(&self) -> bool {
+        self.menu_open || self.map_studio.open
+    }
+    pub(super) fn toggle_menu(&mut self) {
+        let open = self.page_open();
+        self.show_cockpit();
+        self.menu_open = !open;
     }
 }

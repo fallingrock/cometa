@@ -220,7 +220,7 @@ function Sheet({ here }: { here: Here }) {
       <header class="flex items-center gap-2 border-line border-b pb-2">
         <span class="size-3 rotate-45 bg-flare" />
         <h2 class="display mr-auto pl-1 text-d2">{t('Aquí')}</h2>
-        <Button kind="quiet" icon="x" label={t('Quitar la marca')} onClick={() => mark(null)} />
+        <Button kind="quiet" icon="x" label={t('Quitar la marca')} autofocus onClick={() => mark(null)} />
       </header>
       <div class="flex items-center gap-2 pt-1">
         <p class="selectable mr-auto font-mono text-sm">{here.coords}</p>

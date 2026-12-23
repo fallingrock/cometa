@@ -1425,6 +1425,11 @@ impl Sim {
         s.sport_mode = self.sport;
         s.gain = if self.sport { 1.0 } else { cfg.gain };
         s.landing_active = self.phase == Phase::Landing && self.reason != Reason::Pilot;
+        let asked = match self.phase {
+            Phase::ForceLanding => self.soc > 3.0,
+            phase => phase == Phase::Landing && self.reason == Reason::Pilot,
+        };
+        s.pilot_descent_age_s = asked.then_some(0.0);
         s.flew_this_session |= self.flew;
         s.pad_connected = true;
         s.takeoff_refusal.clear();
@@ -2727,10 +2732,12 @@ mod tests {
         assert_eq!(sim.phase(), Phase::Flying);
         assert!((sim.pos[2] - TAKEOFF_ALT).abs() < 0.4, "{}", sim.pos[2]);
         sim.command(Command::Land, &cfg());
+        let mut s = landed();
+        sim.write(&mut s, &cfg());
+        assert!(s.pilot_descent_age_s.is_some(), "the pilot asked for it");
         let notes = fly(&mut sim, 6.0, &SimInput::neutral(), &cfg());
         assert_eq!(sim.phase(), Phase::Landed);
         assert!(notes.contains(&Note::info("Aterrizado · Motores parados")));
-        let mut s = landed();
         sim.write(&mut s, &cfg());
         assert!(!s.osd.unwrap().motor_on);
     }

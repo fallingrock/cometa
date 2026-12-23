@@ -229,7 +229,7 @@ function Gimbal({ can, target }: { can: boolean; target: number }) {
     draft.value = [0, DOWN].find((mark) => Math.abs(mark - angle) < 5) ?? angle
   }
   return (
-    <div class="flex flex-col items-center gap-1 border-line border-t pt-3 pb-2 [@media(max-height:460px)]:hidden">
+    <div class="flex flex-col items-center gap-1 border-line border-t pt-3 pb-2 short:hidden">
       <Num value={`${figure(shown)}°`} class="text-d1" />
       <div
         ref={ruler}

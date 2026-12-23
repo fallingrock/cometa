@@ -51,7 +51,7 @@ pnpm dev            # la interfaz sola, con datos simulados: http://localhost:51
 pnpm check          # formato, lint y tipos
 pnpm test
 pnpm build          # escribe crates/cometa/assets/ui: va en el mismo commit
-pnpm screens        # todas las pantallas en 7 idiomas y 4 tamaños (necesita Chrome)
+pnpm screens        # todas las pantallas en 7 idiomas y 5 tamaños (necesita Chrome)
 ```
 
 `?mock=` elige la situación (`flying`, `ground`, `flying,lost`, `whoop`…), `&page=` la página y `&page=kit` enseña el muestrario de piezas.
@@ -63,7 +63,7 @@ COMETA_NO_WINDOW=1 cargo run -p cometa -- --demo     # una compilación de depur
 COMETA_UI='http://127.0.0.1:PUERTO/SECRETO/' pnpm dev
 ```
 
-`ui/scripts/drive.mjs` recorre la aplicación real pulsando y escribiendo, y `ui/scripts/shots.mjs` hace capturas.
+`ui/scripts/drive.mjs` recorre la aplicación real pulsando y escribiendo, y `ui/scripts/shots.mjs` hace capturas. `ui/scripts/pictures.mjs` rehace todas las imágenes de las guías (`docs/img/app/`) con la aplicación real, en cada idioma: ejecútalo cuando cambie una pantalla que salga en ellas.
 
 ### Añadir una pantalla
 
@@ -78,7 +78,7 @@ COMETA_UI='http://127.0.0.1:PUERTO/SECRETO/' pnpm dev
 
 - **El contrato entre los dos lados.** `cargo test -p cometa the_page_knows` escribe en `ui/test/states.ts` la forma real de cada rebanada en muchas situaciones, y TypeScript la rechaza si un tipo de la página dice otra cosa.
 - **Los textos.** Una prueba falla si a un texto de la página o de Rust le falta alguno de los siete idiomas, si los huecos `~` no coinciden o si una fila ya no la usa nadie.
-- **El aspecto.** `pnpm screens` abre cada pantalla en los siete idiomas a 800×500, 960×600, 1280×800 y 1920×1080, y avisa de textos cortados, elementos fuera de su sitio, botones sin nombre y errores de la consola. Otra prueba mide el contraste de la paleta.
+- **El aspecto.** `pnpm screens` abre cada pantalla en los siete idiomas a 640×400, 800×500, 960×600, 1280×800 y 1920×1080, y avisa de textos cortados o pegados al borde, elementos tapados o fuera de su sitio, botones sin nombre y errores de la consola. Otra prueba mide el contraste de la paleta.
 - **La ventana.** `scripts/verify.sh` y el CI de macOS y de Windows abren la ventana de verdad y esperan a que la página diga que ha dibujado.
 
 ## Diseño
@@ -89,7 +89,7 @@ El mundo es una cabina de noche, el mismo de [cometapp.org](design/README.md): n
 - **Un botón blanco por pantalla**, el de lo que se viene a hacer. El rojo queda para lo irreversible y para el vuelo.
 - **Los colores dicen algo**, y siempre junto a un texto o un icono: verde, bien; hielo, información o simulador; ámbar, atención; rojo, peligro.
 - **Un momento por pantalla**: una imagen, un mapa o un dibujo a escala con el dato en vivo, y a su lado controles callados. Sin rejillas de tarjetas iguales, insignias, sombras ni degradados.
-- **Tamaños**: de 960×600 a 1920×1080, con zoom de hasta el 200 %. Texto de 13 px o más (12 solo en créditos y marcas) y controles de 44×44 o más; en vuelo, 56.
+- **Tamaños**: ventanas de 960×600 o más, con zoom de hasta el 200 %. La ventana lo limita para que la página nunca baje de 640×400, y para lo estrecho están las variantes `compact:`, `tight:` y `short:` de `app.css`. Texto de 13 px o más (12 solo en créditos y marcas) y controles de 44×44 o más; en vuelo, 56.
 - **Entradas**: ratón, dedo, teclado y mando. La cruceta mueve el foco al control más cercano, A lo pulsa y B vuelve. Nada existe solo al pasar el ratón.
 - **Movimiento**: solo el que explica algo, y ninguno si el sistema pide movimiento reducido.
 - **Textos**: español llano y con tildes, en frase normal. Un botón dice lo que hace. Un error dice qué ha pasado y cómo se arregla. Un dato viejo se dice que es viejo.

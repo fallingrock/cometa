@@ -109,18 +109,18 @@ export function Topbar() {
   const dot = source === 'sim' || source === 'clip' ? 'info' : link.tone
   return (
     <header class="absolute inset-x-3 top-3 z-20 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-      <div class="flex min-w-0 gap-2">
+      <div class="flex min-w-0 gap-2 tight:gap-1.5">
         <button
           type="button"
           aria-label={unseen ? t('Menú: ~ avisos sin ver', unseen) : t('Menú')}
           title={t('Menú')}
           onClick={() => ask('menu')}
-          class={cx(PLATE, 'w-12 shrink-0 justify-center hover:bg-plate-2')}
+          class={cx(PLATE, 'w-12 shrink-0 justify-center hover:bg-plate-2 tight:w-11')}
         >
           <Icon name="menu" size={22} />
           {!!unseen && <span class="absolute top-2 right-2 size-1.75 rotate-45 bg-amber" />}
         </button>
-        <div class={cx(PLATE, 'min-w-0 gap-2.5 pr-1.5 pl-3.5', !mode && 'pr-3.5')}>
+        <div class={cx(PLATE, 'min-w-0 gap-2.5 pr-1.5 pl-3.5 tight:gap-1.5 tight:pl-2.5', !mode && 'pr-3.5')}>
           <span class={cx('size-1.75 shrink-0 rotate-45', FILL[dot])} aria-hidden="true" />
           <span class="truncate">{link.text || name}</span>
           {mode && (
@@ -131,7 +131,9 @@ export function Topbar() {
               title={mode.why ?? undefined}
               onClick={() => ask('mode', { sport: !mode.sport })}
               class={cx(
-                'h-8 whitespace-nowrap px-2.5 text-sm hover:bg-plate-3',
+                'h-8 whitespace-nowrap px-2.5 text-sm hover:bg-plate-3 tight:px-1.5',
+                // What is wrong with the link needs the room.
+                link.text && 'max-[700px]:hidden',
                 mode.sport ? 'font-semibold text-amber' : 'font-normal text-paper-2',
               )}
             >

@@ -153,7 +153,8 @@ export const state: Slices = {
     map: mav,
     title: has('novideo') ? 'Esperando el vídeo' : '',
     detail: has('novideo') ? 'El dron ya responde. La imagen tarda unos segundos.' : '',
-    credit: whoop || mav || has('neo') || off ? '' : 'PNOA y MDT, IGN/CNIG, CC BY 4.0 scne.es',
+    credit:
+      whoop || mav || has('neo') || has('inset') || off ? '' : 'PNOA y MDT, IGN/CNIG, CC BY 4.0 scne.es',
     fill: true,
     inset: has('inset') ? { label: 'HDMI' } : null,
   },
@@ -225,7 +226,9 @@ export const state: Slices = {
   },
   around: {
     wind: { text: '3 m/s', from: 315, tone: 'ok' },
-    zone: has('zone') ? { text: 'Zona publicada', tone: 'danger' } : null,
+    zone: has('zone')
+      ? { text: 'Zona publicada', tone: 'danger' }
+      : { text: 'Zona sin comprobar', tone: 'idle' },
   },
   practice: whoop
     ? null

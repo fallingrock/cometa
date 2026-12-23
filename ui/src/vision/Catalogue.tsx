@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { ask, useSlice } from '../bridge/client'
-import { Button, Select } from '../kit/controls'
+import { Button, Select, takeFocus } from '../kit/controls'
 import { Empty } from '../kit/layout'
 import { item } from '../kit/lists'
 import { useLayer } from '../kit/overlay'
@@ -56,6 +56,11 @@ export function Catalogue() {
   const narrow = useNarrow()
   const card = narrow && opened
   useLayer(card ? () => setOpened(false) : undefined)
+  // The list hides under the card: the focus comes back to the row that opened it.
+  const row = useRef<HTMLButtonElement | null>(null)
+  useEffect(() => {
+    if (!card) takeFocus(row.current)
+  }, [card])
   if (!models) return null
   const shown = models.items.filter((one) => keeps(one, filter))
   const open = (id: string) => {
@@ -89,7 +94,10 @@ export function Catalogue() {
                 <button
                   type="button"
                   aria-current={here ? 'true' : undefined}
-                  onClick={() => open(one.id)}
+                  onClick={(event) => {
+                    row.current = event.currentTarget
+                    open(one.id)
+                  }}
                   class={cx(item(here), 'min-h-16 py-2')}
                 >
                   <span class="min-w-0 flex-1">

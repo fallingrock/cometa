@@ -9206,7 +9206,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "observed": null,
       "task": "follow",
       "blocked": {
-        "why": "Selecciona el perfil asistido en Práctica.",
+        "why": "Estas maniobras se hacen con el perfil asistido.",
         "fix": "profile"
       },
       "plan": {
@@ -9231,6 +9231,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "warning": null,
+        "fix": null,
         "bearing": 0,
         "start": [
           0,
@@ -9286,6 +9287,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "warning": null,
+        "fix": null,
         "bearing": 0,
         "start": [
           0,
@@ -9386,6 +9388,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           }
         ],
         "warning": null,
+        "fix": null,
         "bearing": 0,
         "start": [
           0,
@@ -9451,6 +9454,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "warning": null,
+        "fix": null,
         "bearing": 0,
         "start": [
           0,
@@ -9519,6 +9523,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "warning": null,
+        "fix": null,
         "bearing": 0,
         "start": [
           0,
@@ -9699,6 +9704,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "warning": null,
+        "fix": null,
         "bearing": 0,
         "start": [
           0,
@@ -9857,6 +9863,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "warning": null,
+        "fix": null,
         "bearing": 0,
         "start": [
           0,
@@ -9918,6 +9925,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "warning": null,
+        "fix": null,
         "bearing": 0,
         "start": [
           0,
@@ -9970,6 +9978,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "warning": null,
+        "fix": null,
         "bearing": 0,
         "start": [
           0,
@@ -10038,6 +10047,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "warning": null,
+        "fix": null,
         "bearing": 0,
         "start": [
           0,
@@ -10134,6 +10144,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           ]
         ],
         "warning": null,
+        "fix": null,
         "bearing": 0,
         "start": [
           0,
@@ -11345,6 +11356,20 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "version": null,
         "detail": null,
         "blocker": "Detén la grabación antes de actualizar.",
+        "installs": false,
+        "from_source": false,
+        "guide": true
+      },
+      "motion_forced": false
+    },
+    {
+      "language": "system",
+      "version": "0",
+      "update": {
+        "stage": "idle",
+        "version": null,
+        "detail": null,
+        "blocker": "Guarda el plan antes de actualizar.",
         "installs": false,
         "from_source": false,
         "guide": true

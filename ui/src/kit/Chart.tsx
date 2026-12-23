@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { clamp, clock, cx, figure, NONE } from '../lib/format'
 import { Num } from './Num'
 
@@ -30,6 +30,7 @@ export function ticks(from: number, to: number, most: number, steps = [1, 2, 5, 
   // Multiplying keeps 0.3 from being 0.30000000000000004.
   return Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)))
 }
+const NO_LIMITS: Limit[] = []
 /** Seconds go by minutes, not by tens. */
 const TIMES = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14_400]
 
@@ -88,7 +89,7 @@ export function Chart({
   unit,
   digits = 0,
   lines,
-  limits = [],
+  limits = NO_LIMITS,
   spans = [],
   from,
   to,
@@ -102,6 +103,7 @@ export function Chart({
   label: string
   unit: string
   digits?: number
+  /** The same array while nothing changes: the lines are drawn again with a new one. */
   lines: Line[]
   /** Heights drawn across with their name. */
   limits?: Limit[]
@@ -133,39 +135,48 @@ export function Chart({
   }, [])
 
   const write = along ?? clock
-  const values = lines.flatMap(({ points }) => points.flatMap(([, y]) => (y === null ? [] : [y])))
-  const all = [...values, ...limits.map(({ at }) => at)]
-  if (floor !== undefined) all.push(floor)
-  if (ceiling !== undefined) all.push(ceiling)
-  let low = all.reduce((a, b) => Math.min(a, b), all.length ? Number.POSITIVE_INFINITY : 0)
-  let high = all.reduce((a, b) => Math.max(a, b), all.length ? Number.NEGATIVE_INFINITY : 1)
-  if (low === high) {
-    low -= floor === low ? 0 : 1
-    high += 1
-  }
-  // The scale starts and ends on a round value.
-  const rows = Math.max(2, Math.floor(height / 44))
-  const step = ticks(low, high, rows)
-  const gap = (step[1] ?? high) - (step[0] ?? low) || high - low
-  low = Math.floor(low / gap + 1e-9) * gap
-  high = Math.ceil(high / gap - 1e-9) * gap
-  const across = ticks(low, high, rows)
-
   const base = height - 22
-  // Charts on top of each other share their edges, so that one instant is one vertical line.
-  const left = Math.max(38, Math.max(...across.map((y) => figure(y, gap < 1 ? 1 : 0).length)) * 7 + 10)
-  const px = (x: number) => left + ((x - from) / (to - from || 1)) * (width - left - 6)
-  const py = (y: number) => 6 + ((high - y) / (high - low)) * (base - 6)
+  // The player moves the ruler thirty times a second: only the ruler is drawn again.
+  const { across, gap, left, px, py, drawn } = useMemo(() => {
+    const values = lines.flatMap(({ points }) => points.flatMap(([, y]) => (y === null ? [] : [y])))
+    const all = [...values, ...limits.map(({ at }) => at)]
+    if (floor !== undefined) all.push(floor)
+    if (ceiling !== undefined) all.push(ceiling)
+    let low = all.reduce((a, b) => Math.min(a, b), all.length ? Number.POSITIVE_INFINITY : 0)
+    let high = all.reduce((a, b) => Math.max(a, b), all.length ? Number.NEGATIVE_INFINITY : 1)
+    if (low === high) {
+      low -= floor === low ? 0 : 1
+      high += 1
+    }
+    // The scale starts and ends on a round value.
+    const rows = Math.max(2, Math.floor(height / 44))
+    const step = ticks(low, high, rows)
+    const gap = (step[1] ?? high) - (step[0] ?? low) || high - low
+    low = Math.floor(low / gap + 1e-9) * gap
+    high = Math.ceil(high / gap - 1e-9) * gap
+    const across = ticks(low, high, rows)
+
+    // Charts on top of each other share their edges, so that one instant is one vertical line.
+    const left = Math.max(38, Math.max(...across.map((y) => figure(y, gap < 1 ? 1 : 0).length)) * 7 + 10)
+    const px = (x: number) => left + ((x - from) / (to - from || 1)) * (width - left - 6)
+    const py = (y: number) => 6 + ((high - y) / (high - low)) * (base - 6)
+    const run = (points: [number, number][]) =>
+      points.length > 1
+        ? points.map(([x, y], i) => `${i ? 'L' : 'M'}${px(x).toFixed(1)} ${py(y).toFixed(1)}`).join('')
+        : // One lonely reading is a dot: the round end of a line without length.
+          points.map(([x, y]) => `M${px(x).toFixed(1)} ${py(y).toFixed(1)}h0.01`).join('')
+    const drawn = lines.map((line) =>
+      stretches(thin(line.points, (x) => Math.round(px(x)))).map((points) => ({
+        path: run(points),
+        from: px(points[0]?.[0] ?? from).toFixed(1),
+      })),
+    )
+    return { across, gap, left, px, py, drawn }
+  }, [lines, limits, from, to, floor, ceiling, width, height, base])
   const down = ticks(from, to, Math.max(1, Math.floor(width / 90)), along ? undefined : TIMES)
 
   const at = over ?? cursor ?? mine
   const shown = lines.map((line) => reading(line.points, at ?? to))
-  const path = (line: Line) => stretches(thin(line.points, (x) => Math.round(px(x))))
-  const run = (points: [number, number][]) =>
-    points.length > 1
-      ? points.map(([x, y], i) => `${i ? 'L' : 'M'}${px(x).toFixed(1)} ${py(y).toFixed(1)}`).join('')
-      : // One lonely reading is a dot: the round end of a line without length.
-        points.map(([x, y]) => `M${px(x).toFixed(1)} ${py(y).toFixed(1)}h0.01`).join('')
   const move = (x: number) => {
     setMine(x)
     onCursor?.(x)
@@ -225,22 +236,22 @@ export function Chart({
                 </g>
               )
             })}
-            {lines.map((line) => {
+            {lines.map((line, i) => {
               const color = INK[line.ink ?? 'paper']
-              const runs = path(line)
+              const runs = drawn[i] ?? []
               return (
                 <g key={line.name}>
                   {line.area &&
-                    runs.map((points) => (
+                    runs.map((run) => (
                       <path
-                        key={points[0]?.[0]}
-                        d={`${run(points)}V${base}H${px(points[0]?.[0] ?? from).toFixed(1)}Z`}
+                        key={run.path}
+                        d={`${run.path}V${base}H${run.from}Z`}
                         fill={color}
                         opacity="0.1"
                       />
                     ))}
                   <path
-                    d={runs.map(run).join('')}
+                    d={runs.map(({ path }) => path).join('')}
                     fill="none"
                     stroke={color}
                     stroke-width="2"

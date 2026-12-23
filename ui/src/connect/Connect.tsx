@@ -465,7 +465,9 @@ export default function ConnectPage() {
               )}
               <span class="min-w-0">
                 <span class="block truncate font-semibold">{t(family.name)}</span>
-                <span class="block truncate text-paper-2 text-sm compact:text-xs">{t(family.how)}</span>
+                <span class="block truncate text-paper-2 text-sm compact:text-xs tight:whitespace-normal tight:text-balance">
+                  {t(family.how)}
+                </span>
               </span>
             </>
           )

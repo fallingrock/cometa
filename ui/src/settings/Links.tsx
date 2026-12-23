@@ -329,7 +329,7 @@ function CloudCopy({ of }: { of: Cloud }) {
           <div class="grid justify-items-start gap-3 pt-4">
             <p class="max-w-prose text-paper-2">
               {t(
-                'Guarda en tu cuenta de Cometa Cloud los vuelos, con su recorrido, y las fotos y vídeos que elijas. Hasta que no lo vincules no sale nada.',
+                'Guarda en tu cuenta de Cometapp Cloud los vuelos, con su recorrido, y las fotos y vídeos que elijas. Hasta que no lo vincules no sale nada.',
               )}
             </p>
             {of.error && <p class="text-red">{of.error}</p>}

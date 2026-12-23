@@ -43,6 +43,7 @@ const FIXES = {
   camera: msg('Volver a la cámara del simulador'),
   profile: msg('Usar el perfil asistido'),
   air: msg('Empezar de nuevo en el aire'),
+  clearing: msg('Volver al claro'),
 }
 
 /** The column of words and buttons beside the map: it scrolls, its main button does not. */
@@ -153,27 +154,31 @@ function Shape({ area }: { area: Area }) {
 function Choose({ pilot }: { pilot: Pilot }) {
   const { task, plan, blocked } = pilot
   const guided = task !== 'drill'
-  const fix = blocked?.fix
+  const fix = blocked ? blocked.fix : plan?.fix
   return (
     <Side
       foot={
         <>
           {plan?.warning && <Note tone="warn" title={plan.warning} />}
-          {blocked ? (
-            fix && (
-              <Button kind="primary" class="h-12" onClick={() => ask('pilot.fix')}>
-                {t(FIXES[fix])}
-              </Button>
-            )
-          ) : (
+          {fix ? (
             <Button
               kind="primary"
               class="h-12"
-              icon={guided ? 'arrow-right' : 'play'}
-              onClick={() => ask('pilot.prepare')}
+              onClick={() => ask(fix === 'clearing' ? 'sim.clearing' : 'pilot.fix')}
             >
-              {guided ? t('Preparar simulación') : t('Empezar a practicar')}
+              {t(FIXES[fix])}
             </Button>
+          ) : (
+            !blocked && (
+              <Button
+                kind="primary"
+                class="h-12"
+                icon={guided ? 'arrow-right' : 'play'}
+                onClick={() => ask('pilot.prepare')}
+              >
+                {guided ? t('Preparar simulación') : t('Empezar a practicar')}
+              </Button>
+            )
           )}
           {!blocked && guided && !plan?.warning && (
             <p class="text-center text-paper-3 text-sm">{t('En la cabina pulsas Iniciar simulación')}</p>
@@ -268,7 +273,13 @@ function Story({ review, at }: { review: Review; at: number }) {
     >
       <div class="px-5 compact:px-4 pt-3">
         <div class="-ml-3 -mr-3 flex items-center gap-1">
-          <Button kind="quiet" icon="arrow-left" label={t('Volver')} onClick={() => ask('pilot.close')} />
+          <Button
+            kind="quiet"
+            icon="arrow-left"
+            label={t('Volver')}
+            autofocus
+            onClick={() => ask('pilot.close')}
+          />
           <h2 class="display mr-auto min-w-0 truncate text-d2">{review.title}</h2>
           <Button
             kind="quiet"

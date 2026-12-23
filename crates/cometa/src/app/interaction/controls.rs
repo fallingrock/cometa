@@ -94,9 +94,65 @@ fn tab_is_one_action_and_does_not_steal_the_next_flight_key() {
     assert_ne!(before, sport(), "Tab changed SPORT on the map");
     assert!(lock(&shared.controls).ui_modal);
     app.open_confirm("Exit", "", "", true, ConfirmAction::ExitInFlight);
-    assert!(!app.map_studio.open);
     assert_eq!(frame(&mut app, &[(Key::Escape, true)], None), 0.);
     assert!(app.confirm.is_none());
+    assert!(app.map_studio.open, "the question closed the map under it");
+}
+
+#[test]
+fn home_asks_before_the_drone_comes_back_and_only_from_the_cockpit() {
+    let mut app = manual();
+    frame(&mut app, &[], None);
+    for page in [true, false] {
+        app.menu_open = page;
+        app.map_studio.open = !page;
+        frame(&mut app, &[(Key::Home, true)], None);
+        frame(&mut app, &[(Key::Home, false)], None);
+        assert!(app.confirm.is_none());
+    }
+    app.map_studio.open = false;
+    frame(&mut app, &[(Key::Home, true)], None);
+    let asked = app.confirm.as_ref().map(|ask| &ask.action);
+    assert!(matches!(asked, Some(ConfirmAction::GoHome)));
+}
+
+#[test]
+fn the_keys_of_the_menu_work_over_the_map_too() {
+    for (key, page) in [
+        (Key::F1, Some("connect")),
+        (Key::F2, Some("vision")),
+        (Key::F4, Some("flights")),
+        (Key::F7, Some("settings")),
+        (Key::F10, Some("autopilot")),
+        (Key::M, None),
+        (Key::F8, None),
+    ] {
+        let mut app = manual();
+        app.video_live = true;
+        app.map_studio.open = true;
+        frame(&mut app, &[(key, true)], None);
+        assert_eq!(app.page_shown(), page, "{key:?}");
+    }
+}
+
+#[test]
+fn quitting_with_an_unsaved_plan_asks_first() {
+    let mut app = isolated_app();
+    app.map_studio.add_point(40., -3.).unwrap();
+    app.map_studio.open = true;
+    assert!(app.update_action_blocker().is_some());
+    app.request_exit();
+    assert!(!app.leaving && app.map_studio.open);
+    let ask = app.confirm.take().unwrap();
+    assert!(ask.text.contains(&app.map_studio.active_plan.name));
+    app.run_confirm(ask.action);
+    assert!(app.leaving);
+    // In flight there is one question, and it says both things.
+    let mut app = manual();
+    app.map_studio.add_point(40., -3.).unwrap();
+    app.request_exit();
+    let ask = app.confirm.take().unwrap();
+    assert!(matches!(ask.action, ConfirmAction::ExitInFlight) && ask.text.lines().count() == 2);
 }
 
 #[test]

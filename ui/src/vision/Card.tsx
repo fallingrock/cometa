@@ -250,7 +250,15 @@ export function ModelCard({ card, models, back }: { card: Card; models: Models; 
       <div class="min-h-0 flex-1 overflow-y-auto">
         <div class="grid content-start gap-6 px-8 py-6 compact:gap-4 compact:px-5 compact:py-4">
           <header class="flex items-start gap-3">
-            {back && <Button kind="quiet" icon="arrow-left" label={t('Volver a la lista')} onClick={back} />}
+            {back && (
+              <Button
+                kind="quiet"
+                icon="arrow-left"
+                label={t('Volver a la lista')}
+                autofocus
+                onClick={back}
+              />
+            )}
             <div class="min-w-0">
               <h2 class="display text-d2">{card.title}</h2>
               <p class="truncate text-paper-2 text-sm">{card.name}</p>

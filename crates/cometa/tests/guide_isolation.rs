@@ -99,12 +99,12 @@ fn forbidden<'a>(scope: &str, code: &[&'a str]) -> Option<&'a str> {
         current_detection finish finished has_lesson lesson_frame_ready lesson_source
         lesson_visible open_lesson_review prepare_lesson progress recent_frame
         reference_lost scene_ready score
-        set_lesson_review show_tab start_lesson stop_lesson toast toggle_demo
+        set_lesson_review show_cockpit show_tab start_lesson stop_lesson toast toggle_demo
         video_image reviewing_lesson sim_note";
     const VISION_METHODS: &str = "
         camera_frame current_detection edit_settings fill_video mark_sighting
         poll_sighting_saves process_sightings recent_frame reload_vision
-        request_vision reset_detection_tracking set_vision_models toast
+        request_vision reset_detection_tracking set_vision_models show_tab toast
         update_blocked video_image held_detections";
     let routes: std::collections::BTreeSet<_> = ROUTES.split_whitespace().collect();
     for (i, &word) in code.iter().enumerate() {

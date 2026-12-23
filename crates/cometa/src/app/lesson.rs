@@ -257,7 +257,7 @@ impl DemoState {
         if self.video.is_some() || self.fpv.is_none() {
             Some("Vuelve a la cámara del simulador para practicar.")
         } else if self.sim.profile().is_whoop() {
-            Some("Selecciona el perfil asistido en Práctica.")
+            Some("Estas maniobras se hacen con el perfil asistido.")
         } else if !self.snapshot.control_ready() {
             Some("Telemetría del simulador no disponible")
         } else if self.snapshot.dry
@@ -352,7 +352,7 @@ impl CometaApp {
         if let Some(d) = &mut self.demo {
             let p = d.sim.pose();
             d.lesson.drill = Some(Drill::new([p.e, p.n, p.up]));
-            self.menu_open = false;
+            self.show_cockpit();
         }
     }
 
@@ -374,7 +374,7 @@ impl CometaApp {
         d.lesson.pending = Some((task, area));
         d.lesson.review = false;
         d.lesson.banner = false;
-        self.menu_open = false;
+        self.show_cockpit();
         self.demo_paused = false;
         self.sticks_hold = true;
         self.key_axes = [0.; 5];

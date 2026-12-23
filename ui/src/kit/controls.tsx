@@ -20,6 +20,15 @@ const KINDS = {
   danger: 'bg-red-solid text-paper font-semibold hover:brightness-110',
 }
 
+/**
+ * Browsers only heed `autofocus` as a page loads and in dialogs. As a `ref`, this
+ * gives the focus to what opens later, once what had it is gone.
+ */
+export const takeFocus = (el: HTMLElement | null) => {
+  const had = document.activeElement
+  if (had === document.body || !had?.getClientRects().length) el?.focus({ preventScroll: true })
+}
+
 export function Button({
   kind = 'plain',
   icon,
@@ -36,6 +45,7 @@ export function Button({
       aria-label={label}
       title={label}
       aria-pressed={pressed}
+      ref={rest.autofocus ? takeFocus : undefined}
       {...rest}
       disabled={rest.disabled || busy}
       class={cx(
@@ -163,14 +173,19 @@ export function Segmented<T extends string>({
 }) {
   const name = useId()
   return (
-    <fieldset class={cx('cut cut-8 edge inline-grid h-11 auto-cols-fr grid-flow-col bg-plate-2', cls)}>
+    <fieldset
+      class={cx(
+        'cut cut-8 edge inline-grid h-11 auto-cols-fr grid-flow-col bg-plate-2 tight:auto-cols-auto',
+        cls,
+      )}
+    >
       <legend class="sr-only">{label}</legend>
       {options.map((option) => (
         <label
           key={option.value}
           title={option.hint}
           class={cx(
-            'relative flex min-w-0 items-center justify-center gap-2 whitespace-nowrap px-4 font-medium transition-colors',
+            'relative flex min-w-0 items-center justify-center gap-2 whitespace-nowrap px-4 font-medium transition-colors tight:px-2.5',
             'has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-flare',
             option.disabled
               ? 'text-paper-3/60'

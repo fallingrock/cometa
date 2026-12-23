@@ -54,6 +54,7 @@ fn russian_and_chinese_use_their_own_letters() {
     // Keys and names that people of those countries read like this.
     let names = [
         "API MSP",
+        "Inicio",
         "Intro",
         "Mayús",
         "Meteor75, Acro",

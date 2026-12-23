@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact'
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { cx } from '../lib/format'
 import { t } from '../lib/t'
 import { Button } from './controls'
@@ -26,6 +26,20 @@ export function useLayer(close: (() => void) | undefined) {
 }
 
 /**
+ * Opens a `<dialog>` over everything. Closed, and not only taken away, it gives
+ * the focus back to what opened it: any later than this effect it is already gone.
+ */
+export function useModal() {
+  const ref = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const dialog = ref.current
+    dialog?.showModal()
+    return () => dialog?.close()
+  }, [])
+  return ref
+}
+
+/**
  * Modal over everything. With `onClose`, Esc closes it here; without it, the
  * core owns it (flight confirmations) and also decides what Esc does.
  */
@@ -42,20 +56,23 @@ export function Dialog({
   onClose?: () => void
   wide?: boolean
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => ref.current?.showModal(), [])
+  const ref = useModal()
   useLayer(onClose)
   return (
     <dialog ref={ref} aria-label={title} onCancel={(event) => event.preventDefault()}>
       <div
         class={cx(
           'cut cut-16 edge flex max-h-[calc(100vh-48px)] w-[calc(100vw-48px)] flex-col bg-plate',
-          wide ? 'max-w-180' : 'max-w-120',
+          wide ? 'max-w-180' : 'max-w-130 tight:max-w-180',
         )}
       >
         <h2 class="display shrink-0 px-7 pt-6 text-d2">{title}</h2>
-        <div class="grid min-h-0 gap-4 overflow-y-auto px-7 pt-3 pb-1 text-paper-2">{children}</div>
-        <div class="flex shrink-0 flex-wrap justify-end gap-2 px-7 pt-5 pb-6">{actions}</div>
+        <div
+          class={cx('grid min-h-0 gap-4 overflow-y-auto px-7 pt-3 text-paper-2', actions ? 'pb-1' : 'pb-6')}
+        >
+          {children}
+        </div>
+        {actions && <div class="flex shrink-0 flex-wrap justify-end gap-2 px-7 pt-5 pb-6">{actions}</div>}
       </div>
     </dialog>
   )
@@ -126,6 +143,13 @@ export function Popover({
     addEventListener('pointerdown', outside, true)
     return () => removeEventListener('pointerdown', outside, true)
   }, [onClose])
+  useLayoutEffect(() => {
+    const panel = ref.current
+    const opener = document.activeElement as HTMLElement | null
+    return () => {
+      if (panel?.contains(document.activeElement)) opener?.focus()
+    }
+  }, [])
   return (
     <div ref={ref} role="dialog" aria-label={label} class={cx('cut edge absolute z-20 bg-plate', cls)}>
       {children}

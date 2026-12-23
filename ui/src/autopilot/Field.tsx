@@ -1,6 +1,7 @@
 import type { LayerSpecification } from 'maplibre-gl'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { ask } from '../bridge/client'
+import { takeFocus } from '../kit/controls'
 import { cx } from '../lib/format'
 import { t } from '../lib/t'
 import { MapTools, MapView, type Place, useMap } from '../map/MapView'
@@ -141,6 +142,8 @@ function Drawing({ draw }: { draw: Draft }) {
   useEffect(() => {
     const el = surface.current
     if (!el) return
+    // The button that started the drawing is gone: the arrows work at once.
+    takeFocus(el)
     const step = (way: string) => {
       const by = { left: [-1, 0], right: [1, 0], up: [0, 1], down: [0, -1] }[way]
       if (by) ask('pilot.cursor', { x: by[0], y: by[1] })

@@ -47,6 +47,8 @@ export interface Draft {
 export interface Plan extends Scene {
   facts: Fact[]
   warning: string | null
+  /** From here it hits something; from the clearing it would not. */
+  fix: 'clearing' | null
   start: Place
   /** The far mark of the manual exercise. */
   mark: Place | null

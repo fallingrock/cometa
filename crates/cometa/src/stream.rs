@@ -3,7 +3,6 @@
 //! the pilot's consent, and only toward 127.0.0.1. Recording stays independent.
 use std::time::{Duration, Instant};
 
-const PROTOCOLS: [&str; 2] = ["RTMPS", "RTMP"];
 /// Lines of the picture and bits per second (in kb/s) the pilot may choose.
 const SIZES: [(u32, u32); 3] = [(1920, 1080), (1280, 720), (854, 480)];
 pub(crate) const RATES: [u32; 4] = [6000, 4000, 2500, 1500];
@@ -32,71 +31,6 @@ struct Destination {
 }
 
 impl Destination {
-    fn sample(protocol: usize) -> Self {
-        Self {
-            server: format!(
-                "{}://directo.example/live",
-                PROTOCOLS[protocol].to_ascii_lowercase()
-            ),
-            key: "cometa-demo".into(),
-        }
-    }
-
-    #[cfg(test)]
-    fn set_protocol(&mut self, protocol: usize) {
-        if let Some((_, address)) = self.server.split_once("://") {
-            self.server = format!("{}://{address}", PROTOCOLS[protocol].to_ascii_lowercase());
-        }
-    }
-
-    fn check(&self, protocol: usize) -> Step {
-        if protocol == 1 {
-            if let Ok(endpoint) = cometa_core::emit::vet_endpoint(&self.server) {
-                if endpoint.protocol == cometa_core::emit::Protocol::Rtmp {
-                    return self.key_step();
-                }
-            }
-        }
-        let prefix = if protocol == 0 { "rtmps://" } else { "rtmp://" };
-        // Deliberately narrow grammar for a rehearsal. No userinfo, real host,
-        // query, fragment, encoded delimiters or extra path containing a key.
-        let invalid = Step::Failed(
-            "Usa un destino .example y una ruta de aplicación. Escribe la clave aparte.",
-        );
-        let Some((authority, path)) = self
-            .server
-            .strip_prefix(prefix)
-            .and_then(|v| v.split_once('/'))
-        else {
-            return invalid;
-        };
-        let host = match authority.split_once(':') {
-            Some((h, port))
-                if port.bytes().all(|c| c.is_ascii_digit())
-                    && port.parse::<u16>().is_ok_and(|v| v > 0) =>
-            {
-                h
-            }
-            Some(_) => return invalid,
-            None => authority,
-        };
-        let valid_label = |s: &str| {
-            !s.is_empty()
-                && s.len() <= 63
-                && !s.starts_with('-')
-                && !s.ends_with('-')
-                && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-        };
-        if !host.ends_with(".example")
-            || host.len() > 253
-            || !host.split('.').all(valid_label)
-            || !valid_label(path)
-        {
-            return invalid;
-        }
-        self.key_step()
-    }
-
     fn key_step(&self) -> Step {
         if !cometa_core::emit::valid_key(&self.key) {
             return Step::Failed("La clave tiene entre 4 y 128 letras o números, sin espacios.");
@@ -244,26 +178,20 @@ impl Stream {
         let kept = self.destination.take().map(|d| d.key).unwrap_or_default();
         let key = match key.trim() {
             "" if !kept.is_empty() => kept,
-            "" if demo => Destination::sample(0).key,
+            "" if demo => "cometa-demo".into(),
             typed => typed.to_owned(),
         };
         let dest = Destination {
             server: server.trim().to_owned(),
             key,
         };
-        let local = cometa_core::emit::vet_endpoint(&dest.server)
-            .is_ok_and(|e| e.protocol == cometa_core::emit::Protocol::Rtmp);
-        self.step = if local {
-            dest.key_step()
-        } else if demo {
-            dest.check(usize::from(
-                dest.server
-                    .starts_with(&format!("{}://", PROTOCOLS[1].to_ascii_lowercase())),
-            ))
-        } else {
-            Step::Failed(
+        self.step = match cometa_core::emit::vet_endpoint(&dest.server) {
+            Ok(endpoint) if endpoint.protocol == cometa_core::emit::Protocol::Rtmp => {
+                dest.key_step()
+            }
+            _ => Step::Failed(
                 "Solo se puede emitir a un programa de este equipo, como rtmp://127.0.0.1:1935/live.",
-            )
+            ),
         };
         self.destination = Some(dest);
     }
@@ -435,41 +363,40 @@ impl Stream {
 mod tests {
     use super::*;
 
+    /// The same with a drone and in the simulator.
     #[test]
-    fn only_a_separate_key_and_a_mock_endpoint_can_pass_the_format_check() {
-        let mut dest = Destination::sample(0);
-        assert!(dest.check(0) == Step::Ready);
-        dest.set_protocol(1);
-        assert!(dest.server.starts_with("rtmp://"));
-        assert!(dest.check(1) == Step::Ready);
-        assert!(dest.check(0) != Step::Ready);
-        for address in [
-            "rtmps://real.invalid/live",
-            "rtmps://stream.example/live?key=sample",
-            "rtmps://stream.example/live/fake-key",
-            "rtmps://stream.example/live#key",
-            "rtmps://username:secret@stream.example/live",
-            "rtmps://.example/live",
-            "rtmps://stream.example:0/live",
-            "rtmps://stream.example:99999/live",
-            "rtmps://stream.example/",
-            "rtmps://stream.example/live%2Fsample",
-            "rtmp://stream.example/live",
-        ] {
-            dest.server = address.into();
-            assert!(matches!(dest.check(0), Step::Failed(_)));
+    fn only_this_computer_and_a_separate_key_pass_the_review() {
+        for demo in [false, true] {
+            let review = |server: &str, key: &str| {
+                let mut stream = Stream::default();
+                stream.review(server, key, demo);
+                stream.step
+            };
+            assert!(review(RECEIVER, "test-key") == Step::Ready);
+            assert!((review(RECEIVER, "") == Step::Ready) == demo);
+            for server in [
+                "rtmps://127.0.0.1/live",
+                "rtmp://stream.example/live",
+                "rtmp://127.0.0.1:1935/live?key=sample",
+                "rtmp://username:secret@127.0.0.1/live",
+                "",
+            ] {
+                assert!(
+                    matches!(review(server, "test-key"), Step::Failed(_)),
+                    "{server}"
+                );
+            }
         }
-        dest.server = "rtmps://stream.example:443/live".into();
-        assert!(dest.check(0) == Step::Ready);
-        dest.key.clear();
-        assert!(matches!(dest.check(0), Step::Failed(_)));
     }
 
     #[test]
     fn start_requires_a_review_and_simulator_and_never_resurrects_inputs() {
         let now = Instant::now();
         let mut stream = Stream {
-            destination: Some(Destination::sample(0)),
+            destination: Some(Destination {
+                server: RECEIVER.into(),
+                key: "test-key".into(),
+            }),
             ..Default::default()
         };
         stream.start(true, now);

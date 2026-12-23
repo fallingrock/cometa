@@ -19,6 +19,9 @@ use wry::{NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder}
 
 /// The size every screen is designed for: the display of the Legion Go.
 const DESIGN: LogicalSize<f64> = LogicalSize::new(1280., 800.);
+/// The page never gets fewer points than these: with less, what lands the
+/// aircraft would no longer fit.
+const LEAST: LogicalSize<f64> = LogicalSize::new(640., 400.);
 /// Smallest window the interface supports.
 pub(crate) const SMALLEST: LogicalSize<f64> = LogicalSize::new(960., 600.);
 /// A page that never finishes loading must not hide the window for ever.
@@ -128,7 +131,10 @@ pub(crate) fn run(opts: AppOptions, icon: Icon) -> i32 {
             Event::UserEvent(ShellEvent::Exit(code)) => *flow = ControlFlow::ExitWithCode(code),
             _ => {}
         }
-        let zoom = fit(window.inner_size().to_logical(window.scale_factor())) * chosen;
+        let zoom = zoom(
+            window.inner_size().to_logical(window.scale_factor()),
+            chosen,
+        );
         if let Some(view) = view.as_ref().filter(|_| zoom != applied) {
             applied = zoom;
             let _ = view.zoom(zoom);
@@ -147,11 +153,13 @@ pub(crate) fn run(opts: AppOptions, icon: Icon) -> i32 {
 }
 
 /// Bigger windows show the same design bigger, up to the point where it wastes
-/// a desktop screen. Smaller ones have their own layout instead.
-fn fit(window: LogicalSize<f64>) -> f64 {
-    (window.width / DESIGN.width)
-        .min(window.height / DESIGN.height)
-        .clamp(1.0, 1.6)
+/// a desktop screen. Smaller ones have their own layout instead. The size the
+/// pilot chose goes on top, as far as the window allows.
+fn zoom(window: LogicalSize<f64>, chosen: f64) -> f64 {
+    let times = |of: LogicalSize<f64>| (window.width / of.width).min(window.height / of.height);
+    (times(DESIGN).clamp(1.0, 1.6) * chosen)
+        .min(times(LEAST))
+        .max(1.0)
 }
 
 type Failure = Box<dyn std::error::Error>;
@@ -332,10 +340,20 @@ mod tests {
 
     #[test]
     fn the_design_grows_with_the_window_and_never_shrinks() {
-        let at = |w, h| fit(LogicalSize::new(w, h));
+        let at = |w, h| zoom(LogicalSize::new(w, h), 1.0);
         assert_eq!(at(1280., 800.), 1.0);
         assert_eq!(at(960., 600.), 1.0);
         assert_eq!(at(1920., 1000.), 1.25);
         assert_eq!(at(3840., 2160.), 1.6);
+        assert_eq!(at(0., 0.), 1.0, "minimised");
+    }
+
+    #[test]
+    fn a_bigger_interface_leaves_room_for_the_flight_buttons() {
+        let at = |w, h| zoom(LogicalSize::new(w, h), 2.0);
+        assert_eq!(at(1280., 800.), 2.0);
+        assert_eq!(at(SMALLEST.width, SMALLEST.height), 1.5);
+        assert_eq!(at(960., 1080.), 1.5);
+        assert_eq!(at(3840., 2160.), 3.2);
     }
 }

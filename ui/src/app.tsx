@@ -1,10 +1,11 @@
 import type { ComponentType } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { leaving, linked, slice } from './bridge/client'
 import type { Page } from './bridge/types'
 import { AlertLane, FlightConfirm } from './cockpit/Alerts'
 import { Cockpit } from './cockpit/Cockpit'
 import { Icon } from './kit/Icon'
+import { useModal } from './kit/overlay'
 import { t } from './lib/t'
 import { Sidebar } from './sidebar'
 
@@ -34,9 +35,8 @@ function Body({ page }: { page: Page }) {
 
 /** The core is closing or stopped answering. The aircraft follows its own failsafe; the page must not look alive. */
 function LinkLost() {
-  const ref = useRef<HTMLDialogElement>(null)
   // Modal, to stay above any question that was open.
-  useEffect(() => ref.current?.showModal(), [])
+  const ref = useModal()
   return (
     <dialog
       ref={ref}

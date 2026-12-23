@@ -29,7 +29,7 @@ const sweep = [at(0, 0), ...passes.flat()]
 
 const fact = (label: string, value: string) => ({ label, value })
 const scene = { bearing: 0, reference: [] as Place[], ring: null, outline: null }
-const none = { mark: null, area: null, draw: null, warning: null, start: HOME }
+const none = { mark: null, area: null, draw: null, warning: null, fix: null, start: HOME }
 
 const PLANS: Record<Task, Plan> = {
   follow: {
@@ -156,6 +156,7 @@ const task: Task = ['search', 'shape', 'draw', 'bad', 'warning'].some(has)
 
 function plan(which: Task): Plan {
   const base = PLANS[which]
+  if (has('astray')) return { ...base, warning: 'Desde aquí la maniobra no llega al final', fix: 'clearing' }
   if (which !== 'search' || !base.area) return base
   if (has('draw') || has('bad')) return { ...base, draw: drawn }
   if (has('shape'))
@@ -193,7 +194,9 @@ const pilot: Pilot = connected
       source: has('blocked') ? 'blocked' : has('offline') ? 'offline' : 'simulator',
       observed: null,
       task,
-      blocked: has('blocked') ? { why: 'Selecciona el perfil asistido en Práctica.', fix: 'profile' } : null,
+      blocked: has('blocked')
+        ? { why: 'Estas maniobras se hacen con el perfil asistido.', fix: 'profile' }
+        : null,
       plan: plan(task),
       review: has('kept') || has('review'),
     }

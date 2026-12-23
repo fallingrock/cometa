@@ -41,11 +41,9 @@ export function MiniMap() {
       {map && <Ground map={map} />}
       {line && (
         <p
-          title={line.text}
           class={cx(
-            'relative max-w-[calc(100%-20px)] bg-night px-1.5 font-semibold text-xs',
-            map?.lost ? 'text-balance' : 'truncate',
-            map ? 'w-max' : 'max-w-full py-1.5',
+            'relative text-balance bg-night px-1.5 font-semibold text-xs',
+            map ? 'w-max max-w-[calc(100%-20px)]' : 'py-1.5',
             line.tone === 'ok' ? 'text-paper-2' : TEXT[line.tone],
           )}
         >

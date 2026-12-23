@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 import { ask } from '../bridge/client'
-import { Button, Segmented, Switch } from '../kit/controls'
+import { Button, Segmented, Switch, takeFocus } from '../kit/controls'
 import { Icon, type IconName } from '../kit/Icon'
 import { Empty, Page } from '../kit/layout'
 import { item, Rows } from '../kit/lists'
@@ -145,7 +145,7 @@ export function List({ flights }: { flights: Flights }) {
               }
             >
               {t(
-                'Con el registro encendido, Cometa guarda la altura, la batería, la posición y el enlace de cada vuelo. También puedes abrir un CSV de telemetría.',
+                'Con el registro encendido, Cometa guarda la altura, la batería, la posición y el enlace de cada vuelo, salvo los del simulador. También puedes abrir un CSV de telemetría.',
               )}
             </Empty>
           </div>
@@ -280,7 +280,7 @@ function Flight({ row }: { row: Row }) {
   return (
     <button
       type="button"
-      autofocus={row.id === kept.at}
+      ref={row.id === kept.at ? takeFocus : undefined}
       onClick={() => {
         kept.at = row.id
         ask('flights.open', { id: row.id })

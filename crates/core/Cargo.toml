@@ -64,6 +64,10 @@ serialport = { version = "4", default-features = false }
 # p95 medido y un job de CI aparte. CPU ggml basta para tierra y demo.
 whisper-rs = { version = "0.16.0", optional = true, default-features = false }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# A network volume is not a memory card (cred.rs).
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 # Lector del HID de fabricante de la Legion (legion_hid.rs), solo Windows.
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }

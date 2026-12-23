@@ -13,6 +13,7 @@ pub(crate) enum Key {
     ArrowUp,
     Enter,
     Escape,
+    Home,
     Space,
     Tab,
     #[serde(rename = "1")]

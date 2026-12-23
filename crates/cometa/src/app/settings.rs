@@ -402,7 +402,6 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
         }
         "video.viewer" => {
             if app.video_live {
-                app.menu_open = false;
                 app.set_immersive(true);
             }
         }

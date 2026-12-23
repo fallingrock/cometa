@@ -956,12 +956,8 @@ fn diagnosis(app: &mut CometaApp) -> Value {
 fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "page" => open_page(app, args)?,
-        "menu" => {
-            let open = app.menu_open || app.map_studio.open;
-            app.map_studio.open = false;
-            app.menu_open = !open;
-        }
-        "viewer" => app.set_immersive(!app.immersive || app.menu_open),
+        "menu" => app.toggle_menu(),
+        "viewer" => app.set_immersive(!app.immersive || app.page_open()),
         "fullscreen" => {
             if args.bool("on")? != app.fullscreen {
                 app.toggle_window_fullscreen();
@@ -1054,8 +1050,7 @@ fn open_page(app: &mut CometaApp, args: &Args) -> Result<(), String> {
     let at = args.str("at").unwrap_or_default();
     let tab = match args.str("to").unwrap_or_default() {
         "" => {
-            app.menu_open = false;
-            app.map_studio.open = false;
+            app.show_cockpit();
             return Ok(());
         }
         "maps" => {
@@ -1086,7 +1081,6 @@ fn open_page(app: &mut CometaApp, args: &Args) -> Result<(), String> {
         },
         other => return Err(other.into()),
     };
-    app.map_studio.open = false;
     app.show_tab(tab);
     Ok(())
 }

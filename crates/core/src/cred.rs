@@ -358,6 +358,21 @@ fn is_system_volume(root: &Path) -> bool {
     .any(|bad| name.contains(bad))
 }
 
+/// A network share hangs from `/Volumes` like a card does, but a flight cannot
+/// be saved over the Wi-Fi that is busy with the drone.
+#[cfg(target_os = "macos")]
+fn is_local(volume: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(volume) = std::ffi::CString::new(volume.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `statfs` is plain data, valid when zeroed, and the call only fills it.
+    unsafe {
+        let mut stat: libc::statfs = std::mem::zeroed();
+        libc::statfs(volume.as_ptr(), &mut stat) == 0 && stat.f_flags & libc::MNT_LOCAL as u32 != 0
+    }
+}
+
 /// Candidatas por plataforma: (raíz, es extraíble).
 #[cfg(windows)]
 fn removable_candidates() -> Vec<(PathBuf, bool)> {
@@ -404,7 +419,10 @@ fn removable_candidates() -> Vec<(PathBuf, bool)> {
             let Ok(md) = std::fs::metadata(&path) else {
                 continue;
             };
-            out.push((path, md.dev() != system_dev));
+            let removable = md.dev() != system_dev;
+            #[cfg(target_os = "macos")]
+            let removable = removable && is_local(&path);
+            out.push((path, removable));
         }
     }
     out
@@ -634,6 +652,20 @@ mod tests {
         assert_eq!(pick_flights_root(&none, &fallback), fallback);
         // Lista vacía: fallback.
         assert_eq!(pick_flights_root(&[], &fallback), fallback);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_a_volume_of_this_computer_is_local() {
+        assert!(is_local(Path::new("/")));
+        assert!(!is_local(Path::new("/Volumes/there is no such card")));
+        // The automounter is not a disk either, and nearly every Mac has it.
+        use std::os::unix::fs::MetadataExt;
+        let dev = |path: &str| std::fs::metadata(path).map(|m| m.dev()).ok();
+        let auto = "/System/Volumes/Data/home";
+        if dev(auto) != dev("/System/Volumes/Data") {
+            assert!(!is_local(Path::new(auto)));
+        }
     }
 
     #[test]

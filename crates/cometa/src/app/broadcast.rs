@@ -124,10 +124,15 @@ fn scenes() -> Vec<CometaApp> {
         app.stream = crate::stream::Stream::at(step);
         app
     };
+    // It takes the call and never answers: the link says the same for two seconds,
+    // and this one is looked at first.
+    let deaf = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let server = format!("rtmp://{}/live", deaf.local_addr().unwrap());
+    std::mem::forget(deaf);
     let mut publishing = at(Step::Ready);
-    publishing.stream.review(RECEIVER, "testkey", false);
+    publishing.stream.review(&server, "testkey", false);
     publishing.stream.begin(false);
-    vec![at(Step::Edit), at(Step::Failed("x")), publishing]
+    vec![publishing, at(Step::Edit), at(Step::Failed("x"))]
 }
 
 #[cfg(test)]

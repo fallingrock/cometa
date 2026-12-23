@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import { ask, call, slice, useSlice } from '../bridge/client'
 import { REPLAY } from '../bridge/video'
 import { Video } from '../cockpit/Stage'
-import { Button, Segmented, Select } from '../kit/controls'
+import { Button, Segmented, Select, takeFocus } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Num } from '../kit/Num'
 import { type Moment, Timeline } from '../kit/Timeline'
@@ -310,7 +310,11 @@ function Transport({ film }: { film: Film }) {
         <button
           type="button"
           title={t('Ir a un instante')}
-          onClick={() => setTyped(instant(film.at))}
+          onClick={() => {
+            // The clock waits for what is typed.
+            if (film.playing) ask('film.play', { on: false })
+            setTyped(instant(film.at))
+          }}
           class="cut cut-8 flex h-11 w-38 items-baseline justify-center gap-1.5 pt-2 tabular-nums hover:bg-plate-2 compact:w-28"
         >
           <span class="sr-only">{t('Ir a un instante')}</span>
@@ -323,7 +327,7 @@ function Transport({ film }: { film: Film }) {
             type="text"
             aria-label={t('Ir a un instante')}
             aria-invalid={bad}
-            autofocus
+            ref={takeFocus}
             value={typed}
             onFocus={(event) => event.currentTarget.select()}
             onInput={(event) => {

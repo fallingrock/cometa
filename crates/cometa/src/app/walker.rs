@@ -1,11 +1,12 @@
 //! Where the hiker of the guided lessons stands and walks. The page draws it
 //! inside the scene, so that trees and hills hide it.
 
-use cometa_core::demo_guide::{Guide, Task};
+use cometa_core::demo_guide::{End, Guide, Task};
 
 /// `[east, north, heading (radians clockwise from north), steps taken]`.
 pub(super) fn hiker(guide: &Guide, drone: [f64; 2]) -> Option<[f64; 4]> {
-    if guide.end().is_some() {
+    // Without the reference nobody knows where they are.
+    if matches!(guide.end(), Some(End::Lost | End::Unavailable)) {
         return None;
     }
     let [e, n] = match guide.task() {
@@ -20,13 +21,19 @@ pub(super) fn hiker(guide: &Guide, drone: [f64; 2]) -> Option<[f64; 4]> {
     };
     let heading = (e - from[0]).atan2(n - from[1]);
     let steps = samples.last().map_or(0., |s| s.t) / 1.12;
+    // Once it is over they stand there, with both feet on the ground.
+    let steps = if guide.end().is_some() {
+        steps.round()
+    } else {
+        steps
+    };
     Some([e, n, heading, steps])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cometa_core::{demo::demo_snapshot, demo_guide::End, demo_sim::Sim, demo_world::World};
+    use cometa_core::{demo::demo_snapshot, demo_sim::Sim, demo_world::World};
 
     #[test]
     fn hiker_uses_the_scene_camera_during_follow_and_the_scripted_crossing() {
@@ -38,6 +45,10 @@ mod tests {
             hiker(&guide, drone(&sim)).map(|h| [h[0], h[1]]),
             Some(guide.target())
         );
+        let mut done = Guide::new(Task::Follow, &sim);
+        done.finish(End::Complete);
+        let [e, n, _, steps] = hiker(&done, drone(&sim)).expect("still there once it is over");
+        assert_eq!(([e, n], steps.fract()), (guide.target(), 0.));
         guide.finish(End::Lost);
         assert_eq!(hiker(&guide, drone(&sim)), None);
         assert_eq!(hiker(&Guide::new(Task::Search, &sim), drone(&sim)), None);

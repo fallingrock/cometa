@@ -110,6 +110,12 @@
     @slot;
   }
 }
+/* 200 % in the window as it opens: a page of 640×400, the smallest there is. */
+@custom-variant short {
+  @media (max-height: 480px) {
+    @slot;
+  }
+}
 
 @layer base {
   html,

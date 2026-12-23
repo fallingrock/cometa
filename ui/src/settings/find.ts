@@ -84,7 +84,7 @@ const FIND: Record<SettingsPage, Find[]> = {
   ],
   links: [
     { id: 'panel', title: msg('Panel web'), words: msg('móvil tableta navegador QR Tailscale puerto') },
-    { id: 'cloud', title: msg('Copia en la nube'), words: msg('Cometa Cloud sincronizar cuenta') },
+    { id: 'cloud', title: msg('Copia en la nube'), words: msg('Cometapp Cloud sincronizar cuenta') },
     { id: 'assistant', title: msg('Asistente'), words: msg('IA proveedor clave modelo voz micrófono F12') },
   ],
   stream: [

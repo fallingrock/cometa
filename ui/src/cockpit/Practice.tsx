@@ -1,25 +1,19 @@
 import { ask, slice } from '../bridge/client'
 import { Button } from '../kit/controls'
+import { Icon } from '../kit/Icon'
 import { TEXT } from '../kit/layout'
 import { Dialog } from '../kit/overlay'
 import { clock, cx } from '../lib/format'
 import { t } from '../lib/t'
 
-/** The simulator, paused. The core owns it: Esc and Start also leave it. */
+/** The simulator, paused. The core owns it: Esc and B also go on. */
 export function Pause() {
   const practice = slice('practice').value
   if (!practice?.paused) return null
   return (
-    <Dialog
-      title={t('En pausa')}
-      actions={
-        <Button kind="quiet" icon="log-out" class="-ml-2 mr-auto" onClick={() => ask('sim.exit')}>
-          {t('Salir del simulador')}
-        </Button>
-      }
-    >
+    <Dialog title={t('En pausa')}>
       <p>{practice.scene}</p>
-      <div class="grid grid-cols-2 gap-2 text-paper tight:grid-cols-1">
+      <div class="grid grid-cols-2 gap-2 text-paper">
         <Button
           kind="primary"
           icon="play"
@@ -30,7 +24,7 @@ export function Pause() {
           {t('Continuar')}
         </Button>
         {practice.clip ? (
-          <Button icon="gamepad-2" class="col-span-full" onClick={() => ask('sim.fpv')}>
+          <Button icon="gamepad-2" onClick={() => ask('sim.fpv')}>
             {t('Volver al simulador')}
           </Button>
         ) : (
@@ -47,15 +41,14 @@ export function Pause() {
             <Button icon="scan-eye" onClick={() => ask('sim.clips')}>
               {t('Ejemplos de visión')}
             </Button>
-            <Button
-              icon="settings-2"
-              class="col-span-full"
-              onClick={() => ask('page', { to: 'connect', at: 'sim' })}
-            >
+            <Button icon="settings-2" onClick={() => ask('page', { to: 'connect', at: 'sim' })}>
               {t('Dron y ajustes')}
             </Button>
           </>
         )}
+        <Button kind="quiet" icon="log-out" onClick={() => ask('sim.exit')}>
+          {t('Salir del simulador')}
+        </Button>
       </div>
     </Dialog>
   )
@@ -91,7 +84,7 @@ export function PracticeBar() {
             aria-current={i === clip.chapter ? 'true' : undefined}
             onClick={() => ask('clip.chapter', { to: i })}
             class={cx(
-              'h-11 min-w-0 truncate border-b-2 px-3 font-medium text-sm',
+              'h-11 min-w-0 truncate border-b-2 px-3 font-medium text-sm tight:px-2',
               i === clip.chapter
                 ? 'border-flare text-paper'
                 : 'border-transparent text-paper-2 hover:text-paper',
@@ -102,9 +95,12 @@ export function PracticeBar() {
         ))}
         <span class="mr-auto whitespace-nowrap pl-1 text-paper-2 text-sm tabular-nums">
           {clock(clip.at)}
-          {clip.length != null && ` / ${clock(clip.length)}`}
+          {clip.length != null && <span class="tight:hidden"> / {clock(clip.length)}</span>}
         </span>
-        <Button onClick={() => ask('sim.fpv')}>{t('Volver al simulador')}</Button>
+        <Button title={t('Volver al simulador')} onClick={() => ask('sim.fpv')}>
+          <Icon name="gamepad-2" class="hidden compact:block" />
+          <span class="compact:sr-only">{t('Volver al simulador')}</span>
+        </Button>
       </Plate>
     )
   if (lesson)

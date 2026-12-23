@@ -214,6 +214,22 @@ fn repeating_prepares_the_same_manoeuvre_and_still_waits_for_a_second_press() {
 }
 
 #[test]
+fn a_manoeuvre_that_would_end_in_a_tree_offers_the_way_back_to_the_clearing() {
+    let (mut app, dir) = demo_app("pilot-astray");
+    ask(&mut app, "pilot.task", json!({ "to": "follow" }));
+    assert!(pilot(&mut app)["plan"]["fix"].is_null());
+    fly(&mut app, "follow", 120, LessonEnd::Manual);
+    let view = pilot(&mut app);
+    assert!(view["blocked"].is_null() && !view["plan"]["warning"].is_null());
+    assert_eq!(view["plan"]["fix"], "clearing");
+    app.return_to_clearing();
+    let plan = &pilot(&mut app)["plan"];
+    assert!(plan["warning"].is_null() && plan["fix"].is_null());
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn the_manual_exercise_keeps_its_last_mark() {
     let mut app = isolated_app();
     ask(&mut app, "pilot.task", json!({ "to": "drill" }));

@@ -63,12 +63,12 @@ export default function BenchPage({ connect }: { connect: Connect }) {
         <Stage bench={bench} tab={tab} />
         <section
           aria-label={t('Banco USB')}
-          class="flex w-116 shrink-0 flex-col border-line border-l bg-night compact:w-100"
+          class="flex w-116 shrink-0 flex-col border-line border-l bg-night compact:w-100 tight:w-80"
         >
-          <header class="flex items-start gap-4 px-8 pt-8 pb-4 compact:px-6 compact:pt-4 compact:pb-3">
+          <header class="flex items-start gap-4 px-8 pt-8 pb-4 compact:px-6 compact:pt-4 compact:pb-3 tight:px-5">
             <div class="min-w-0 flex-1">
               <h1
-                class="display line-clamp-2 break-all text-d3 compact:text-d2"
+                class="display line-clamp-2 break-all text-d3 compact:text-d2 tight:text-d1"
                 title={bench.board ?? undefined}
               >
                 {bench.board ?? 'Betaflight'}
@@ -83,7 +83,7 @@ export default function BenchPage({ connect }: { connect: Connect }) {
           <div
             key={tab}
             {...(tab === 'rc' && { tabIndex: 0, role: 'region', 'aria-label': t('Receptor') })}
-            class="min-h-0 flex-1 overflow-y-auto px-8 pb-8 compact:px-6 compact:pb-5"
+            class="min-h-0 flex-1 overflow-y-auto px-8 pb-8 compact:px-6 compact:pb-5 tight:px-5"
           >
             {bench.waiting ? (
               <div class="text-pretty">
@@ -119,7 +119,9 @@ export default function BenchPage({ connect }: { connect: Connect }) {
               <Icon name={one.icon} size={28} class="compact:hidden" />
               <span class="min-w-0">
                 <span class="block truncate font-semibold tight:text-sm">{t(one.name)}</span>
-                <span class="block truncate text-paper-2 text-sm">{status(one.id, bench)}</span>
+                <span class="block truncate text-paper-2 text-sm tight:whitespace-normal tight:text-balance tight:text-xs">
+                  {status(one.id, bench)}
+                </span>
               </span>
             </>
           )
@@ -161,7 +163,7 @@ function Stage({ bench, tab }: { bench: Bench; tab: Tab }) {
           />
         )}
       </div>
-      <dl class="relative grid grid-cols-3 gap-3 px-8 pb-6 compact:px-5 compact:pb-4">
+      <dl class="relative grid grid-cols-3 gap-3 px-8 pb-6 compact:px-5 compact:pb-4 tight:gap-1 tight:px-3">
         <Angle label={t('Cabeceo')} value={at?.pitch} />
         <Angle label={t('Alabeo')} value={at?.roll} />
         <Angle label={t('Rumbo')} value={at?.yaw} digits={0} />
@@ -173,7 +175,7 @@ function Stage({ bench, tab }: { bench: Bench; tab: Tab }) {
 function Angle({ label, value, digits = 1 }: { label: string; value?: number; digits?: number }) {
   return (
     <div class="flex min-w-0 flex-col-reverse items-center">
-      <dt class="truncate text-paper-2 text-sm">{label}</dt>
+      <dt class="max-w-full truncate text-paper-2 text-sm tight:text-xs">{label}</dt>
       <dd>
         <Num value={value == null ? NONE : `${figure(value, digits)}°`} class="text-d3 compact:text-d2" />
       </dd>

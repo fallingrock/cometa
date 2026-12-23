@@ -68,16 +68,19 @@ fn ring(frame: &Frame, [e, n]: [f64; 2], radius: f64) -> Vec<[f64; 2]> {
         .collect()
 }
 
+/// The clearing as the demo opens it.
+fn clearing() -> Sim {
+    let mut sim = Sim::with_world(&cometa_core::demo::demo_snapshot(), World::bundled());
+    sim.hover_at_home();
+    sim
+}
+
 /// The simulator the next manoeuvre would start from: the one running, or else
-/// the clearing as the demo opens it.
+/// the clearing.
 fn start(app: &CometaApp) -> Sim {
     match &app.demo {
         Some(demo) if demo.reason().is_none() => demo.sim.clone(),
-        _ => {
-            let mut sim = Sim::with_world(&cometa_core::demo::demo_snapshot(), World::bundled());
-            sim.hover_at_home();
-            sim
-        }
+        _ => clearing(),
     }
 }
 
@@ -190,6 +193,7 @@ fn plan(app: &mut CometaApp) -> Value {
                 fact(t("Última vez"), last.map_or("—".into(), |s| format!("{s}/100"))),
             ],
             "warning": null,
+            "fix": null,
             // The mark is true north, so north stays up.
             "bearing": 0,
             "start": frame.place(here),
@@ -226,8 +230,12 @@ fn plan(app: &mut CometaApp) -> Value {
             fact(t("Altura"), metres(run.height, 1)),
         ],
     };
-    let warning = (run.end != Some(End::Complete)).then(|| {
-        if run.seconds >= 44.9 && task == Task::Search {
+    let short = run.end != Some(End::Complete);
+    let late = task == Task::Search && run.seconds >= 44.9;
+    // Where the last manoeuvre left it there may be trees in the way.
+    let astray = short && !late && frame.key() != Frame::new(&clearing().pose()).key();
+    let warning = short.then(|| {
+        if late {
             let (done, all) = run.passes.unwrap_or_default();
             fill(
                 "No da tiempo en 45 s: llega a ~ de ~ pasadas",
@@ -267,6 +275,7 @@ fn plan(app: &mut CometaApp) -> Value {
         "facts": facts,
         "extent": extent,
         "warning": warning,
+        "fix": astray.then_some("clearing"),
         "bearing": frame.heading.to_degrees(),
         "start": frame.place(frame.scene([0.; 2])),
         "path": places(&frame, &run.path),

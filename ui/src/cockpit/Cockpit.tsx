@@ -25,7 +25,7 @@ function Inset({ label }: { label: string }) {
       type="button"
       title={t('Intercambiar (V)')}
       onClick={() => ask('swap')}
-      class="cut edge h-50 w-88 bg-night compact:h-34 compact:w-60"
+      class="cut edge h-50 w-88 bg-night compact:h-34 compact:w-60 tight:h-27 tight:w-48"
     >
       <Video channel={INSET} fill />
       <span class="absolute top-0 right-0 bg-night px-2 text-xs">{label}</span>
@@ -33,10 +33,10 @@ function Inset({ label }: { label: string }) {
   )
 }
 
-/** No picture: say what is missing, not only that it is missing. */
+/** No picture: say what is missing, not only that it is missing. In a small window, over the corner map and the horizon. */
 function NoPicture({ title, detail }: { title: string; detail: string }) {
   return (
-    <div class="absolute inset-x-48 bottom-24 grid justify-items-center gap-2 text-center compact:inset-x-40 compact:bottom-16">
+    <div class="absolute inset-x-48 bottom-24 grid justify-items-center gap-2 text-center compact:inset-x-40 compact:bottom-16 tight:inset-x-28 tight:bottom-1/2 tight:mx-auto tight:w-fit tight:bg-night tight:px-4 tight:pb-3">
       <h2 class="display on-video text-d2">{title}</h2>
       {detail && <p class="on-video max-w-120 text-paper-2">{detail}</p>}
     </div>
@@ -110,7 +110,12 @@ function Viewer({ parts }: { parts: Part[] }) {
         {has('speed') && <Big value={figure(motion.speed, 1)} unit="km/h" label={t('Velocidad')} />}
         {has('summary') && <Big value={figure(motion.distance)} unit="m" label={t('Distancia')} />}
       </div>
-      <div class={cx(corner, 'top-5 right-8 grid-flow-col items-center gap-6 text-right')}>
+      <div
+        class={cx(
+          corner,
+          'top-5 right-8 grid-flow-col items-center gap-6 text-right tight:right-5 tight:gap-3',
+        )}
+      >
         {record?.on && (
           <span class="flex items-center gap-2 font-medium tabular-nums">
             <span class="size-2.5 rounded-full bg-red-solid" />
@@ -120,7 +125,7 @@ function Viewer({ parts }: { parts: Part[] }) {
         )}
         {has('link') && link.age && (
           <span class="font-medium tabular-nums">
-            {t('Enlace')} {link.age}
+            <span class="tight:sr-only">{t('Enlace')}</span> {link.age}
           </span>
         )}
         {has('summary') && flight.airborne != null && (

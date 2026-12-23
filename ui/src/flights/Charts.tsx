@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { Chart, type Point } from '../kit/Chart'
+import { Chart, type Line, type Point } from '../kit/Chart'
 import { Button, Segmented } from '../kit/controls'
 import { item, Rows } from '../kit/lists'
 import { Dialog } from '../kit/overlay'
@@ -41,56 +41,23 @@ export function Charts({ data, film }: { data: Data; film: Film }) {
   // With room for two, the height is always the first.
   const second = !compact && chosen === 'height' ? 'battery' : chosen
   const [table, setTable] = useState(false)
-  const points = useMemo(
+  const lines = useMemo<Record<Second, Line[]>>(
     () => ({
-      height: series(data, 1),
-      speed: series(data, 2),
-      battery: series(data, 3),
-      link: series(data, 4),
+      height: [{ name: t('Altura'), points: series(data, 1), ink: 'flare', area: true }],
+      speed: [{ name: t('Velocidad'), points: series(data, 2) }],
+      battery: [{ name: t('Batería'), points: series(data, 3) }],
+      link: [{ name: t('Retraso del enlace'), points: series(data, 4) }],
     }),
     [data],
   )
   const shared = { from: 0, to: data.length, cursor: film.at, onCursor: seek, class: 'min-w-0 flex-1' }
   const charts = {
-    height: (
-      <Chart
-        {...shared}
-        label={t('Altura')}
-        unit="m"
-        digits={1}
-        lines={[{ name: t('Altura'), points: points.height, ink: 'flare', area: true }]}
-        floor={0}
-      />
-    ),
+    height: <Chart {...shared} label={t('Altura')} unit="m" digits={1} lines={lines.height} floor={0} />,
     battery: (
-      <Chart
-        {...shared}
-        label={t('Batería')}
-        unit="%"
-        lines={[{ name: t('Batería'), points: points.battery }]}
-        floor={0}
-        ceiling={100}
-      />
+      <Chart {...shared} label={t('Batería')} unit="%" lines={lines.battery} floor={0} ceiling={100} />
     ),
-    link: (
-      <Chart
-        {...shared}
-        label={t('Retraso del enlace')}
-        unit="ms"
-        lines={[{ name: t('Retraso del enlace'), points: points.link }]}
-        floor={0}
-      />
-    ),
-    speed: (
-      <Chart
-        {...shared}
-        label={t('Velocidad')}
-        unit="m/s"
-        digits={1}
-        lines={[{ name: t('Velocidad'), points: points.speed }]}
-        floor={0}
-      />
-    ),
+    link: <Chart {...shared} label={t('Retraso del enlace')} unit="ms" lines={lines.link} floor={0} />,
+    speed: <Chart {...shared} label={t('Velocidad')} unit="m/s" digits={1} lines={lines.speed} floor={0} />,
   }
   return (
     <div class="flex min-w-0 flex-1 flex-col gap-2 tight:h-72 tight:flex-none">

@@ -9,6 +9,7 @@ import { msg, t } from '../lib/t'
 import { AXIS } from './Flight'
 import { Gamepad } from './Gamepad'
 import { Cap } from './parts'
+import { PAD_NOTE } from './shortcuts'
 import type { Axes, Control, PadLive, PadSetup, WizardStep } from './types'
 
 const CAPS: Record<Control, string> = {
@@ -175,6 +176,7 @@ export default function Pad() {
   return (
     <div class="max-w-260">
       <Moment pad={pad} live={live} axes={pad.axes} />
+      <p class="pt-4 text-paper-3 text-sm">{t(PAD_NOTE)}</p>
       {check && (
         <div class="pt-4" aria-live="polite">
           <Progress

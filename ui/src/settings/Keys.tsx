@@ -38,6 +38,7 @@ export default function Keys() {
               </li>
             ))}
           </ul>
+          {group.note && <p class="pt-3 text-paper-3 text-sm">{t(group.note)}</p>}
         </Section>
       ))}
       {mac && (

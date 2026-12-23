@@ -137,7 +137,7 @@ const cloud: Cloud = {
     : null,
   syncing: has('syncing'),
   status: has('syncing') ? 'Subiendo 3 de 12' : null,
-  error: has('cloudfail') ? 'No se pudo conectar con Cometa Cloud.' : null,
+  error: has('cloudfail') ? 'No se pudo conectar con Cometapp Cloud.' : null,
   syncedAgo: 12,
   retryIn: has('cloudfail') ? 40 : null,
   paused: false,

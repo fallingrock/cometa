@@ -85,6 +85,7 @@ pub enum ConfirmAction {
     Reconnect(ConnectKind),
     RepairBle,
     ExitInFlight,
+    ExitUnsaved,
     Steam,
     Takeoff {
         consent: format::TakeoffConsent,
@@ -1696,7 +1697,7 @@ impl CometaApp {
         if self.controller.shared.as_deref().is_some_and(|shared| {
             cometa_core::drivers::crsf::request_throttle_profile(shared, self.crsf_angle_curve)
         }) {
-            self.menu_open = false;
+            self.show_cockpit();
         }
     }
 
@@ -1865,22 +1866,14 @@ impl CometaApp {
     }
 
     /// Opening the picker must never change a running link or start a transport.
-    pub(crate) fn open_connection_picker(&mut self) {
-        self.capture_devices.cancel_auto_open();
-        self.menu_tab = Tab::Connection;
-        self.menu_open = true;
-    }
-
     pub(crate) fn show_betafpv_equipment(&mut self) {
         self.connect_brand = "betafpv".into();
-        self.menu_tab = Tab::Connection;
-        self.menu_open = true;
+        self.show_tab(Tab::Connection);
     }
 
     pub fn show_settings(&mut self, page: menu::SettingsPage) {
-        self.menu_tab = Tab::Settings;
         self.settings_page = page;
-        self.menu_open = true;
+        self.show_tab(Tab::Settings);
     }
 
     pub fn connect(&mut self, kind: ConnectKind) {
@@ -1930,8 +1923,7 @@ impl CometaApp {
             .info(&format!("[ui] connect_requested kind={kind_name}"));
         self.controller.connect(kind, self.ip.clone(), self.port);
         self.reset_detached_video();
-        self.menu_open = true;
-        self.menu_tab = Tab::Connection;
+        self.show_tab(Tab::Connection);
     }
 
     pub fn disconnect(&mut self) {
@@ -3056,18 +3048,39 @@ impl CometaApp {
         );
     }
 
-    /// Cerrar la app: en vuelo pide confirmación.
+    /// Cerrar la app: en vuelo, o con un plan sin guardar, pide confirmación.
     pub fn request_exit(&mut self) {
         self.controller.log.info("[ui] exit_requested");
-        if !self.maybe_flying() {
+        let flying = self.maybe_flying();
+        let unsaved = self.map_studio.edited().then(|| {
+            let plan = &self.map_studio.active_plan.name;
+            fill("Los cambios sin guardar del plan «~» se pierden.", &[plan])
+        });
+        if !flying && unsaved.is_none() {
             self.leaving = true;
-        } else if self.confirm.is_none() {
+        } else if self.confirm.is_some() {
+            // The question on screen goes first.
+        } else if flying {
+            let mut lines =
+                vec![
+                    t("Al salir se corta el control. Si estás volando, aterriza antes.")
+                        .to_string(),
+                ];
+            lines.extend(unsaved);
             self.open_confirm(
                 t("¿Salir con el dron en vuelo?"),
-                t("Al salir se corta el control. Si estás volando, aterriza antes."),
+                &lines.join("\n"),
                 t("Salir"),
                 true,
                 ConfirmAction::ExitInFlight,
+            );
+        } else {
+            self.open_confirm(
+                t("¿Salir sin guardar el plan?"),
+                &unsaved.unwrap_or_default(),
+                t("Salir sin guardar"),
+                true,
+                ConfirmAction::ExitUnsaved,
             );
         }
     }
@@ -3080,8 +3093,6 @@ impl CometaApp {
         danger: bool,
         action: ConfirmAction,
     ) {
-        // The map takes over the central panel and cannot render confirmations.
-        self.map_studio.open = false;
         self.f_hold = None;
         self.force_btn_hold = None;
         self.confirm_id += 1;
@@ -3143,7 +3154,7 @@ impl CometaApp {
                     self.hold_elrs_dry_sync();
                     self.controller.set_dry(!enable);
                     self.dry = !enable;
-                    self.menu_open = false;
+                    self.show_cockpit();
                     self.toast(
                         if enable {
                             "Control pedido · Espera la confirmación del dron"
@@ -3164,6 +3175,7 @@ impl CometaApp {
                 self.disconnect_controller();
                 self.leaving = true;
             }
+            ConfirmAction::ExitUnsaved => self.leaving = true,
             ConfirmAction::Steam => {
                 // The background probe's last answer: tasklist here would freeze the frame.
                 if self.pad_hogs.is_empty() {
@@ -3324,6 +3336,7 @@ impl CometaApp {
             Key::K,
             Key::H,
             Key::M,
+            Key::Home,
             Key::F1,
             Key::F2,
             Key::F3,
@@ -3385,10 +3398,10 @@ impl CometaApp {
                 Key::P if self.confirm.is_none() => self.take_photo(),
                 Key::K if self.confirm.is_none() => self.request_keyframe(),
                 Key::H if self.confirm.is_none() => self.edit_settings(|s| s.hud = !s.hud),
-                Key::M if self.confirm.is_none() => self.menu_open = !self.menu_open,
-                Key::F10 if self.confirm.is_none() && !self.map_studio.open => {
-                    self.show_tab(Tab::Autopilot)
-                }
+                Key::M if self.confirm.is_none() => self.toggle_menu(),
+                Key::F10 if self.confirm.is_none() => self.show_tab(Tab::Autopilot),
+                // Only from the cockpit: in a page or a field it moves the cursor.
+                Key::Home if cockpit_at_start && !self.demo_paused => self.go_home(),
                 // Capítulos: Espacio pausa y 1/2/3 eligen escena, sin menú ni Pausa.
                 Key::Space if self.guiding() => self.stop_lesson(LessonEnd::Manual),
                 Key::Space if self.confirm.is_none() && !self.menu_open && !self.demo_paused => {
@@ -3433,11 +3446,7 @@ impl CometaApp {
                         Key::F6 => 6,
                         _ => 7,
                     };
-                    self.menu_open = true;
-                    self.menu_tab = Tab::from_fkey(idx);
-                    if idx == 1 {
-                        self.open_connection_picker();
-                    }
+                    self.show_tab(Tab::from_fkey(idx));
                     self.controller
                         .log
                         .info(&format!("[ui] menu_open tab=F{idx}"));
@@ -3455,13 +3464,13 @@ impl CometaApp {
                 }
                 Key::F9 if self.confirm.is_none() => self.toggle_demo(),
                 Key::F8 if self.confirm.is_none() => {
-                    self.set_immersive(!self.immersive || self.menu_open);
+                    self.set_immersive(!self.immersive || self.page_open());
                 }
                 Key::F11 => self.toggle_window_fullscreen(),
                 _ => {}
             }
         }
-        if self.confirm.is_none() && !self.map_studio.open && fresh(Key::E, Modifiers::SHIFT) {
+        if self.confirm.is_none() && fresh(Key::E, Modifiers::SHIFT) {
             self.show_settings(menu::SettingsPage::Stream);
             self.key_axes = [0.; 5];
         }
@@ -4306,7 +4315,7 @@ impl CometaApp {
             self.controller.set_banner("demo", "Simulador · Sin dron");
         }
         (self.banner_stage, self.banner_text) = self.controller.banner();
-        self.menu_open = false;
+        self.show_cockpit();
         self.reset_video();
         self.set_demo_profile(self.sim_craft);
     }
@@ -4362,7 +4371,7 @@ impl CometaApp {
     }
 
     /// Devuelve el dron simulado al claro de despegue limpio (sin árboles y nivelado),
-    /// conservando el perfil y ajustes de cámara elegidos en Práctica.
+    /// conservando el perfil y los ajustes de cámara elegidos.
     pub fn return_to_clearing(&mut self) {
         self.stop_lesson(LessonEnd::Stopped);
         let cfg = DemoState::sim_config(&self.settings);
@@ -4521,7 +4530,7 @@ impl CometaApp {
             src,
             demo.worker.clone(),
         ));
-        self.menu_open = false;
+        self.show_cockpit();
         self.reset_video();
     }
 
@@ -4538,7 +4547,7 @@ impl CometaApp {
         *lock(&demo.worker.frame_slot) = None;
         demo.builtin = true;
         demo.fpv = Some(demo.camera(page));
-        self.menu_open = false;
+        self.show_cockpit();
         self.reset_video();
     }
 
@@ -4982,8 +4991,7 @@ impl CometaApp {
                 .models
                 .iter()
                 .any(|d| crate::models::supports(d, self.settings.detect_mode));
-            self.menu_tab = Tab::Fauna;
-            self.menu_open = true;
+            self.show_tab(Tab::Fauna);
             // Models are not bundled: without one, send the user to the catalogue.
             self.library
                 .browse(self.settings.detect_mode.default_model());
@@ -5025,7 +5033,7 @@ impl CometaApp {
             self.fullscreen = false;
             self.host.window(ShellEvent::Fullscreen(false));
         }
-        self.menu_open = false;
+        self.show_cockpit();
         self.immersive = enabled;
         self.force_btn_hold = None;
     }
@@ -7517,7 +7525,7 @@ pub(crate) mod interaction {
         let sim = &app.demo.as_ref().unwrap().sim;
         assert!(sim.meteor_wind && sim.meteor_angle_curve);
         assert_eq!(sim.meteor_throttle(), Some(0));
-        // Ningún ajuste tocado en Práctica se guarda a disco.
+        // Nothing changed in the simulator is saved to disk.
         assert_eq!(
             std::fs::read_to_string(&app.settings_path).ok(),
             before_disk

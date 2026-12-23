@@ -1,11 +1,11 @@
-// Every screen with pretend data, in the seven languages and at four sizes:
+// Every screen with pretend data, in the seven languages and at five sizes:
 // nothing cut, covered or outside, no control without a name and no errors.
-//   pnpm screens [text in the address | whole addresses, as in the list below]
+//   pnpm screens [640x400] [text in the address | whole addresses, as in the list below]
 import { createServer } from 'vite'
 import { openChrome, PROBE, READY } from './chrome.mjs'
 
-// The first one is a handheld with the largest text.
-const SIZES = ['800x500', '960x600', '1280x800', '1920x1080']
+// The first one is the smallest page there is: a handheld with the largest text.
+const SIZES = ['640x400', '800x500', '960x600', '1280x800', '1920x1080']
 const LANGUAGES = ['es', 'en', 'fr', 'de', 'ru', 'ca', 'zh']
 const SCREENS = [
   'flying',
@@ -136,6 +136,7 @@ const SCREENS = [
   'airborne,noimage,bad&page=settings&at=stream',
   'flying,maps&page=autopilot',
   'flying,maps,offline&page=autopilot',
+  'flying,maps,astray&page=autopilot',
   'flying,maps,search&page=autopilot',
   'flying,maps,search,warning&page=autopilot',
   'flying,maps,shape&page=autopilot',
@@ -177,7 +178,9 @@ const SCREENS = [
   'ground,live&page=connect&family=fpv&dry',
 ]
 
-const asked = process.argv.slice(2)
+const isSize = (text) => /^\d+x\d+$/.test(text)
+const sizes = process.argv.slice(2).filter(isSize)
+const asked = process.argv.slice(2).filter((text) => !isSize(text))
 const screens = asked.some((text) => text.includes('page='))
   ? asked
   : SCREENS.filter((screen) => screen.includes(asked[0] ?? ''))
@@ -185,7 +188,7 @@ const server = await createServer({ logLevel: 'error', server: { port: 0 } })
 await server.listen()
 const base = server.resolvedUrls.local[0]
 const chrome = await openChrome()
-const queue = screens.flatMap((screen) => SIZES.map((size) => [screen, size]))
+const queue = screens.flatMap((screen) => (sizes.length ? sizes : SIZES).map((size) => [screen, size]))
 const found = new Map()
 let looked = 0
 

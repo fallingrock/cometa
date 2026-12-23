@@ -52,7 +52,7 @@ export function startKeyboard() {
       return
     }
     // In the cockpit these belong to the aircraft. Enter would press again the last button used.
-    const flight = layer === 'cockpit' && !inField && /^(Arrow|Tab$|Space$|Enter$)/.test(name)
+    const flight = layer === 'cockpit' && !inField && /^(Arrow|(Tab|Space|Enter|Home)$)/.test(name)
     if (flight || /^F\d+$/.test(name)) event.preventDefault()
     // The buttons of a question sit side by side.
     if (layer === 'dialog' && pressed && !inField && /^Arrow(Left|Right)$/.test(name))

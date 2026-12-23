@@ -466,6 +466,10 @@ pub fn reply_template(turn: &Turn) -> String {
         .to_string(),
         Turn::Answered { results, truncated } => {
             let mut lines: Vec<&str> = results.iter().map(|result| speech_text(result.speech)).collect();
+            let off = |one: Speech| matches!(one, Speech::Enaire("off") | Speech::Weather("off") | Speech::Adsb("off"));
+            if results.iter().any(|result| off(result.speech)) {
+                lines.push(t("Se enciende en Ajustes, Espacio aéreo."));
+            }
             if *truncated {
                 lines.push(t("Solo consulto dos cosas a la vez."));
             }
@@ -724,6 +728,27 @@ mod tests {
         assert!(!voice.holding());
         assert!(voice.injected.is_empty());
         assert!(voice.take_text().is_none());
+    }
+
+    /// Two services off are one place to go, not two; one that is on needs no directions.
+    #[test]
+    fn an_answer_about_something_off_says_once_where_it_is_turned_on() {
+        use cometa_core::voice::{Tool, ToolResult};
+        let answer = |speeches: &[Speech]| {
+            let result = |speech: &Speech| ToolResult {
+                tool: Tool::SettingsSnapshot,
+                body: String::new(),
+                speech: *speech,
+            };
+            reply_template(&Turn::Answered {
+                results: speeches.iter().map(result).collect(),
+                truncated: false,
+            })
+        };
+        let place = t("Se enciende en Ajustes, Espacio aéreo.");
+        let both = answer(&[Speech::Weather("off"), Speech::Adsb("off")]);
+        assert_eq!(both.matches(place).count(), 1, "{both}");
+        assert!(!answer(&[Speech::Settings]).contains(place));
     }
 
     #[test]
