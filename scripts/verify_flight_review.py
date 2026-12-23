@@ -145,8 +145,9 @@ def run_tests(env, seconds):
     print(result.stdout, flush=True)
     result.check_returncode()
     # Rust returns success for zero tests if a test was renamed or disabled.
-    passed = re.findall(r"^test (\S+) \.\.\. ok$", result.stdout, re.MULTILINE)
-    require(sorted(passed) == sorted(TESTS), f"Expected all {len(TESTS)} offline tests, got {passed}")
+    # Its last line holds it: on Windows DirectShow writes in the middle of the others.
+    require(re.search(rf"^test result: ok\. {len(TESTS)} passed;", result.stdout, re.MULTILINE),
+            f"Expected all {len(TESTS)} offline tests")
 
 
 def verify(work, seconds):
