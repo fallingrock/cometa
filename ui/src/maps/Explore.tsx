@@ -142,8 +142,10 @@ function Places() {
                   class={cx(item(false), 'min-h-13 px-1! py-1.5')}
                   onClick={() => {
                     const at = place.at as [number, number]
+                    // Known to a few kilometres, only the map goes there.
+                    if (place.id === 'pilot' && place.detail) goTo({ center: at, zoom: 11 })
                     // A drone in the air moves on: a mark would stay behind.
-                    if (place.id === 'drone' && place.height == null) goTo({ center: at, zoom: 16 })
+                    else if (place.id === 'drone' && place.height == null) goTo({ center: at, zoom: 16 })
                     else show({ name: place.name, at })
                   }}
                 >

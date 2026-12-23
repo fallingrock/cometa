@@ -2043,6 +2043,7 @@ Receptor GNSS encontrado en ~	GNSS receiver found on ~	Récepteur GNSS trouvé s
 Receptor GNSS por USB	USB GNSS receiver	Récepteur GNSS USB	GNSS-Empfänger per USB	GNSS-приёмник по USB	Receptor GNSS per USB	USB GNSS 接收器
 Receptor y puertos	Receiver and ports	Récepteur et ports	Empfänger und Ports	Приёмник и порты	Receptor i ports	接收机和端口
 rechazadas por la lista blanca	refused by the allow-list	refusées par la liste blanche	von der Positivliste abgelehnt	отклонено белым списком	rebutjades per la llista blanca	被许可列表拒绝
+Recibe aviones, pero no avisa: falta la posición del dron	It receives aircraft but gives no warnings: the drone’s position is missing	Reçoit les avions, mais n’alerte pas : il manque la position du drone	Empfängt Flugzeuge, warnt aber nicht: Die Position der Drohne fehlt	Самолёты видны, но предупреждений нет: неизвестна позиция дрона	Rep avions, però no avisa: falta la posició del dron	能接收飞机信息，但不会告警：缺少无人机位置
 Recibiendo: ~ aviones	Receiving: ~ aircraft	Réception : ~ aéronefs	Empfang: ~ Flugzeuge	Принимается самолётов: ~	Rebent: ~ avions	接收中：~ 架航空器
 Recibir su primer latido	Receive its first heartbeat	Recevoir son premier heartbeat	Ersten Heartbeat empfangen	Получить первый heartbeat	Rebre el seu primer batec	接收首个心跳
 Recibir su primera imagen	Receive its first picture	Recevoir sa première image	Erstes Bild empfangen	Получить первый кадр	Rebre la seva primera imatge	接收首帧画面

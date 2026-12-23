@@ -96,6 +96,10 @@ fn receiver(app: &CometaApp) -> (String, Tone) {
         ) => ("El receptor no responde", Tone::Warn),
         (ReceiverStatus::Rejected, _) => ("Esa dirección no se admite", Tone::Warn),
         (ReceiverStatus::Live, Some(_)) => ("El receptor no responde", Tone::Warn),
+        (ReceiverStatus::Live, None) if crate::minimap::here(app).is_none() => (
+            "Recibe aviones, pero no avisa: falta la posición del dron",
+            Tone::Warn,
+        ),
         (ReceiverStatus::Live, None) => {
             let count = feed.snapshot.contacts.len();
             return (fill("Recibiendo: ~ aviones", &[&count]), Tone::Info);
@@ -321,6 +325,19 @@ mod tests {
         assert_eq!(receiver(&app).1, Tone::Warn);
         app.settings.traffic_url = "http://127.0.0.1:8080/a.json".into();
         assert_eq!(receiver(&app).1, Tone::Quiet, "a receiver needs none");
+    }
+
+    #[test]
+    fn aircraft_with_nowhere_to_measure_from_give_no_warning_and_it_is_said() {
+        let mut app = isolated_app();
+        app.settings.traffic_enabled = true;
+        app.settings.traffic_url = "http://127.0.0.1:8080/a.json".into();
+        app.traffic.snapshot.status = ReceiverStatus::Live;
+        let (said, tone) = receiver(&app);
+        assert!(said.starts_with("Recibe aviones, pero no avisa"), "{said}");
+        assert_eq!(tone, Tone::Warn);
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        assert!(receiver(&app).0.starts_with("Recibiendo"));
     }
 
     // What the old map overlay test guarded: the words about each aircraft.

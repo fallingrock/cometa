@@ -441,65 +441,45 @@ pub(crate) fn pilot_point(app: &CometaApp) -> Option<Point> {
     app.tracker.pilot.precise().map(|f| f.point())
 }
 
-/// Unified app location for the map and services: pilot source first, then
-/// the drone fix, the home point and the last known positions.
+/// Where the app is, for what depends on the place: the weather, the zones, the traffic
+/// to ask for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppLocation {
     pub lat: f64,
     pub lon: f64,
-    pub accuracy_m: f64,
     pub label: String,
 }
 
 pub fn app_location(app: &CometaApp) -> Option<AppLocation> {
-    if app.demo.is_some() {
-        // Never center the simulator on the real pilot.
-        if let Some([lat, lon]) = app.demo.as_ref().and_then(|d| d.virtual_pilot()) {
-            return Some(AppLocation {
-                lat,
-                lon,
-                accuracy_m: 5.,
-                label: "Piloto virtual".into(),
-            });
-        }
-    } else if let Some(f) = app.tracker.pilot_fix() {
-        return Some(AppLocation {
-            lat: f.lat,
-            lon: f.lon,
-            accuracy_m: f.accuracy_m,
-            label: f.label(),
-        });
-    }
-    if let Some([lat, lon]) = crate::record::fix(&app.snapshot) {
-        return Some(AppLocation {
-            lat,
-            lon,
-            accuracy_m: 10.,
-            label: "Dron".into(),
-        });
-    }
-    if let Some([lat, lon]) = home(&app.snapshot) {
-        return Some(AppLocation {
-            lat,
-            lon,
-            accuracy_m: 30.,
-            label: "Despegue".into(),
-        });
-    }
-    if let Some((s, _)) = &app.tracker.seen {
-        return Some(AppLocation {
-            lat: s.lat,
-            lon: s.lon,
-            accuracy_m: 50.,
-            label: "Última posición del dron".into(),
-        });
-    }
-    app.tracker.previous.as_ref().map(|s| AppLocation {
-        lat: s.lat,
-        lon: s.lon,
-        accuracy_m: 50.,
-        label: "Última posición del dron".into(),
-    })
+    located(app, app.tracker.pilot_fix())
+}
+
+/// The spot of the takeoff goes before the drone, so that nothing is asked for again along
+/// the flight. An internet position, good to kilometres, goes after any of this session.
+fn located(app: &CometaApp, pilot: Option<Fix>) -> Option<AppLocation> {
+    let at = |[lat, lon]: Point, label: String| AppLocation { lat, lon, label };
+    let last = |s: &LastSeen| at([s.lat, s.lon], "Última posición del dron".into());
+    let demo = app.demo.as_ref();
+    // Never center the simulator on the real pilot.
+    let pilot = pilot.filter(|_| demo.is_none());
+    let precise = pilot.filter(Fix::is_precise);
+    let rough = pilot.filter(|f| !f.is_precise());
+    demo.and_then(|d| d.virtual_pilot())
+        .map(|p| at(p, "Piloto virtual".into()))
+        .or_else(|| precise.map(|f| at(f.point(), f.label())))
+        .or_else(|| home(&app.snapshot).map(|p| at(p, "Despegue".into())))
+        .or_else(|| crate::record::fix(&app.snapshot).map(|p| at(p, "Dron".into())))
+        .or_else(|| app.tracker.seen.as_ref().map(|(s, _)| last(s)))
+        .or_else(|| rough.map(|f| at(f.point(), f.label())))
+        .or_else(|| app.tracker.previous.as_ref().map(last))
+}
+
+/// Where the drone is, or what is nearest to it: good enough to measure from.
+pub fn here(app: &CometaApp) -> Option<Point> {
+    crate::record::fix(&app.snapshot)
+        .or_else(|| home(&app.snapshot))
+        .or_else(|| pilot_point(app))
+        .or_else(|| app.tracker.seen.as_ref().map(|(s, _)| [s.lat, s.lon]))
 }
 
 pub fn distance(m: f64) -> String {
@@ -640,6 +620,38 @@ mod tests {
         // The old one stays on screen while the next is drawn.
         assert_eq!(chart([400., 0.], 1000.).as_deref(), Some("mini/1.png"));
         assert_eq!(chart([400., 0.], 1000.).as_deref(), Some("mini/2.png"));
+    }
+
+    /// Good to kilometres, it used to be where the distance to an aircraft was measured from.
+    #[test]
+    fn a_position_from_the_internet_is_a_last_resort_and_measures_nothing() {
+        use cometa_core::position::Source;
+        let mut app = crate::app::interaction::isolated_app();
+        let place = |app: &CometaApp, source, accuracy_m| {
+            let pilot = Fix {
+                lat: 41.,
+                lon: 2.,
+                alt_m: None,
+                accuracy_m,
+                reported: false,
+                quality: 1,
+                sats: None,
+                source,
+                at: Instant::now(),
+            };
+            located(app, Some(pilot)).unwrap().label
+        };
+        assert_eq!(located(&app, None), None);
+        let town = place(&app, Source::Internet, 5_000.);
+        assert!(town.starts_with("Ubicación por internet"), "{town}");
+        assert_eq!(here(&app), None);
+
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        assert_eq!(place(&app, Source::Internet, 5_000.), "Despegue");
+        assert!(place(&app, Source::Receiver, 2.).starts_with("Receptor GNSS"));
+        assert_eq!(here(&app), crate::record::fix(&app.snapshot));
+        app.snapshot.home = None;
+        assert_eq!(place(&app, Source::Internet, 5_000.), "Dron");
     }
 
     #[test]

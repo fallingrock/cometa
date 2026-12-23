@@ -75,6 +75,11 @@ impl Fix {
         }
         parts.join(" · ")
     }
+    /// Good enough to measure from. One from the internet, good to kilometres, only
+    /// says which town the pilot is in.
+    pub fn is_precise(&self) -> bool {
+        self.accuracy_m <= 100.
+    }
     /// Receiver updates every second; Windows can cache; IP is a coarse last resort.
     pub fn is_fresh(&self) -> bool {
         let limit = match self.source {
@@ -277,10 +282,9 @@ impl Pilot {
             (None, None) => None,
         }
     }
-    /// Where the pilot stands, to measure from them. One from the internet, good
-    /// to kilometres, only says which town they are in.
+    /// Where the pilot stands, to measure from them.
     pub fn precise(&self) -> Option<Fix> {
-        self.latest().filter(|f| f.accuracy_m <= 100.)
+        self.latest().filter(Fix::is_precise)
     }
     pub fn status(&self) -> String {
         self.status

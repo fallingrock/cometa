@@ -545,8 +545,9 @@ fn own_position(app: &CometaApp) -> Option<(f64, f64)> {
     crate::minimap::app_location(app).map(|loc| (loc.lat, loc.lon))
 }
 
+/// Without a place to measure from, an aircraft has no distance and gives no warning.
 fn ownship(app: &CometaApp) -> Ownship {
-    let (lat, lon) = own_position(app).unwrap_or((f64::NAN, f64::NAN));
+    let [lat, lon] = crate::minimap::here(app).unwrap_or([f64::NAN; 2]);
     let (alt_m, datum) = match app.snapshot.osd.as_ref() {
         Some(osd) if osd.height_ref == AltitudeReference::Amsl => match osd.amsl_m {
             Some(amsl) => (amsl, AltitudeDatum::Msl),
@@ -832,6 +833,16 @@ mod tests {
         assert_eq!(height_label(&known), "700 m · msl");
         snapshot.contacts.push(known);
         assert!(!warns_without_height(&snapshot));
+    }
+
+    #[test]
+    fn distances_are_measured_from_the_drone() {
+        let mut app = crate::app::interaction::isolated_app();
+        assert!(ownship(&app).lat.is_nan());
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        let osd = app.snapshot.osd.as_ref().unwrap();
+        let own = ownship(&app);
+        assert_eq!((own.lat, own.lon), (osd.lat, osd.lon));
     }
 
     #[test]
