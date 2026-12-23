@@ -41,7 +41,8 @@ pub fn motion_environment() -> bool {
 /// responde). Si no hay lectura, no se supone movimiento reducido.
 pub fn system_prefers_reduced_motion() -> bool {
     static CACHE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *CACHE.get_or_init(read_system_reduced_motion)
+    // The tests describe the same app on every machine.
+    !cfg!(test) && *CACHE.get_or_init(read_system_reduced_motion)
 }
 
 fn read_system_reduced_motion() -> bool {

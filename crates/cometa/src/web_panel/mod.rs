@@ -654,10 +654,15 @@ mod tests {
         let old = std::time::SystemTime::now() - Duration::from_secs(3600);
         // Settled files: a modification time inside the last seconds is never cached.
         let settle = |path: &std::path::Path| {
-            std::fs::File::open(path)
-                .unwrap()
-                .set_modified(old)
-                .unwrap();
+            let mut open = std::fs::OpenOptions::new();
+            open.read(true);
+            // FILE_WRITE_ATTRIBUTES, and FILE_FLAG_BACKUP_SEMANTICS to open a folder.
+            #[cfg(windows)]
+            std::os::windows::fs::OpenOptionsExt::custom_flags(
+                std::os::windows::fs::OpenOptionsExt::access_mode(&mut open, 0x100),
+                0x0200_0000,
+            );
+            open.open(path).unwrap().set_modified(old).unwrap();
         };
         let csv = include_bytes!("../../../../docs/examples/oaks.csv");
         std::fs::write(root.join("oaks.csv"), csv).unwrap();
