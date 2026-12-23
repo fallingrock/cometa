@@ -118,7 +118,7 @@ export function List({ flights }: { flights: Flights }) {
           </p>
         )}
         {flights.recovering && (
-          <p role="status" class="flex min-h-11 items-center gap-3 px-8 text-paper-2 compact:px-5">
+          <p role="status" class="flex min-h-14 items-center gap-3 px-8 text-paper-2 compact:px-5">
             <Icon name="loader-circle" class="animate-spin" />
             {t('Recuperando el vídeo…')}
           </p>

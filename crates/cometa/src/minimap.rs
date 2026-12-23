@@ -359,7 +359,9 @@ pub(crate) fn sketch(app: &mut CometaApp) -> Value {
         .as_ref()
         .is_some_and(|d| d.virtual_pilot().is_some())
         && pilot.is_some_and(|q| atlas::distance(focus, q) <= 16.);
-    let ground = if near { 40. } else { scale(far * 2.5) };
+    // Under a third of the way to the edge: past it are the lines on the zone
+    // and the wind.
+    let ground = if near { 50. } else { scale(far * 3.2) };
     // Web Mercator stretches by 1/cos(latitude).
     let high = ground / focus[0].to_radians().cos().max(0.05);
     let wide = high * ASPECT;
@@ -673,6 +675,24 @@ mod tests {
             app.snapshot.stage = stage;
             track(&mut app);
             assert_eq!(app_location(&app) == start, stays, "{stage:?}");
+        }
+    }
+
+    /// The lines on the zone and the wind take the edges of the box.
+    #[test]
+    fn everyone_is_framed_clear_of_the_edges() {
+        let mut app = crate::app::interaction::isolated_app();
+        app.snapshot = cometa_core::demo::demo_snapshot();
+        let from = app.snapshot.home.as_ref().unwrap();
+        let (lat, lon) = (from.lat, from.lon);
+        for metres in [30., 62., 156., 375., 1_000., 3_700.] {
+            let osd = app.snapshot.osd.as_mut().unwrap();
+            (osd.lat, osd.lon) = (lat + metres / 111_320., lon);
+            let map = sketch(&mut app);
+            let mut marks = map["marks"].as_array().unwrap().iter();
+            let home = marks.find(|mark| mark["kind"] == "home").unwrap();
+            let off = home["y"].as_f64().unwrap() - 0.5;
+            assert!((0.04..0.33).contains(&off), "{metres} m: {off}");
         }
     }
 

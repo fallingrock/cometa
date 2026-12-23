@@ -43,7 +43,7 @@ export function MiniMap() {
         <p
           class={cx(
             'relative text-balance bg-night px-1.5 font-semibold text-xs',
-            map ? 'w-max max-w-[calc(100%-20px)]' : 'py-1.5',
+            map ? 'w-max max-w-[calc(100%-20px)] pl-2.5' : 'py-1.5',
             line.tone === 'ok' ? 'text-paper-2' : TEXT[line.tone],
           )}
         >
@@ -109,7 +109,7 @@ export function Ground({ map }: { map: Chart }) {
           />
         )}
         {marks.map((mark) => (
-          <Mark key={`${mark.kind}${mark.x}${mark.y}`} mark={mark} />
+          <Mark key={`${mark.kind}${mark.x}${mark.y}`} mark={mark} drone={drone} />
         ))}
       </svg>
       <span class="absolute top-0 right-0 bg-night px-1.5 font-semibold text-xs">{t('N')}</span>
@@ -125,7 +125,11 @@ export function Ground({ map }: { map: Chart }) {
   )
 }
 
-function Mark({ mark: { kind, x, y, turn, label, stale } }: { mark: Chart['marks'][number] }) {
+type Spot = Chart['marks'][number]
+
+function Mark({ mark: { kind, x, y, turn, label, stale }, drone }: { mark: Spot; drone?: Spot }) {
+  // The drone is drawn last: beside it, the label goes over or under its row.
+  const below = drone ? (y - drone.y) * H : H
   return (
     <g transform={`translate(${x * W} ${y * H})`} opacity={stale ? 0.55 : 1}>
       <g transform={`rotate(${turn ?? 0})`}>
@@ -135,7 +139,7 @@ function Mark({ mark: { kind, x, y, turn, label, stale } }: { mark: Chart['marks
         // On the side where it fits.
         <text
           x={x > 0.5 ? -9 : 9}
-          y="4"
+          y={Math.abs(below) > 16 ? 4 : below < 0 ? -12 : 20}
           text-anchor={x > 0.5 ? 'end' : 'start'}
           class="fill-paper text-xs"
           stroke="#000"

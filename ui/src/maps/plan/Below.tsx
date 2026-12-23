@@ -31,7 +31,8 @@ function verdict(plan: Plan): { text: string; warn?: boolean; relief?: boolean }
         : t('~ tramos a menos de ~ del suelo', figure(plan.low), margin)
     const worst = plan.worst
     if (!worst) return { text: count, warn: true }
-    const by = `${figure(Math.abs(worst.clearance))} m`
+    // Rounded down: 14.7 m are not the 15 of the margin.
+    const by = `${figure(Math.abs(Math.floor(worst.clearance)))} m`
     const lowest =
       worst.clearance < 0
         ? t('El peor llega al punto ~, ~ bajo el terreno', figure(worst.point + 1), by)

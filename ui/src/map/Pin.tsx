@@ -88,9 +88,9 @@ export function Mark({ at, ...look }: Look & { at: Place }) {
 }
 
 /** This flight so far. */
-export function useTrail(): Over | undefined {
+export function useTrail(color?: string): Over | undefined {
   const trail = useSlice('spots')?.trail
-  return useMemo(() => (trail && trail.length > 1 ? route('trail', trail) : undefined), [trail])
+  return useMemo(() => (trail && trail.length > 1 ? route('trail', trail, color) : undefined), [trail, color])
 }
 
 /** Everyone who is out there right now: aircraft, pilot, take-off point and traffic. */

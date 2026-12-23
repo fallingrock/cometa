@@ -94,7 +94,7 @@ function Start({ of }: { of: Assistant }) {
         </p>
         <ul>
           {of.prompts.map((prompt) => (
-            <li key={prompt} class="border-line border-b first:border-t">
+            <li key={prompt} class="border-line border-b first:border-t last:border-b-0">
               <button
                 type="button"
                 onClick={() => ask('assistant.send', { text: prompt })}

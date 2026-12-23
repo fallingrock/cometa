@@ -44,7 +44,7 @@ Si una parte falla, las demás siguen y al final se dice cuál y por qué. Si la
 
 ## Planificar
 
-Toca el mapa para poner el primer punto. Los puntos se vuelan en el orden en que los pones y se arrastran para moverlos. Sin puntero, usa **Poner un punto en el centro del mapa**. **Ver toda la ruta** encuadra el plan. El panel muestra puntos, kilómetros de ruta y minutos de vuelo.
+Toca el mapa para poner el primer punto. Los puntos se vuelan en el orden en que los pones y se arrastran para moverlos. Sin puntero, usa **Poner un punto en el centro del mapa**. **Ver toda la ruta** encuadra el plan. El panel muestra puntos, kilómetros de ruta y minutos de vuelo. Con un dron en el aire, la ruta sale en naranja y lo ya volado, en blanco encima.
 
 ![Planificar con una ruta numerada y el perfil del terreno debajo](img/app/plan-es.webp)
 
@@ -141,7 +141,7 @@ If one part fails the others go on, and at the end you are told which one and wh
 
 ## Plan
 
-Tap the map to add the first point. Points are flown in the order you add them and can be dragged. Without a pointer, use **Add a point at the centre of the map**. **Show the whole route** frames the plan. The panel shows points, kilometres of route and minutes of flight.
+Tap the map to add the first point. Points are flown in the order you add them and can be dragged. Without a pointer, use **Add a point at the centre of the map**. **Show the whole route** frames the plan. The panel shows points, kilometres of route and minutes of flight. With a drone in the air, the route is orange and what has been flown goes over it in white.
 
 ![Plan with a numbered route and the terrain profile below](img/app/plan-en.webp)
 

@@ -89,11 +89,12 @@ export default function MapsPage() {
   const { Panel, OnMap, Below, Instead, over } = shown?.mode ?? {}
   const zones = useZones()
   const own = over?.value
-  const trail = useTrail()
+  // On a plan, whose route is already Flare, what has been flown of it goes in white.
+  const trail = useTrail(shown?.name === 'plan' ? '#f7f6f2' : undefined)
   // The same object while nothing changes, or the map redraws its style.
   const drawn = useMemo(
-    () => together(...[zones, trail, own].filter((part) => part != null)),
-    [zones, trail, own],
+    () => together(...[zones, own, trail].filter((part) => part != null)),
+    [zones, own, trail],
   )
   return (
     <Page

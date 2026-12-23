@@ -29,7 +29,7 @@ function Elevation({ values }: { values: Values }) {
           {t('~ de alto y ~ de lejos', `${figure(tall)} m`, `${figure(far)} m`)}
         </span>
       </figcaption>
-      <div class="relative h-72 compact:h-44 min-[1500px]:h-100">
+      <div class="relative my-2 h-72 compact:h-44 min-[1500px]:h-100">
         <svg class="size-full" viewBox="-8 -6 216 140" preserveAspectRatio="none" aria-hidden="true">
           <rect x="0" y={120 - tall} width={far} height={tall} class="fill-plate-2" />
           <path
@@ -59,8 +59,8 @@ function Elevation({ values }: { values: Values }) {
         {[40, 80, 120].map((m) => (
           <span
             key={m}
-            class="absolute right-0 -translate-y-full text-paper-3 text-sm"
-            style={{ top: place.top(m) }}
+            class="absolute -translate-x-full -translate-y-full whitespace-nowrap pr-1.5 text-paper-3 text-sm"
+            style={{ left: place.left(200), top: place.top(m) }}
           >
             {m} m
           </span>
@@ -80,10 +80,7 @@ function Elevation({ values }: { values: Values }) {
         >
           <Icon name="house" size={18} />
         </span>
-        <span
-          class="absolute -translate-x-1/2 text-sm"
-          style={{ left: place.left(0), top: `calc(${place.top(0)} + 10px)` }}
-        >
+        <span class="absolute left-0 text-sm" style={{ top: `calc(${place.top(0)} + 10px)` }}>
           {t('Punto de casa')}
         </span>
         {seen && (
