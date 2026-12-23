@@ -139,12 +139,12 @@ export const state: Slices = {
   confirm: has('confirm')
     ? {
         id: 1,
-        title: '¿Despegar?',
-        body: 'El dron subirá a 1,2 m y se quedará quieto.',
-        points: ['Batería al 74 %', '14 satélites, punto de casa fijado', 'Viento de 3 m/s del noroeste'],
+        title: '¿Despegar con teclado?',
+        body: 'Vuelas con WASD y flechas. L aterriza.',
+        points: [],
         yes: 'Despegar',
         no: 'Cancelar',
-        tone: 'plain',
+        tone: 'danger',
         keyCheck: has('keys') ? 'waiting' : null,
       }
     : null,

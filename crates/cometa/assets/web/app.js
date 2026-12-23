@@ -301,12 +301,12 @@ function applyLoginArt() {
     a.textContent = L('Tu vuelo sigue');
     b.innerHTML = `<em>${L('en tierra.')}</em>`;
     lead.textContent = L('Una cuenta privada para abrir la bitácora desde cualquier navegador. La nube copia y muestra: no vuela, no graba y no cambia ajustes.');
-    steps.innerHTML = `<li><span class="num">01</span><div><b>${L('Entra')}</b><span>${L('Google o GitHub con el mismo correo verificado.')}</span></div></li><li><span class="num">02</span><div><b>${L('Vincula')}</b><span>${L('Código de 8 caracteres desde Ajustes → Sistema → Panel en la nube.')}</span></div></li><li><span class="num">03</span><div><b>${L('Revisa')}</b><span>${L('Historial, vuelo, galería y cabina en vivo. Solo lectura.')}</span></div></li>`;
+    steps.innerHTML = `<li><span class="num">01</span><div><b>${L('Entra')}</b><span>${L('Google o GitHub con el mismo correo verificado.')}</span></div></li><li><span class="num">02</span><div><b>${L('Vincula')}</b><span>${L('Código de 8 caracteres desde Ajustes › Panel web y nube.')}</span></div></li><li><span class="num">03</span><div><b>${L('Revisa')}</b><span>${L('Historial, vuelo, galería y cabina en vivo. Solo lectura.')}</span></div></li>`;
   } else {
     a.textContent = L('Tu panel,');
     b.innerHTML = `<em>${L('en tu red.')}</em>`;
     lead.textContent = L('Solo lectura, sin cuenta y sin Internet. Empareja este dispositivo con el código que muestra Cometa y consulta tus vuelos desde el móvil o el ordenador.');
-    steps.innerHTML = `<li><span class="num">01</span><div><b>${L('Activa')}</b><span>${L('Ajustes → Sistema → Panel web local y elige el alcance.')}</span></div></li><li><span class="num">02</span><div><b>${L('Empareja')}</b><span>${L('Escribe el código de 6 dígitos o escanea el QR.')}</span></div></li><li><span class="num">03</span><div><b>${L('Revisa')}</b><span>${L('Historial, vuelo, galería y cabina en vivo. Solo lectura.')}</span></div></li>`;
+    steps.innerHTML = `<li><span class="num">01</span><div><b>${L('Activa')}</b><span>${L('En Ajustes › Panel web y nube, enciende el panel y elige quién puede entrar.')}</span></div></li><li><span class="num">02</span><div><b>${L('Empareja')}</b><span>${L('Escribe el código de 6 dígitos o escanea el QR.')}</span></div></li><li><span class="num">03</span><div><b>${L('Revisa')}</b><span>${L('Historial, vuelo, galería y cabina en vivo. Solo lectura.')}</span></div></li>`;
   }
 }
 function invalidateLibrary() {
@@ -1423,7 +1423,7 @@ async function renderFirstRun() {
   const step = (n, title, body, link) => `<li class="ob-step" data-step="${n}"><span class="ob-num" aria-hidden="true">0${n}</span><div><b>${title}</b><p>${body}</p>${link || ''}</div></li>`;
   const steps = cloud
     ? step(1, L('Instala Cometa de escritorio'), L('Para macOS (Apple Silicon) y Windows.'), `<a class="ob-link" href="${attr(downloadUrl())}" target="_blank" rel="noopener">${L('Descargar Cometa')} →</a>`) +
-      step(2, L('Vincula el equipo'), L('Ajustes → Sistema → Panel en la nube. Escribe el código de 8 caracteres en la página de vinculación.'), `<a class="ob-link" href="/device">${L('Abrir la vinculación')} →</a>`) +
+      step(2, L('Vincula el equipo'), L('Ajustes › Panel web y nube. Escribe el código de 8 caracteres en la página de vinculación.'), `<a class="ob-link" href="/device">${L('Abrir la vinculación')} →</a>`) +
       step(3, L('Termina un vuelo'), L('Se sube solo y aparece aquí.'))
     : step(1, L('Abre Cometa en este ordenador'), L('El panel lee los vuelos que Cometa guarda en él.')) +
       step(2, L('Graba un vuelo o prueba el simulador'), L('Pulsa F9 en Cometa para empezar sin dron conectado.')) +
@@ -2698,7 +2698,7 @@ const fmtDayY = (t) => {
 function deviceListHtml(devices, failed) {
   const linkBtn = `<a class="btn sm" href="/device">${L('Vincular un equipo')}</a>`;
   if (failed) return `<div class="empty" role="alert">${L('No se pudo cargar la lista de equipos.')}<br><br><button class="btn sm" id="devices-retry" type="button">${L('Reintentar')}</button></div>`;
-  if (!devices.length) return `<div class="empty">${L('Todavía no hay equipos vinculados. En la app de escritorio, abre Ajustes → Sistema → Panel en la nube e introduce el código de 8 caracteres.')}</div><div class="account-actions">${linkBtn}</div>`;
+  if (!devices.length) return `<div class="empty">${L('Todavía no hay equipos vinculados. En Cometa, abre Ajustes › Panel web y nube, pulsa «Vincular este equipo» y escribe su código en la página de vinculación.')}</div><div class="account-actions">${linkBtn}</div>`;
   const now = Date.now() / 1000;
   const rows = devices.map((d) => {
     const seen = Number(d.last_seen) > 0 ? fmtRel(Number(d.last_seen)) : L('Sin actividad aún');
@@ -2748,7 +2748,7 @@ async function renderAccount() {
   const session = cloud
     ? [provLabels.length ? L('Entra con {list} usando el mismo correo verificado: siempre es la misma cuenta.', { list: new Intl.ListFormat(LOCALE, { type: 'disjunction' }).format(provLabels) }) : '', L('La sesión de este navegador caduca a los 30 días.')].filter(Boolean).join(' ')
     : local ? L('Este navegador está en el mismo equipo que Cometa: entra sin código y sin cuenta.')
-      : L('Este navegador se emparejó con el código de 6 dígitos. La sesión caduca a los 30 días; puedes revocarla antes en Cometa: Ajustes → Sistema → Panel web local.');
+      : L('Este navegador se emparejó con el código de 6 dígitos. La sesión caduca a los 30 días; puedes revocarla antes en Cometa: Ajustes › Panel web y nube.');
   const card = (o, id, title, meta, body) => `<section class="card" data-o="${o}" aria-labelledby="${id}"><div class="card-head"><h2 id="${id}">${title}</h2>${meta}</div>${body}</section>`;
   const identity = `<section class="card account-identity" data-o="1" aria-label="${attr(L('Identidad'))}">
     <div class="account-id-head"><span class="avatar-lg" aria-hidden="true">${cloud ? esc(initials(name, account)) : icon('host', 24)}</span><div><h2>${esc(name)}</h2><span class="email">${esc(account)}</span></div></div>
@@ -2757,7 +2757,7 @@ async function renderAccount() {
   </section>`;
   const rules = cloud
     ? [L('Tus vuelos son privados: solo los ve tu cuenta.'), L('De las claves de sesión y de equipo solo se guarda una huella irreversible.'), L('La nube no puede pilotar el dron, grabar ni cambiar ajustes.'), L('Borrar un vuelo en tu equipo no borra su copia en la nube. Para vaciarla, elimina la cuenta.')]
-    : [L('Lee tu carpeta de vuelos: no la copia ni la modifica.'), L('Sin cuenta y sin Internet: nada sale de {scope}.', { scope: local ? L('este equipo') : L('tu red o tailnet') }), L('No puede pilotar el dron, grabar ni cambiar ajustes.'), L('Se apaga desde Cometa: Ajustes → Sistema → Panel web local.')];
+    : [L('Lee tu carpeta de vuelos: no la copia ni la modifica.'), L('Sin cuenta y sin Internet: nada sale de {scope}.', { scope: local ? L('este equipo') : L('tu red o tailnet') }), L('No puede pilotar el dron, grabar ni cambiar ajustes.'), L('Se apaga desde Cometa: Ajustes › Panel web y nube.')];
   const privacy = card(5, 'acc-privacy', L('Privacidad y control'), '', `<ul class="account-rules">${rules.map((r) => `<li>${r}</li>`).join('')}</ul>`);
   let left = identity, right = privacy;
   if (cloud) {

@@ -604,7 +604,7 @@ fn alerts(app: &mut CometaApp) -> Value {
     } else {
         Value::Null
     };
-    let quiet = app.menu_open || app.demo.is_some() || app.confirm.is_some();
+    let quiet = app.page_open() || app.demo.is_some() || app.confirm.is_some();
     let second = if let Some((reason, level)) = control.filter(|_| leads.is_none()) {
         notice(t(reason), "", level)
     } else if let Some(cue) = app.alerts.recent(now).filter(|_| !quiet) {
@@ -633,7 +633,7 @@ fn alerts(app: &mut CometaApp) -> Value {
 /// The keys of the simulator, until the pilot is flying.
 fn how_to_fly(app: &CometaApp) -> Option<(&'static str, &'static str)> {
     let demo = app.demo.as_ref().filter(|d| d.fpv.is_some())?;
-    if app.demo_paused || app.menu_open || app.lesson_visible() {
+    if app.demo_paused || app.page_open() || app.lesson_visible() {
         return None;
     }
     let airborne = demo.sim.airborne();
@@ -1242,5 +1242,16 @@ mod tests {
         app.snapshot.osd = None;
         app.tracker.seen = None;
         assert_eq!(picture(&mut app)["map"], false, "nobody knows where it is");
+    }
+
+    #[test]
+    fn the_keys_of_the_simulator_are_told_in_the_cockpit_and_not_over_a_page() {
+        let mut app = isolated_app();
+        app.toggle_demo();
+        assert!(how_to_fly(&app).is_some());
+        app.map_studio.open = true;
+        assert!(how_to_fly(&app).is_none());
+        app.show_cockpit();
+        assert!(how_to_fly(&app).is_some());
     }
 }

@@ -181,8 +181,8 @@ export function Cockpit() {
   if (view.viewer)
     return (
       <main class="relative h-full overflow-hidden bg-night">
-        <Scene bare horizon={view.parts.includes('horizon')} />
-        <Viewer parts={view.parts} />
+        <Scene bare horizon={view.hud && view.parts.includes('horizon')} />
+        <Viewer parts={view.hud ? view.parts : []} />
         <Landing />
         <AlertLane class={lane} />
         <Pause />

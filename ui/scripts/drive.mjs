@@ -5,7 +5,10 @@
 //   wait:MS   until:EXPR   ready (nothing left to load)   eval:EXPR   text   shot:NAME[.webp]   fps:MS
 //   click:TEXT   fill:LABEL=TEXT   type:TEXT   key:T[:MS]   key:Shift+E   hold:W   drop:W
 //   tap:X,Y   drag:X,Y>X,Y   wheel:X,Y,DELTA   grab:TEXT (keeps it pressed)   free
-import { mkdirSync, writeFileSync } from 'node:fs'
+//   film (starts a film)   cut:NAME.mp4 (ends it; needs ffmpeg)
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openChrome, READY, sleep } from './chrome.mjs'
 
@@ -63,6 +66,7 @@ const find = (want, selector) => `(() => {
   const { x, y, width, height } = found.getBoundingClientRect()
   return [x + width / 2, y + height / 2]
 })()`
+let end
 let held = [0, 0]
 async function grab(want, selector) {
   const at = await page.run(find(want, selector))
@@ -97,6 +101,30 @@ const DO = {
     const path = join(out, webp ? name : `${name}.png`)
     writeFileSync(path, await page.picture(webp ? 'webp' : 'png'))
     console.log('shot', path)
+  },
+  async film() {
+    end = await page.film()
+  },
+  async cut(name) {
+    const film = await end()
+    const dir = mkdtempSync(join(tmpdir(), 'cometa-film-'))
+    const list = film.map(([at, picture], i) => {
+      writeFileSync(join(dir, `${i}.jpg`), picture)
+      return `file '${i}.jpg'\nduration ${(film[i + 1]?.[0] ?? at + 0.04) - at}`
+    })
+    writeFileSync(join(dir, 'list.txt'), list.join('\n'))
+    const h264 = '-c:v libx264 -preset slow -crf 26 -pix_fmt yuv420p -movflags +faststart'.split(' ')
+    execFileSync('ffmpeg', [
+      ...['-v', 'error', '-y', '-f', 'concat', '-i', join(dir, 'list.txt'), '-vf', 'fps=30', ...h264],
+      join(out, name),
+    ])
+    rmSync(dir, { recursive: true })
+    const seconds = film.at(-1)[0] - film[0][0]
+    console.log(
+      'film',
+      join(out, name),
+      `${seconds.toFixed(1)} s, ${(film.length / seconds).toFixed(1)} per second`,
+    )
   },
   async fps(ms) {
     const from = [await page.run('window.__draws'), Date.now()]

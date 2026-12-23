@@ -104,6 +104,14 @@ fn receiver(app: &CometaApp) -> (String, Tone) {
             "Sin receptor: escribe su dirección o usa la nube",
             Tone::Quiet,
         ),
+        _ if app.settings.traffic_url.trim().is_empty()
+            && crate::minimap::app_location(app).is_none() =>
+        {
+            (
+                "Falta una posición: elige cómo obtenerla arriba",
+                Tone::Warn,
+            )
+        }
         _ => ("Esperando al receptor", Tone::Quiet),
     };
     (text(words), level)
@@ -303,6 +311,16 @@ mod tests {
         }
         run(&mut app, "traffic.key", json!({"key": ""}));
         assert!(!airspace(&mut app)["traffic"]["hasKey"].as_bool().unwrap());
+    }
+
+    #[test]
+    fn the_cloud_says_that_it_needs_a_position() {
+        let mut app = isolated_app();
+        app.settings.traffic_enabled = true;
+        app.settings.traffic_cloud = true;
+        assert_eq!(receiver(&app).1, Tone::Warn);
+        app.settings.traffic_url = "http://127.0.0.1:8080/a.json".into();
+        assert_eq!(receiver(&app).1, Tone::Quiet, "a receiver needs none");
     }
 
     // What the old map overlay test guarded: the words about each aircraft.

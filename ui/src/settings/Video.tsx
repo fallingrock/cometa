@@ -21,7 +21,7 @@ const GLYPHS: Record<string, string> = {
 }
 
 /** The viewer to scale: each part where it shows, and touching it takes it out or puts it back. */
-function Viewer({ video }: { video: VideoSetup }) {
+function Viewer({ video, shown }: { video: VideoSetup; shown: boolean }) {
   return (
     <figure class="grid gap-3">
       <figcaption class="flex items-baseline justify-between gap-4">
@@ -68,7 +68,11 @@ function Viewer({ video }: { video: VideoSetup }) {
         </div>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <p class="min-w-60 flex-1 text-paper-2 text-sm">{t('Toca una pieza para quitarla o ponerla.')}</p>
+        <p class="min-w-60 flex-1 text-paper-2 text-sm">
+          {shown
+            ? t('Toca una pieza para quitarla o ponerla.')
+            : t('Ahora no se ve ninguna: «Datos sobre el vídeo» está apagado.')}
+        </p>
         <Button
           kind="primary"
           icon="maximize"
@@ -89,12 +93,12 @@ export default function Video() {
   if (!video || !settings) return null
   const { drops } = video
   return (
-    <Split moment={<Viewer video={video} />}>
+    <Split moment={<Viewer video={video} shown={settings.values.hud} />}>
       <Section title={t('En la cabina')}>
         <Toggle
           of="hud"
           title={t('Datos sobre el vídeo')}
-          detail={t('Horizonte y rumbo (tecla H). Los avisos se ven siempre.')}
+          detail={t('El horizonte, el minimapa y las piezas del visor (tecla H). Los avisos se ven siempre.')}
         />
         <Toggle
           of="video_fill"

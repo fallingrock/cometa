@@ -1,4 +1,5 @@
-// The pictures of the guides, taken from the real app, in the languages of each one.
+// The pictures of the guides and the film of the web page, taken from the real app, in the
+// languages of each one.
 //   COMETA_HOME=… CHROME=… node scripts/pictures.mjs PROGRAM OUT_DIR [name-lang…]
 // PROGRAM is a debug build: only those run without their window and say their address.
 // COMETA_HOME holds the maps of El Encinar (Maps › Download, all of them). It is not touched.
@@ -28,7 +29,8 @@ const said = (step, lang) => {
 
 // Three seconds forward: with more, it leaves the 50 m fence and the picture shows a warning.
 const FLY = ['wait:1500', 'hold:W', 'wait:5000', 'drop:W', 'hold:ArrowUp', 'wait:3000']
-const PHOTO = ['click:Capas', 'click:Foto aérea', 'key:Escape']
+const PHOTO = ['click:Capas', 'click:Foto aérea', 'click:Capas']
+const ROUTE = ['700,520', '760,330', '930,250', '1080,340', '1010,480']
 const PICTURES = {
   connect: { langs: ['es', 'en'] },
   cockpit: { demo: true, langs: ['es', 'en', 'ca'], steps: FLY },
@@ -43,7 +45,7 @@ const PICTURES = {
       'click:Planificar',
       'wait:1500',
       ...PHOTO,
-      ...['700,520', '760,330', '930,250', '1080,340', '1010,480'].flatMap((at) => [`tap:${at}`, 'wait:500']),
+      ...ROUTE.flatMap((at) => [`tap:${at}`, 'wait:500']),
     ],
   },
   compare: {
@@ -85,7 +87,27 @@ const PICTURES = {
   pad: { langs: ['es', 'en'], steps: ['key:F5'] },
   safety: { langs: ['es', 'en'], steps: ['key:F7', 'wait:1000', 'click:Seguridad'] },
   stream: { demo: true, langs: ['es', 'en'], steps: [...FLY, 'key:Shift+E'] },
-  bench: { langs: ['es', 'en'], env: { COMETA_BENCH_MOCK: 'demo' }, steps: ['wait:6000'] },
+  bench: {
+    langs: ['es', 'en'],
+    env: { COMETA_BENCH_MOCK: 'demo' },
+    steps: ['click:Banco USB', 'wait:3000', 'click:Conectar', 'wait:5000'],
+  },
+  demo: {
+    demo: true,
+    flights: 1,
+    film: true,
+    langs: ['es', 'en'],
+    steps: [
+      ...['wait:1500', 'key:Shift+M', 'wait:1000', ...PHOTO, 'key:Shift+M', 'wait:5000', 'film', 'wait:400'],
+      ...['hold:W', 'wait:500', 'hold:ArrowUp', 'wait:2200', 'drop:W', 'wait:600'],
+      ...['hold:D', 'wait:900', 'drop:D', 'wait:900', 'hold:Q', 'wait:500', 'drop:Q', 'wait:900'],
+      ...['key:F8', 'wait:2200', 'drop:ArrowUp', 'key:F8', 'wait:300'],
+      ...['key:Shift+M', 'wait:900', 'click:Planificar', 'wait:700'],
+      ...ROUTE.flatMap((at) => [`tap:${at}`, 'wait:350']),
+      ...['wait:1300', 'key:F4', 'wait:900', 'tap:500,200', 'wait:900', 'click:Reproducir', 'wait:3500'],
+      ...['key:F10', 'wait:2500'],
+    ],
+  },
 }
 
 /** The sample flight and, for a list, a few more cut from it on other days. */
@@ -99,14 +121,14 @@ function flights(dir, many) {
     [0, 190, 2.1, 13],
     [0, 273, 0.8, 20],
   ]
-  for (const [from, to, high, days] of cuts.slice(0, many)) {
+  for (const [n, [from, to, high, days]] of cuts.slice(0, many).entries()) {
     const lines = rows.slice(from, to).map((row, i, { length }) => {
       const [ts, lat, lon, alt, ...rest] = row.split(',')
       // It comes down in the last ten seconds.
       const low = Math.min(1, (length - 1 - i) / 10)
       return [ts - days * 86400, lat, lon, (alt * high * low).toFixed(1), ...rest].join()
     })
-    writeFileSync(join(dir, days ? `oaks-${days}.csv` : 'oaks.csv'), [head, ...lines].join('\n'))
+    writeFileSync(join(dir, n ? `oaks-${n + 1}.csv` : 'oaks.csv'), [head, ...lines].join('\n'))
   }
 }
 
@@ -115,7 +137,7 @@ const ended = (child) => new Promise((resolve) => child.once('exit', resolve))
 
 mkdirSync(out, { recursive: true })
 let failed = false
-for (const [name, { langs, demo, env, flights: many, steps = [] }] of Object.entries(PICTURES))
+for (const [name, { langs, demo, env, film, flights: many, steps = [] }] of Object.entries(PICTURES))
   for (const lang of langs) {
     if (only.length && !only.includes(`${name}-${lang}`)) continue
     const home = mkdtempSync(join(tmpdir(), 'cometa-pictures-'))
@@ -144,10 +166,9 @@ for (const [name, { langs, demo, env, flights: many, steps = [] }] of Object.ent
       file('drive.mjs').pathname,
       address,
       out,
-      '1280x800x1.5',
+      film ? '1280x800x1.25' : '1280x800x1.5',
       ...steps.map((step) => said(step, lang)),
-      'ready',
-      `shot:${name}-${lang}.webp`,
+      ...(film ? [`cut:${name}-${lang}.mp4`] : ['ready', `shot:${name}-${lang}.webp`]),
     ])
     walk.stdout.pipe(process.stdout)
     walk.stderr.pipe(process.stderr)

@@ -81,7 +81,10 @@ const stream: Stream = {
   step,
   interrupted: step === 'interrupted',
   rehearsal: has('rehearsal'),
-  error: step === 'failed' ? 'La clave tiene entre 4 y 128 letras o números, sin espacios.' : null,
+  error:
+    step === 'failed'
+      ? 'La clave tiene entre 4 y 128 letras, números o signos, sin espacios ni tildes.'
+      : null,
   server: 'rtmp://127.0.0.1:1935/live',
   keySet: step === 'ready',
   overlay: false,

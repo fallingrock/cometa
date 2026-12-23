@@ -33,7 +33,9 @@ struct Destination {
 impl Destination {
     fn key_step(&self) -> Step {
         if !cometa_core::emit::valid_key(&self.key) {
-            return Step::Failed("La clave tiene entre 4 y 128 letras o números, sin espacios.");
+            return Step::Failed(
+                "La clave tiene entre 4 y 128 letras, números o signos, sin espacios ni tildes.",
+            );
         }
         Step::Ready
     }
@@ -150,7 +152,7 @@ impl Stream {
         let phase = self.emit_phase();
         if self.publishing() && in_flight {
             self.end(Step::Failed(
-                "La emisión está desactivada en vuelo. Usa el ensayo local.",
+                "En vuelo no se emite. Aterriza para volver a empezar.",
             ));
         } else if matches!(phase, Some(cometa_core::emit::Phase::Error)) {
             self.end(Step::Failed(
@@ -330,7 +332,7 @@ impl Stream {
 
     fn arm_from_destination(&mut self) {
         if self.in_flight {
-            self.step = Step::Failed("La emisión está desactivada en vuelo. Usa el ensayo local.");
+            self.step = Step::Failed("En vuelo no se emite. Aterriza para volver a empezar.");
             return;
         }
         let Some(dest) = self.destination.as_mut() else {

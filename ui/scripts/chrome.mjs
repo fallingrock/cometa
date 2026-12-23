@@ -64,7 +64,12 @@ export async function openChrome() {
       const { targetId } = await send('Target.createTarget', { url: 'about:blank' })
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
       const problems = []
+      let film
       tabs.set(sessionId, ({ method, params }) => {
+        if (method === 'Page.screencastFrame') {
+          film?.push([params.metadata.timestamp, Buffer.from(params.data, 'base64')])
+          ask('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {})
+        }
         if (method === 'Runtime.exceptionThrown') {
           const { exception, text } = params.exceptionDetails
           problems.push(`error: ${exception?.description ?? text}`)
@@ -101,6 +106,15 @@ export async function openChrome() {
           const quality = format === 'png' ? undefined : 84
           const { data } = await ask('Page.captureScreenshot', { format, quality })
           return Buffer.from(data, 'base64')
+        },
+        /** Everything the tab shows from here on; the function it gives ends it and returns [second, JPEG]… */
+        async film() {
+          film = []
+          await ask('Page.startScreencast', { format: 'jpeg', quality: 92 })
+          return async () => {
+            await ask('Page.stopScreencast')
+            return film
+          }
         },
         async close() {
           tabs.delete(sessionId)
