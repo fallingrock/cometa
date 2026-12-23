@@ -11,6 +11,7 @@ use cometa_core::{
     atlas::{self, cartography, Point},
     cred,
     position::{self, Beacon, Fix, LastSeen, Pilot},
+    session::Stage,
     Settings, Snapshot,
 };
 use serde_json::{json, Value};
@@ -41,6 +42,8 @@ pub struct Tracker {
     beacon: Beacon,
     /// The pilot already knows the last position is not being saved.
     warned: bool,
+    /// Where the drone was when its position began to arrive.
+    first: Option<Point>,
     /// This session: last good drone fix and when it arrived.
     pub seen: Option<(LastSeen, Instant)>,
     /// Left on disk by an earlier session.
@@ -85,6 +88,7 @@ impl Tracker {
             ),
             beacon: Beacon::new(dir.clone()),
             warned: false,
+            first: None,
             seen: None,
             previous: position::last_seen(&dir),
             failed: None,
@@ -454,8 +458,9 @@ pub fn app_location(app: &CometaApp) -> Option<AppLocation> {
     located(app, app.tracker.pilot_fix())
 }
 
-/// The spot of the takeoff goes before the drone, so that nothing is asked for again along
-/// the flight. An internet position, good to kilometres, goes after any of this session.
+/// The spot of the takeoff goes first, or where the drone was first seen when it does not say
+/// it: nothing is asked for again along the flight. An internet position, good to kilometres,
+/// goes after any of this session.
 fn located(app: &CometaApp, pilot: Option<Fix>) -> Option<AppLocation> {
     let at = |[lat, lon]: Point, label: String| AppLocation { lat, lon, label };
     let last = |s: &LastSeen| at([s.lat, s.lon], "Última posición del dron".into());
@@ -468,7 +473,7 @@ fn located(app: &CometaApp, pilot: Option<Fix>) -> Option<AppLocation> {
         .map(|p| at(p, "Piloto virtual".into()))
         .or_else(|| precise.map(|f| at(f.point(), f.label())))
         .or_else(|| home(&app.snapshot).map(|p| at(p, "Despegue".into())))
-        .or_else(|| crate::record::fix(&app.snapshot).map(|p| at(p, "Dron".into())))
+        .or_else(|| app.tracker.first.map(|p| at(p, "Dron".into())))
         .or_else(|| app.tracker.seen.as_ref().map(|(s, _)| last(s)))
         .or_else(|| rough.map(|f| at(f.point(), f.label())))
         .or_else(|| app.tracker.previous.as_ref().map(last))
@@ -510,7 +515,11 @@ pub fn track(app: &mut CometaApp) {
         return;
     }
     let s = &app.snapshot;
-    let Some([lat, lon]) = crate::record::fix(s) else {
+    let fix = crate::record::fix(s);
+    // It outlives a gap in the data, not the session.
+    let over = matches!(s.stage, Stage::Idle | Stage::Disconnected | Stage::Error);
+    app.tracker.first = app.tracker.first.or(fix).filter(|_| !over);
+    let Some([lat, lon]) = fix else {
         return;
     };
     let o = s.osd.as_ref();
@@ -589,6 +598,7 @@ mod tests {
             pilot: Pilot::start(String::new(), false, false),
             beacon: Beacon::new(dir),
             warned: false,
+            first: None,
             seen: None,
             previous: None,
             failed: None,
@@ -651,7 +661,19 @@ mod tests {
         assert!(place(&app, Source::Receiver, 2.).starts_with("Receptor GNSS"));
         assert_eq!(here(&app), crate::record::fix(&app.snapshot));
         app.snapshot.home = None;
+        track(&mut app);
         assert_eq!(place(&app, Source::Internet, 5_000.), "Dron");
+        // It moves off, and the weather and the traffic are not asked for again.
+        let start = app_location(&app);
+        app.snapshot.osd.as_mut().unwrap().lat += 0.05;
+        track(&mut app);
+        assert_eq!(app_location(&app), start);
+        assert_eq!(here(&app), crate::record::fix(&app.snapshot));
+        for (stage, stays) in [(Stage::Connecting, true), (Stage::Disconnected, false)] {
+            app.snapshot.stage = stage;
+            track(&mut app);
+            assert_eq!(app_location(&app) == start, stays, "{stage:?}");
+        }
     }
 
     #[test]
