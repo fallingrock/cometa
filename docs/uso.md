@@ -46,7 +46,7 @@ Los botones que no corresponden a tu enlace no salen. Si uno está apagado, a su
 
 - Con mando y GPS correcto, **Despegar** (**T**, o **Y** en el mando) despega sin preguntar. Con teclado o sin GPS pide confirmación: el foco empieza en **Cancelar** y ← y → cambian de botón.
 - Con **Teclado**, pulsa **T**; en la confirmación vuelve a pulsar **T** para comprobar que el teclado responde y confirma.
-- Sin GPS hay que confirmarlo en cada despegue. Sin GPS no hay vuelta al punto de casa (donde despegó el dron) ni geocerca (el límite de altura y distancia).
+- Sin GPS hay que confirmarlo en cada despegue. Sin GPS no hay vuelta al punto de casa (donde despegó el dron) ni límite de distancia.
 - **Volver a casa** (tecla **Inicio**, solo desde la cabina) pide confirmación. Necesita mandos activos, enlace y punto de casa.
 - **Aterrizar** (**L**, o **B** en el mando) baja el dron. **Aterrizar ya** es un aterrizaje forzado: mantén 1 s el botón, **F** o **Vista**. Si sueltas o se abre otra cosa, empieza de nuevo. No está probado en vuelo real.
 
@@ -120,9 +120,10 @@ Cometa contesta aquí mismo lo del tiempo, el espacio aéreo, el tráfico y tus 
 | **Velocidad máxima** | 60 % | 10 a 100 % |
 | **Suavidad en el centro** | 20 % | 0 a 60 % |
 | **Zona muerta** | 8 % | 3 a 25 % |
-| **Gas al soltar** (no sale con ELRS) | 35 % | 15 a 70 % |
 | **Modo de las palancas** | **Modo 2** (gas a la izquierda) | **Modo 1** o **Modo 2** |
 | Invertir gas, giro, adelante y atrás, de lado | apagado | |
+
+Con MAVLink no salen velocidad ni suavidad: las decide el autopiloto. Con ELRS y MAVLink, el modo y las inversiones se aplican al volver a activar los mandos.
 
 **Perfiles** guarda velocidad, suavidad, zona muerta y límites de seguridad. Puedes tener 8 propios.
 
@@ -149,7 +150,7 @@ Ver [Mando](#mando-1).
 | **Sonidos de vuelo y avisos** | encendido | |
 | **Volumen** | 70 % | 0 a 100 % |
 
-La geocerca solo avisa. Con **Bajar si se sale**, baja el dron cuando pasa un 20 % del límite. Sin GPS y punto de casa no funciona. El permiso para volar sin GPS no se guarda. En **Baterías** apuntas las tuyas y sus ciclos.
+Si el dron se sale de la geocerca, la cabina lo dice y suena un aviso. Con **Bajar si se sale**, baja cuando pasa un 20 % del límite. La distancia necesita GPS y punto de casa; la altura, no. Con ELRS nada de esto actúa: ni geocerca, ni aterrizaje por batería, ni espera del GPS. Con MAVLink se piden 6 satélites como mucho, y lo demás lo comprueba el autopiloto. El permiso para volar sin GPS no se guarda. En **Baterías** apuntas las tuyas y sus ciclos.
 
 ### Espacio aéreo
 
@@ -157,7 +158,7 @@ La geocerca solo avisa. Con **Bajar si se sale**, baja el dron cuando pasa un 20
 |---|---|---|
 | **Zonas de vuelo de ENAIRE** | se muestran las tres clases, cuando las descargas | [Guía de ENAIRE](ENAIRE.md). No es una autorización de vuelo |
 | **Tu posición** | **Por la conexión a internet** encendido | Envía tu IP a ipwho.is o ipapi.co. Solo dice en qué ciudad estás: centra el mapa y sirve para el tiempo, pero no mide distancias. Para eso hace falta un receptor GNSS por USB o, en Windows, su ubicación |
-| **Consultar el tiempo** | apagado | Envía a Open-Meteo tu posición redondeada a 1 km |
+| **Consultar el tiempo** | apagado | Envía a Open-Meteo tu posición redondeada a 1 km. Enseña el viento a 10, 80 y 120 m |
 | **No despegar con demasiado viento** | apagado | Solo DJI Neo, con datos recientes de 8 m/s o más. Avisa desde 5 m/s, o rachas de 6 |
 | **Mostrar otros aviones** | apagado | [Guía de ADS-B](ADSB.md) |
 
@@ -174,7 +175,7 @@ En el dibujo del visor, toca una pieza para quitarla o ponerla.
 | **Dibujado rápido** | apagado |
 | **Grabar en pareja** (un MP4 limpio y otro con los datos) | apagado; con HDMI se hace siempre |
 
-En **Más opciones** están **Registrar el tráfico de red** (apagado) y **Telemetría en CSV**; ninguna sirve con ELRS.
+En **Más opciones** están **Registrar el tráfico de red** (apagado) y **Telemetría en CSV**; ninguna sirve con ELRS ni con MAVLink.
 
 ### Simulador
 

@@ -353,8 +353,14 @@ pub(crate) fn wind(app: &CometaApp) -> serde_json::Value {
             _ => format!("{text} ({})", state_label(state).to_lowercase()),
         }
     });
+    let aloft = data.as_ref().map(|data| {
+        let at = |wind: &weather::WindSample| quantity(Some(wind.speed_ms), 1, "m/s");
+        let (low, high) = (at(&data.icon.wind_80m), at(&data.icon.wind_120m));
+        fill("A 80 m: ~ · a 120 m: ~", &[&low, &high])
+    });
     serde_json::json!({
         "text": text.unwrap_or_else(|| fill("Viento: ~", &[&state_label(state).to_lowercase()])),
+        "aloft": aloft,
         "from": data.and_then(|data| data.icon.wind_10m.direction_deg),
         "tone": crate::bridge::tone(level),
     })

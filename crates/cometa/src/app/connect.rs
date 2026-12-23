@@ -327,7 +327,7 @@ fn problem(app: &CometaApp, family: Family, stage: &str) -> Value {
         ),
         (Family::Neo, _) if format::cold_recovery_required(Some(s)) && no_address(app) => notice(
             t("El dron no da dirección de red"),
-            t("Olvida su Wi-Fi en el ordenador, vuelve a unirte a ella y pulsa «Ya estoy en su red». Si sigue igual, reinicia el Neo y espera 20 s."),
+            t("Apaga el Wi-Fi y el Bluetooth del móvil. Olvida la Wi-Fi del dron en el ordenador, vuelve a unirte y pulsa «Ya estoy en su red». Si sigue igual, reinicia el Neo y espera 20 s."),
             Tone::Warn,
         ),
         (Family::Neo, _) if format::cold_recovery_required(Some(s)) => notice(
@@ -479,7 +479,11 @@ fn grabber(app: &CometaApp) -> Value {
         if crate::capture::low_space_warning() {
             (crate::capture::low_space_text().into(), Tone::Danger)
         } else {
-            (words, if live { Tone::Ok } else { Tone::Warn })
+            let late = t("Llega con retraso: para pilotar, usa las gafas.");
+            match live {
+                true => (format!("{words} · {late}"), Tone::Ok),
+                false => (words, Tone::Warn),
+            }
         }
     } else if picker.scanning() && items.is_empty() {
         (t("Buscando capturadoras").into(), Tone::Info)

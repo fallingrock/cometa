@@ -79,6 +79,9 @@ export default function BenchPage({ connect }: { connect: Connect }) {
             </div>
             {connect.stop && <Button onClick={() => ask('connect.stop')}>{connect.stop.label}</Button>}
           </header>
+          <p class="px-8 pb-5 text-amber text-sm compact:px-6 tight:px-5">
+            {t('Cometa solo lee: no bloquea el armado. Quita las hélices antes de conectar la batería.')}
+          </p>
           {/* A new tab starts at its top. The channels have nothing to focus: the page itself takes the keys. */}
           <div
             key={tab}

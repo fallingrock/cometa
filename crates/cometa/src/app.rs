@@ -783,9 +783,8 @@ impl CometaApp {
         let method = self.snapshot.method.clone();
         let battery = self
             .snapshot
-            .batt
-            .filter(|_| demo || (in_link && !self.snapshot.stale_neo_battery()))
-            .map(|b| b.soc);
+            .battery_percent()
+            .filter(|_| demo || (in_link && !self.snapshot.stale_neo_battery()));
         let (link, link_age_s) = match &self.snapshot.link_health {
             Some(lh) => {
                 let quality = match lh.quality {
@@ -1293,23 +1292,25 @@ impl CometaApp {
             } else if self.pad_seen == Some(true) && !connected {
                 // F1.1: si es desconexión en vuelo, no basta el log — toast crítico
                 // + rumble: el piloto mueve sticks con el dron a neutral y no sabe por qué.
-                let source = self.settings.input_source;
-                self.toast(
-                    if self.is_elrs() {
-                        "Mando desconectado · Se ha pedido desarmar"
-                    } else if source == InputSource::Keyboard {
-                        "Mando desconectado · Sigues con el teclado"
-                    } else if self.is_mavlink() {
-                        "Mando desconectado · El dron ya no recibe las palancas: lo lleva tu emisora o el autopiloto"
-                    } else {
-                        "Mando desconectado · El dron recibe las palancas centradas"
-                    },
-                    if source == InputSource::Keyboard {
-                        Tone::Info
-                    } else {
-                        Tone::Danger
-                    },
-                );
+                let (elrs, flies) = (self.is_elrs(), self.maybe_flying());
+                let (told, tone) = if !(flies || self.link_up() && !elrs) {
+                    ("Mando desconectado", Tone::Warn)
+                } else if elrs {
+                    ("Mando desconectado · Se ha pedido desarmar", Tone::Danger)
+                } else if self.settings.input_source == InputSource::Keyboard {
+                    ("Mando desconectado · Sigues con el teclado", Tone::Info)
+                } else if self.is_mavlink() {
+                    (
+                        "Mando desconectado · El dron ya no recibe las palancas: lo lleva tu emisora o el autopiloto",
+                        Tone::Danger,
+                    )
+                } else {
+                    (
+                        "Mando desconectado · El dron recibe las palancas centradas",
+                        Tone::Danger,
+                    )
+                };
+                self.toast(told, tone);
                 self.controller.gamepad.rumble_pattern(&[
                     (0.9, 300),
                     (0.0, 150),
@@ -1605,7 +1606,11 @@ impl CometaApp {
         if now.duration_since(since) >= Duration::from_secs(1) && ready {
             self.dry_hint_next = Some(now + Duration::from_secs(20));
             self.toast(
-                "Seguro puesto · Las palancas no llegan al dron. Quítalo para volar.",
+                if self.is_elrs() {
+                    "Control sin activar · Las palancas no llegan al dron. Pulsa Activar control para volar."
+                } else {
+                    "Seguro puesto · Las palancas no llegan al dron. Quítalo para volar."
+                },
                 Tone::Info,
             );
         }
@@ -1666,6 +1671,19 @@ impl CometaApp {
         self.snapshot.method == "mavlink"
     }
 
+    /// The aircraft flies with rates of its own: speed and smoothness do nothing.
+    pub(crate) fn own_rates(&self) -> bool {
+        use cometa_core::demo_sim::SimProfile::{WhoopAcro, WhoopAngle};
+        match &self.demo {
+            Some(demo) => matches!(demo.sim.profile(), WhoopAngle | WhoopAcro),
+            None => self.is_mavlink(),
+        }
+    }
+
+    pub fn needs_hdmi(&self) -> bool {
+        format::needs_hdmi(&self.snapshot)
+    }
+
     /// SEGURO en MAVLink solo se quita con perfil validado, vehículo y capabilities.
     fn mavlink_leave_block(&self) -> Option<format::MavlinkHold> {
         if !self.is_mavlink() {
@@ -1711,10 +1729,8 @@ impl CometaApp {
         format::in_link(self.snapshot.stage) || self.demo.is_some()
     }
 
-    /// The motors run. A MAVLink vehicle lost in flight sends nothing to say so:
-    /// it flies until it is heard again.
     fn flying(&self) -> bool {
-        self.snapshot.motors_running() || (self.is_mavlink() && self.snapshot.flew_this_session)
+        format::flying(&self.snapshot)
     }
 
     /// Actualizar con el dron enlazado o en vuelo no: el reinicio corta el enlace.
@@ -2079,6 +2095,10 @@ impl CometaApp {
 
     fn set_dry(&mut self, dry: bool) {
         self.hold_elrs_dry_sync();
+        if self.is_mavlink() && !dry {
+            // Stick mode and inversions changed with the controls active wait for this.
+            self.controller.apply_settings(&self.settings);
+        }
         self.dry = dry;
         self.controller.set_dry(dry);
         // Fuente única: el snapshot DEBE reflejarlo en el mismo frame. Antes en
@@ -2124,6 +2144,13 @@ impl CometaApp {
             }
         }
         if !self.keys.focused || self.menu_open || self.map_studio.open {
+            return;
+        }
+        if self.is_elrs() {
+            self.toast(
+                "Con ELRS no hay despegue automático · Activa el control y pulsa Iniciar subida.",
+                Tone::Info,
+            );
             return;
         }
         if self.snapshot.taking_off {
@@ -2197,7 +2224,7 @@ impl CometaApp {
             if let Some(reason) = self.preflight_block() {
                 lines.push(crate::i18n::text(reason));
             }
-            lines.push(t("Sin GPS el dron no vuelve solo y la geocerca no protege. Tendrás que aterrizarlo tú.").into());
+            lines.push(t("Sin GPS el dron no vuelve solo ni se vigila la distancia. Tendrás que aterrizarlo tú.").into());
         }
         if consent.keyboard {
             lines.push(t("Vuelas con WASD y flechas. L aterriza.").into());
@@ -2307,7 +2334,7 @@ impl CometaApp {
 
     // Use one availability check for the touch target and for keyboard / controller input.
     fn return_block(&self) -> Option<(&'static str, &'static str)> {
-        if self.is_mavlink() && !self.controller.link_capabilities.rth {
+        if self.is_elrs() || (self.is_mavlink() && !self.controller.link_capabilities.rth) {
             Some((
                 "No disponible",
                 "Volver a casa no está disponible con este dron",
@@ -2535,7 +2562,7 @@ impl CometaApp {
             self.toast("Terminando de guardar los vídeos", Tone::Info);
             return;
         }
-        if on && (self.capture.is_some() || self.layout.dual || self.is_elrs()) {
+        if on && (self.capture.is_some() || self.layout.dual || self.needs_hdmi()) {
             if !self.video_live {
                 self.toast("Sin señal", Tone::Warn);
                 return;
@@ -2545,7 +2572,7 @@ impl CometaApp {
                     // Neo exposes the original HEVC packets in addition to RGB.
                     // Keep them even if the bounded display encoder drops frames.
                     if self.records_neo_packets()
-                        && !self.is_elrs()
+                        && !self.needs_hdmi()
                         && self.controller.session.is_some()
                     {
                         if let Some(worker) = self.file_worker() {
@@ -2588,9 +2615,12 @@ impl CometaApp {
     }
 
     pub fn request_keyframe(&mut self) {
-        if self.is_elrs() {
+        if self.demo.is_some() {
+            return; // Its picture is not made of keyframes.
+        }
+        if self.needs_hdmi() {
             self.toast(
-                "ELRS no lleva vídeo · Conecta una capturadora HDMI",
+                "Este enlace no lleva vídeo · Conecta una capturadora HDMI",
                 Tone::Quiet,
             );
             return;
@@ -2715,8 +2745,9 @@ impl CometaApp {
             let cambiado = vuelo.iter().find_map(|(campo, nombre)| {
                 // Comparación directa, sin serializar: settings ya está en memoria.
                 let igual = match *campo {
-                    "gain" => before.gain == self.settings.gain,
-                    "expo" => before.expo == self.settings.expo,
+                    // A MAVLink autopilot has its own.
+                    "gain" => self.is_mavlink() || before.gain == self.settings.gain,
+                    "expo" => self.is_mavlink() || before.expo == self.settings.expo,
                     "deadzone" => before.deadzone == self.settings.deadzone,
                     "batt_land_soc" => before.batt_land_soc == self.settings.batt_land_soc,
                     "geofence_dist_m" => before.geofence_dist_m == self.settings.geofence_dist_m,
@@ -3619,6 +3650,7 @@ impl CometaApp {
             self.alerts.recent(Instant::now()),
             Some(
                 "Batería baja"
+                    | "Fuera de la geocerca"
                     | "Aviso de terreno"
                     | "Sin respuesta del enlace"
                     | "Enlace degradado"
@@ -3779,31 +3811,48 @@ impl CometaApp {
             });
         }
         let s = &self.snapshot;
+        // ELRS says nothing of its vertical speed, the ground or the motors.
+        let elrs = self.is_elrs();
         let mut tele = String::new();
         if s.dry {
-            tele.push_str("seguro puesto (sin control de vuelo)\n");
+            tele.push_str(if elrs {
+                "control sin activar\n"
+            } else {
+                "seguro puesto (sin control de vuelo)\n"
+            });
         }
         tele.push_str(&format!("etapa: {:?}\n", s.stage));
         let mut has_position = false;
-        if let Some(osd) = &s.osd {
+        if let Some(osd) = self.position_osd() {
             tele.push_str(&format!(
-                "altitud {:.1} m ({}) · sats {} · vel H {:.1} m/s · V {:.1} m/s\n",
+                "altitud {:.1} m ({}) · sats {} · vel H {:.1} m/s",
                 osd.height_m,
-                osd.height_ref.label_es(),
+                if elrs {
+                    "GPS"
+                } else {
+                    osd.height_ref.label_es()
+                },
                 osd.sats,
                 cometa_core::telemetry::horizontal_speed_ms(Some(osd)).unwrap_or(0.0),
-                cometa_core::telemetry::vertical_speed_ms(Some(osd)).unwrap_or(0.0),
             ));
+            if !elrs {
+                let up = cometa_core::telemetry::vertical_speed_ms(Some(osd)).unwrap_or(0.0);
+                tele.push_str(&format!(" · V {up:.1} m/s"));
+            }
+            tele.push('\n');
             if osd.lat.abs() > 1e-6 {
                 has_position = true;
                 // 3 decimales ≈ 100 m: suficiente para que el asistente hable de
                 // «dónde estás» sin entregar la posición exacta (5 decimales ≈ 1 m)
                 // a un proveedor externo en cada pregunta.
                 tele.push_str(&format!(
-                    "posición aprox. {:.3}, {:.3} (redondeada: no se envía la exacta) · \
-                     en tierra: {} · motores: {}\n",
-                    osd.lat,
-                    osd.lon,
+                    "posición aprox. {:.3}, {:.3} (redondeada: no se envía la exacta)\n",
+                    osd.lat, osd.lon,
+                ));
+            }
+            if !elrs {
+                tele.push_str(&format!(
+                    "en tierra: {} · motores: {}\n",
                     if osd.on_ground { "sí" } else { "no" },
                     if osd.motor_on {
                         "encendidos"
@@ -3822,8 +3871,8 @@ impl CometaApp {
                 ));
             }
         }
-        if let Some(b) = &s.batt {
-            tele.push_str(&format!("batería {} %\n", b.soc));
+        if let Some(soc) = s.battery_percent() {
+            tele.push_str(&format!("batería {soc} %\n"));
         }
         if let Some(pack_line) = self.batteries.summary_for_assistant() {
             tele.push_str(&pack_line);
@@ -4104,8 +4153,7 @@ impl CometaApp {
             self.demo.is_none()
                 && self.controller.shared().is_some()
                 && format::in_link(self.snapshot.stage)
-                && !self.is_elrs()
-                && !self.is_mavlink(),
+                && !self.needs_hdmi(),
             self.capture.is_some() && self.capture_worker.is_some(),
             self.demo.is_some(),
             self.maybe_flying(),
@@ -6906,6 +6954,36 @@ pub(crate) mod interaction {
         fn set_dry(&self, dry: bool) {
             self.inner.set_dry(dry);
         }
+    }
+
+    /// The driver keeps a new stick mode for later while it flies: it has to be told
+    /// again when the controls are enabled, or the drone obeys the old one.
+    #[test]
+    fn a_stick_mode_changed_in_flight_reaches_mavlink_on_enabling() {
+        use cometa_core::drivers::mavlink::MavlinkSession;
+        let mut app = isolated_app();
+        let cfg = cometa_core::session::SessionConfig::new(
+            app.controller.log.clone(),
+            std::sync::Arc::new(cometa_core::sticks::NullSticks),
+        );
+        let session = MavlinkSession::new("udpin:127.0.0.1:0".into(), cfg);
+        app.controller.session = Some(Box::new(session));
+        app.snapshot.method = "mavlink".into();
+        app.settings.mode = 2;
+        app.set_dry(false);
+        app.edit_settings(|s| {
+            s.mode = 1;
+            s.invert_yaw = true;
+        });
+        let given = |app: &CometaApp| {
+            let shared = app.controller.session.as_ref().unwrap().shared();
+            let controls = shared.controls.lock().unwrap();
+            (controls.control_mode, controls.invert[1])
+        };
+        assert_eq!(given(&app), (2, false));
+        app.set_dry(true);
+        app.set_dry(false);
+        assert_eq!(given(&app), (1, true));
     }
 
     struct ReportsSafe(Box<dyn cometa_core::driver::DriverSession>);

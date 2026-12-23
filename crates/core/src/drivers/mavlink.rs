@@ -335,19 +335,13 @@ impl TeleState {
         if !self.live(now) || !Self::fresh(pos_at, now) {
             return None;
         }
-        let att = self
+        // Not a number, and so no horizon: nobody has said how it leans.
+        let (roll, pitch) = self
             .att
             .as_ref()
             .filter(|(_, a)| Self::fresh(a, now))
-            .map(|(a, _)| a.clone())
-            .unwrap_or(apm::ATTITUDE_DATA {
-                time_boot_ms: 0,
-                roll: 0.0,
-                pitch: 0.0,
-                yaw: 0.0,
-                rollspeed: 0.0,
-                pitchspeed: 0.0,
-                yawspeed: 0.0,
+            .map_or((f64::NAN, f64::NAN), |(a, _)| {
+                (a.roll.into(), a.pitch.into())
             });
         let gps = self
             .gps
@@ -407,8 +401,8 @@ impl TeleState {
             vgy: pos.vy as f64 / 100.0,
             // vgz NED (abajo positivo) igual que el Neo → vertical_speed_ms lo niega.
             vgz: pos.vz as f64 / 100.0,
-            pitch: f64::from(att.pitch).to_degrees(),
-            roll: f64::from(att.roll).to_degrees(),
+            pitch: pitch.to_degrees(),
+            roll: roll.to_degrees(),
             yaw: self.heading(now).unwrap_or(0.),
             sats,
             ultrasonic_m: None,
@@ -2544,7 +2538,9 @@ fn publish(
     };
     let flying = live && tele.motors_running(osd.as_ref());
     let home = published_home(tele, live);
+    let pad = shared.gamepad.read_full().is_some();
     let mut s = crate::sync::lock(&shared.snapshot);
+    s.pad_connected = pad;
     s.dry = dry;
     s.awaiting_neutral = !dry && !neutral_open;
     s.serial_hex = tele
@@ -5067,6 +5063,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(30));
         }
         assert!(session.snapshot().dry, "sin mando debe volver a SEGURO");
+        assert!(!session.snapshot().pad_connected);
         assert_eq!(
             vehicle.observed.manual.load(Ordering::SeqCst),
             0,
@@ -5098,6 +5095,7 @@ mod tests {
             assert!(Instant::now() < deadline, "sin telemetría para despegar");
             std::thread::sleep(Duration::from_millis(30));
         }
+        assert!(session.snapshot().pad_connected, "the app asks for one");
         assert!(
             session.request_takeoff(),
             "{}",
@@ -5790,6 +5788,18 @@ mod tests {
             now,
         );
         tele
+    }
+
+    #[test]
+    fn an_attitude_nobody_sent_is_not_a_level_one() {
+        let now = Instant::now();
+        let mut tele = grounded_tele(0, now);
+        let osd = osd_at(&tele, now);
+        assert!(osd.roll.is_nan() && osd.pitch.is_nan());
+        let att = apm::MavMessage::ATTITUDE(Default::default());
+        ingest(&mut tele, &att, now);
+        let osd = osd_at(&tele, now);
+        assert_eq!((osd.roll, osd.pitch), (0., 0.));
     }
 
     #[test]

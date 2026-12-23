@@ -37,7 +37,7 @@ function heights(): number[] {
 const ground = has('ground')
 const off = has('off')
 const lost = has('lost')
-const whoop = has('whoop')
+const whoop = has('whoop') || has('elrs')
 const mav = has('mav')
 /** These links bring no picture of their own: it comes through HDMI, if at all. */
 const pilotOnly = whoop || mav
@@ -253,10 +253,12 @@ export const state: Slices = {
         ],
       },
   around: {
-    wind: { text: '3 m/s', from: 315, tone: 'ok' },
-    zone: has('zone')
-      ? { text: 'Zona publicada', tone: 'danger' }
-      : { text: 'Zona sin comprobar', tone: 'idle' },
+    wind: { text: '3 m/s', from: 315, aloft: null, tone: 'ok' },
+    zone: has('oldzone')
+      ? { text: 'Zona publicada · hace 45 días', tone: 'warn' }
+      : has('zone')
+        ? { text: 'Zona publicada', tone: 'danger' }
+        : { text: 'Zona sin comprobar', tone: 'idle' },
   },
   practice: whoop
     ? null

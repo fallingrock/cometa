@@ -543,7 +543,7 @@ pub fn track(app: &mut CometaApp) {
         alt_m: o.map_or(0., |o| o.height_m),
         heading_deg: s.heading_deg,
         speed_ms: s.speed_ms,
-        battery: s.batt.map(|b| b.soc),
+        battery: s.battery_percent(),
         sats: o.map_or(0, |o| o.sats),
         home: home(s),
         pilot: app.tracker.pilot.precise().map(|f| f.point()),

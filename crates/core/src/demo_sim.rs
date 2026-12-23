@@ -459,7 +459,6 @@ pub struct Sim {
     gohome_state: u8,
     batt_cancel_soc: Option<f64>,
     geo_cancelled: bool,
-    geo_warned: Option<f64>,
     ceiling_warned: bool,
     flew: bool,
     channels: [u16; 4],
@@ -536,7 +535,6 @@ impl Sim {
             gohome_state: 0,
             batt_cancel_soc: None,
             geo_cancelled: false,
-            geo_warned: None,
             ceiling_warned: false,
             flew: flying,
             channels: start.last_sticks,
@@ -1159,25 +1157,21 @@ impl Sim {
             notes.push(Note::warn("Aterrizando · Batería baja"));
             return;
         }
-        if !self.gps {
-            return; // no home point: no geofence (as in the engine)
-        }
+        // Height is watched always; distance needs GPS and a home point (as in the engine).
+        // The app says the way back; here only the landing the pilot asked for.
         let [e, n, up] = self.pos;
-        let dist = e.hypot(n);
+        let gps = self.gps;
         let alt_max = cfg.geofence_alt_m.clamp(10.0, 120.0);
         let dist_max = cfg.geofence_dist_m.clamp(10.0, 200.0);
+        let over = |by: f64| up > alt_max * by || (gps && e.hypot(n) > dist_max * by);
+        if !over(1.0) {
+            self.geo_cancelled = false;
+        }
         // A return to home is already the way back: the fence only watches the pilot.
-        if self.phase == Phase::Flying && (up > alt_max || dist > dist_max) {
-            if self.geo_warned.is_none_or(|t| self.time - t >= 8.0) {
-                self.geo_warned = Some(self.time);
-                notes.push(Note::warn("Fuera de la geocerca · Vuelve hacia casa"));
-            }
-            let far = up > alt_max * 1.2 || dist > dist_max * 1.2;
-            if cfg.geofence_land && far && !self.geo_cancelled {
-                self.geo_cancelled = true;
-                self.start_landing(Reason::Geofence);
-                notes.push(Note::warn("Aterrizando · Fuera de la geocerca"));
-            }
+        if cfg.geofence_land && self.phase == Phase::Flying && over(1.2) && !self.geo_cancelled {
+            self.geo_cancelled = true;
+            self.start_landing(Reason::Geofence);
+            notes.push(Note::warn("Aterrizando · Fuera de la geocerca"));
         }
     }
 
@@ -2921,13 +2915,12 @@ mod tests {
     }
 
     #[test]
-    fn geofence_warns_and_lands_when_asked() {
+    fn geofence_lands_when_asked() {
         let mut sim = Sim::new(&demo_snapshot());
         let mut c = cfg();
         c.geofence_land = true;
         c.geofence_alt_m = 20.0;
         let notes = fly(&mut sim, 6.0, &sticks(0.0, 0.0, 1.0, 0.0), &c);
-        assert!(notes.contains(&Note::warn("Fuera de la geocerca · Vuelve hacia casa")));
         assert!(notes.contains(&Note::warn("Aterrizando · Fuera de la geocerca")));
         assert_eq!(sim.phase(), Phase::Landing);
     }

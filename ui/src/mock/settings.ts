@@ -63,7 +63,7 @@ const wizardStep = () => {
     name: has('long') ? LONG : 'TX16S Joystick',
     prompt:
       step === 0
-        ? 'Mueve las dos palancas en círculo hasta los topes y suéltalas'
+        ? 'Mueve las dos palancas en círculo hasta los topes y suéltalas. Si el gas no tiene muelle, déjalo abajo.'
         : step === 13
           ? 'Prueba las palancas y los controles antes de guardar'
           : 'Aterrizar',
@@ -84,7 +84,6 @@ export const slices = {
       gain: 0.6,
       expo: 0.2,
       deadzone: 0.08,
-      hover_throttle: 0.35,
       mode: 2,
       invert_throttle: false,
       invert_yaw: false,
@@ -121,7 +120,6 @@ export const slices = {
       gain: [0.1, 1, 0.05],
       expo: [0, 0.6, 0.05],
       deadzone: [0.03, 0.25, 0.01],
-      hover_throttle: [0.15, 0.7, 0.01],
       batt_land_soc: [5, 40, 1],
       geofence_alt_m: [10, 120, 5],
       geofence_dist_m: [10, 200, 5],
@@ -134,7 +132,6 @@ export const slices = {
   },
   flight_setup: {
     curve,
-    elrs: has('elrs'),
     axes: ['throttle', 'yaw', 'pitch', 'roll'],
     profiles: [
       profile('primer-vuelo', { name: 'Primer vuelo', gain: 0.4, height: 30, distance: 30 }),
@@ -146,6 +143,7 @@ export const slices = {
           ? Array.from({ length: 8 }, (_, i) => profile(`Mío ${i + 1}`, { own: true }))
           : [profile(has('long') ? LONG : 'Mi campo', { own: true })]),
     ],
+    own_rates: has('mav') || has('acro'),
     demo: has('sim'),
   },
   safety: {
@@ -164,11 +162,8 @@ export const slices = {
   video_setup: {
     parts: PARTS.map(([id, name, x, y]) => ({ id, name, x, y, on: id !== 'speed' })),
     dual: false,
-    recording: false,
     csv: false,
     drops: has('quiet') ? null : { original: 0, queue: 3, waiting: 12, replaced: 41 },
-    elrs: has('elrs'),
-    external: has('elrs'),
     viewer: act(
       'Ver a pantalla completa',
       !has('quiet'),
@@ -202,7 +197,6 @@ export const slices = {
   pad: {
     source: 'pad',
     switch: has('linked') ? 'Centra las palancas para cambiarlo' : null,
-    elrs: has('elrs'),
     axes: ['throttle', 'yaw', 'pitch', 'roll'],
     pads: has('nopad')
       ? []
@@ -214,6 +208,7 @@ export const slices = {
     linked: has('linked') ? 'Desconecta el dron para cambiarlo' : null,
     steam: has('steam') ? 'Steam' : null,
     mute: has('mute'),
+    windows: has('windows'),
     can_wizard: act(
       'Enseñarle mi mando',
       !has('nopad') && !has('linked'),

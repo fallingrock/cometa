@@ -157,6 +157,8 @@ pub struct Snapshot {
     pub gps_streak_s: u32,
     pub osd: Option<Osd>,
     pub batt: Option<Battery>,
+    /// ELRS: the flight controller has sent a percentage other than zero.
+    pub percent_seen: bool,
     pub gimbal: Option<GimbalPos>,
     pub home: Option<HomePoint>,
     pub fc_ack: Option<(u8, Instant)>,
@@ -232,6 +234,7 @@ impl Default for Snapshot {
             back_hold: 0.0,
             osd: None,
             batt: None,
+            percent_seen: false,
             gimbal: None,
             home: None,
             fc_ack: None,
@@ -353,6 +356,13 @@ impl Snapshot {
 
     pub fn fc_ready_to_arm(&self) -> bool {
         self.betaflight_mode().is_some_and(|mode| mode.can_arm())
+    }
+
+    /// None too over ELRS when the flight controller does not work it out: it says 0 %
+    /// from the start. A battery that runs down to 0 has said another figure before.
+    pub fn battery_percent(&self) -> Option<u8> {
+        let soc = self.batt?.soc;
+        (soc > 0 || self.method != "crsf" || self.percent_seen).then_some(soc)
     }
 
     /// Only Neo reports battery freshness separately from the control link.
@@ -4236,6 +4246,7 @@ impl Engine {
             back_hold: self.st.back_hold,
             osd: osd.clone(),
             batt: self.st.batt,
+            percent_seen: false,
             gimbal: self.st.gimbal,
             home,
             fc_ack: self.st.fc_ack,

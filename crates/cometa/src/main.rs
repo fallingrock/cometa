@@ -431,8 +431,8 @@ fn run_headless(
             last_print = Instant::now();
             if let Some(s) = controller.snapshot() {
                 let batt = s
-                    .batt
-                    .map(|b| format!("{}%", b.soc))
+                    .battery_percent()
+                    .map(|soc| format!("{soc}%"))
                     .unwrap_or_else(|| "—".into());
                 let alt = s
                     .osd

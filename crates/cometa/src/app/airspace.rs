@@ -20,7 +20,7 @@ pub(crate) const ZONE: Zone = Zone {
 };
 
 /// Older than this, the zones are worth downloading again.
-const ZONES_OLD_DAYS: i64 = 30;
+pub(crate) const ZONES_OLD_DAYS: i64 = 30;
 
 fn zones(app: &CometaApp) -> Value {
     let enaire = &app.missions.map.enaire;

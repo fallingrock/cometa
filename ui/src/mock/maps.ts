@@ -122,7 +122,15 @@ const here: Here | null = has('here')
           },
       wind: has('nodata')
         ? { wind: null, why: 'El tiempo está desactivado' }
-        : { wind: { text: '3 m/s, racha 6', from: 315, tone: 'ok' }, why: null },
+        : {
+            wind: {
+              text: '3 m/s, racha 6',
+              from: 315,
+              aloft: 'A 80 m: 4,5 m/s · a 120 m: 5,2 m/s',
+              tone: 'ok',
+            },
+            why: null,
+          },
     }
   : null
 
@@ -218,7 +226,14 @@ const airspace: Airspace = {
   },
   weather: {
     demo: false,
-    wind: has('noplace') ? null : { text: '9 m/s', from: 315, tone: has('old') ? 'warn' : 'ok' },
+    wind: has('noplace')
+      ? null
+      : {
+          text: '9 m/s',
+          from: 315,
+          aloft: 'A 80 m: 10,4 m/s · a 120 m: 11 m/s',
+          tone: has('old') ? 'warn' : 'ok',
+        },
     loading: false,
     error: null,
     place: 'Tu ubicación',

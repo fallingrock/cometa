@@ -1,6 +1,6 @@
 //! Two local video tracks and one timestamped metadata stream. Never wait for
 //! an encoder on the UI thread. Congestion drops a pair, not a single track.
-use crate::{app::CometaApp, layout::*};
+use crate::{app::CometaApp, format::needs_hdmi, layout::*};
 use ab_glyph::{Font, FontRef, ScaleFont};
 use cometa_core::{
     flight::AltitudeReference,
@@ -89,14 +89,15 @@ pub fn fix(s: &Snapshot) -> Option<[f64; 2]> {
 }
 
 /// One policy for the journal, the picture and both recorded tracks. An
-/// external capture and a simultaneous Wi-Fi session may be different flights.
+/// external capture and a simultaneous Wi-Fi session may be different flights;
+/// a link with no picture of its own is the aircraft that HDMI shows.
 pub(crate) fn reading(s: &Snapshot, external: bool, time: f64) -> crate::mission::Sample {
     let crsf = s.method == "crsf";
     let mut sample = crate::mission::Sample {
         time,
         ..Default::default()
     };
-    if s.stage != Stage::Live || (external && !crsf) {
+    if s.stage != Stage::Live || (external && !needs_hdmi(s)) {
         return sample;
     }
     let age = recording_age_s(s);
@@ -106,7 +107,7 @@ pub(crate) fn reading(s: &Snapshot, external: bool, time: f64) -> crate::mission
     }
     let gps_current = current_measurement(s.gps_age_s);
     let battery = s.batt.filter(|_| current_measurement(s.battery_age_s));
-    sample.battery = battery.map(|b| b.soc as f64);
+    sample.battery = battery.and(s.battery_percent()).map(f64::from);
     sample.batt_mv = battery.map(|b| b.voltage_mv as f64);
     sample.gps = fix(s).filter(|_| gps_current);
     sample.sats = s.osd.as_ref().filter(|_| gps_current).map(|o| o.sats);
@@ -143,7 +144,7 @@ pub(crate) struct FrameReading {
 fn picture_reading(s: &Snapshot, external: bool, lag_s: f64) -> Option<FrameReading> {
     let mut sample = reading(s, external, 0.);
     let crsf = s.method == "crsf";
-    let related = s.stage == Stage::Live && (!external || crsf);
+    let related = s.stage == Stage::Live && (!external || needs_hdmi(s));
     let known_at_frame = |age: Option<f64>| {
         lag_s <= FRAME_SKEW_S
             || age.is_some_and(|age| age.is_finite() && age + FRAME_SKEW_S >= lag_s)
@@ -184,7 +185,8 @@ fn picture_reading(s: &Snapshot, external: bool, lag_s: f64) -> Option<FrameRead
                     || s.osd_age_s
                         .is_some_and(|age| current_measurement(Some(age))))
         })
-        .map(|o| (o.roll, o.pitch));
+        .map(|o| (o.roll, o.pitch))
+        .filter(|(roll, pitch)| roll.is_finite() && pitch.is_finite());
     sample.link_age_ms = rx_age_s
         .into_iter()
         .chain(osd_age_s)
@@ -872,6 +874,19 @@ mod tests {
         let other = reading(&s, true, 13.);
         assert!(other.gps.is_none() && other.sats.is_none());
         assert_eq!((other.battery, other.yaw), (Some(100.), None));
+    }
+
+    #[test]
+    fn a_mavlink_flight_filmed_over_hdmi_keeps_its_readings() {
+        let mut s = cometa_core::demo::demo_snapshot();
+        s.method = "mavlink".into();
+        let alone = reading(&s, false, 12.);
+        assert!(alone.gps.is_some() && alone.altitude.is_some() && alone.battery.is_some());
+        assert_eq!(reading(&s, true, 12.), alone);
+        assert!(picture_reading(&s, true, 0.).unwrap().attitude.is_some());
+        // Position without attitude: no horizon rather than a level one.
+        s.osd.as_mut().unwrap().roll = f64::NAN;
+        assert_eq!(picture_reading(&s, true, 0.).unwrap().attitude, None);
     }
 
     #[test]

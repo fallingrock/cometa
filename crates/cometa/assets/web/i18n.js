@@ -196,7 +196,7 @@
     'Apagado': 'Off',
     'Sin comprobar': 'Unchecked',
     'Enlace activo': 'Link active',
-    'En tierra': 'On the ground',
+    'Sin enlace con el dron': 'No link to the drone',
     'Cabina en vivo': 'Live cockpit',
     'solo lectura': 'read only',
     'Enlace': 'Link',

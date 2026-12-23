@@ -23,7 +23,6 @@ const FIND: Record<SettingsPage, Find[]> = {
     { id: 'gain', title: msg('Velocidad máxima'), words: msg('ganancia sensibilidad rapidez') },
     { id: 'expo', title: msg('Suavidad en el centro'), words: msg('expo curva suave') },
     { id: 'deadzone', title: msg('Zona muerta'), words: msg('palanca deriva holgura') },
-    { id: 'hover_throttle', title: msg('Gas al soltar'), words: msg('acelerador estacionario') },
     { id: 'mode', title: msg('Modo de las palancas'), words: msg('mando mapeo izquierda derecha') },
     { id: 'invert_throttle', title: msg('Invertir el gas') },
     { id: 'invert_yaw', title: msg('Invertir el giro'), words: msg('guiñada') },

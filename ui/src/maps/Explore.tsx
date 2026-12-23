@@ -252,7 +252,7 @@ function Sheet({ here }: { here: Here }) {
           )}
         </div>
         <div>
-          <dt class="text-paper-2 text-sm">{t('Viento')}</dt>
+          <dt class="text-paper-2 text-sm">{t('Viento a 10 m')}</dt>
           {wind.wind ? (
             <dd
               class={cx(
@@ -270,6 +270,7 @@ function Sheet({ here }: { here: Here }) {
           ) : (
             <dd class="pt-1 text-paper-3 text-sm">{wind.why}</dd>
           )}
+          {wind.wind?.aloft && <dd class="pt-1 text-paper-3 text-sm">{wind.wind.aloft}</dd>}
         </div>
       </dl>
       <Zones zones={here.zones} />

@@ -45,6 +45,39 @@ pub fn in_link(stage: Stage) -> bool {
     LINK_STAGES.contains(&stage)
 }
 
+/// ELRS and MAVLink bring no picture. With one of them, HDMI shows that same aircraft.
+pub fn needs_hdmi(s: &Snapshot) -> bool {
+    matches!(s.method.as_str(), "crsf" | "mavlink")
+}
+
+/// The motors run. A MAVLink vehicle lost in flight sends nothing to say so:
+/// it flies until it is heard again.
+pub fn flying(s: &Snapshot) -> bool {
+    s.motors_running() || (s.method == "mavlink" && s.flew_this_session)
+}
+
+/// An ELRS aircraft under control that has stopped answering.
+pub fn elrs_lost(s: &Snapshot) -> bool {
+    s.method == "crsf" && !s.dry && (s.stage != Stage::Live || s.link_health.is_none())
+}
+
+/// What brings it back inside the geofence, once past one of its limits. ELRS says neither
+/// its height over the take-off nor where home is. With the safety on, or on its way home,
+/// there is nothing to ask of the pilot.
+pub fn back_inside(s: &Snapshot, settings: &Settings) -> Option<String> {
+    let osd = s.osd.as_ref()?;
+    let returns =
+        osd.flyc_state_name() == "GoHome" || s.fc_mode.as_deref() == Some("Volviendo a casa");
+    if !flying(s) || s.dry || s.method == "crsf" || returns {
+        return None;
+    }
+    let (far, high) = (settings.geofence_dist_m, settings.geofence_alt_m);
+    if s.dist_home_m.is_some_and(|d| d > far) {
+        return Some(fill("Vuelve a menos de ~ m de casa.", &[&far]));
+    }
+    (osd.height_m > high).then(|| fill("Baja a menos de ~ m.", &[&high]))
+}
+
 /// Guía de recuperación de arranque en frío (a los 6 s sin control).
 pub fn cold_recovery_required(snap: Option<&Snapshot>) -> bool {
     let Some(s) = snap else { return false };
@@ -83,16 +116,14 @@ impl Warning {
 }
 
 /// Central notice, by priority.
-pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<Warning> {
+pub fn warning_message(snap: Option<&Snapshot>, settings: &Settings) -> Option<Warning> {
     let s = snap?;
     let warn = |title: &str, detail: &str| Some(Warning::new(Tone::Warn, title, detail));
-    if s.method == "crsf" && !s.dry && (s.stage != Stage::Live || s.link_health.is_none()) {
+    if elrs_lost(s) {
         let detail = t("El control sigue activo, pero no llega confirmación.");
         return Some(Warning::new(Tone::Danger, t("Sin telemetría del dron"), detail).lost());
     }
-    let soc = s.batt.map(|b| b.soc).unwrap_or(100);
-    // A MAVLink vehicle may fly without saying where it is.
-    let flying = s.motors_running() || (s.method == "mavlink" && s.flew_this_session);
+    let flying = flying(s);
     let sats = s.osd.as_ref().map(|o| o.sats as i32);
     let age = s.link_age_s.unwrap_or(0.0);
     if s.stage == Stage::Live && age > 4.0 {
@@ -157,9 +188,12 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<War
             t("Déjalo en neutro un momento para activar los mandos."),
         ));
     }
-    if s.batt.is_some() && soc <= batt_land_soc.saturating_add(if flying { 15 } else { 5 }) {
-        let urgent = soc <= batt_land_soc.saturating_add(5);
-        return Some(Warning::new(
+    let near = |soc: u8, margin| soc <= settings.batt_land_soc.saturating_add(margin);
+    let soc = s.battery_percent();
+    let urgent = soc.is_some_and(|soc| near(soc, 5));
+    let low = soc.filter(|&soc| near(soc, if flying { 15 } else { 5 }));
+    let battery = low.map(|soc| {
+        Warning::new(
             if urgent { Tone::Danger } else { Tone::Warn },
             fill("Batería al ~ %", &[&soc]),
             match (flying, urgent) {
@@ -167,7 +201,14 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<War
                 (true, true) => t("Aterriza ya."),
                 (true, false) => t("Ve pensando en volver."),
             },
-        ));
+        )
+    });
+    let outside = back_inside(s, settings)
+        .map(|way| Warning::new(Tone::Warn, t("Fuera de la geocerca"), way));
+    // Only a battery about to run out matters more than the way back.
+    let first = if urgent { battery } else { outside.or(battery) };
+    if first.is_some() {
+        return first;
     }
     if let Some(sats) = sats.filter(|&sats| flying && sats < 6) {
         return Some(Warning::new(
@@ -538,6 +579,11 @@ mod tests {
         list.iter().copied().collect()
     }
 
+    /// The central notice with the settings of a fresh install.
+    fn notice(s: &Snapshot) -> Option<Warning> {
+        warning_message(Some(s), &Settings::default())
+    }
+
     /// What stops a takeoff with the settings of a fresh install.
     fn preflight_block(s: &Snapshot) -> Option<String> {
         preflight_block_with_options(s, false, &Settings::default())
@@ -598,7 +644,7 @@ mod tests {
         let mut payload = [0u8; 39];
         payload[38] = 0x2D; // GPS desconectado
         snap.osd = decode_osd(&payload);
-        let warning = warning_message(Some(&snap), 12).unwrap();
+        let warning = notice(&snap).unwrap();
         assert_eq!(warning.title, "No puede despegar");
         assert!(
             warning.detail.starts_with("GPS desconectado"),
@@ -608,14 +654,14 @@ mod tests {
         // Sin enlace manda el aviso de enlace perdido.
         let mut lost_snap = snap;
         lost_snap.link_age_s = Some(9.0);
-        let warning = warning_message(Some(&lost_snap), 12).unwrap();
+        let warning = notice(&lost_snap).unwrap();
         assert_eq!(warning.title, "Sin datos desde hace 9 s");
         assert!(warning.lost);
         // Interbloqueo de neutral nombra lo que hay que soltar.
         let mut neutral = demo_snapshot();
         neutral.awaiting_neutral = true;
         neutral.neutral_culprit = "suelta B".into();
-        let warning = warning_message(Some(&neutral), 12).unwrap();
+        let warning = notice(&neutral).unwrap();
         assert_eq!(warning.title, "Suelta B");
     }
 
@@ -625,7 +671,7 @@ mod tests {
         snap.batt.as_mut().unwrap().soc = 20;
         snap.osd.as_mut().unwrap().sats = 3;
         let warning = |snap: &Snapshot| {
-            let found = warning_message(Some(snap), 12).unwrap();
+            let found = notice(snap).unwrap();
             (found.title, found.detail, found.tone)
         };
         let expected = |title: &str, detail: &str, tone| (title.into(), detail.into(), tone);
@@ -646,7 +692,7 @@ mod tests {
             expected("Batería al 16 %", "Carga antes de volar.", Tone::Danger)
         );
         snap.batt.as_mut().unwrap().soc = 20;
-        assert!(warning_message(Some(&snap), 12).is_none_or(|w| !w.title.contains("Batería")));
+        assert!(notice(&snap).is_none_or(|w| !w.title.contains("Batería")));
         snap.osd.as_mut().unwrap().motor_on = true;
         snap.batt.as_mut().unwrap().soc = 80;
         assert_eq!(warning(&snap).0, "GPS débil: 3 satélites");
@@ -670,17 +716,17 @@ mod tests {
     fn watching_a_mavlink_vehicle_fly_is_no_reason_to_land_it() {
         let mut s = demo_snapshot();
         s.dry = true;
-        let title = warning_message(Some(&s), 12).unwrap().title;
+        let title = notice(&s).unwrap().title;
         assert_eq!(title, "Seguro activo con los motores en marcha");
         s.method = "mavlink".into();
-        assert_eq!(warning_message(Some(&s), 12), None);
+        assert_eq!(notice(&s), None);
     }
 
     #[test]
     fn a_mavlink_pilot_is_told_what_the_sticks_do_and_when_the_battery_is_low() {
         let mut s = demo_snapshot();
         s.method = "mavlink".into();
-        let told = |s: &Snapshot| warning_message(Some(s), 12).map(|w| (w.title, w.detail));
+        let told = |s: &Snapshot| notice(s).map(|w| (w.title, w.detail));
         assert_eq!(told(&s), None);
         (s.taking_off, s.pad_connected) = (true, false);
         assert_eq!(told(&s).unwrap().0, "Despegando");
@@ -710,6 +756,60 @@ mod tests {
     }
 
     #[test]
+    fn outside_the_geofence_the_way_back_is_said_until_the_battery_presses() {
+        let mut s = demo_snapshot();
+        let told = |s: &Snapshot| notice(s).map(|w| (w.title, w.detail));
+        assert_eq!(told(&s), None);
+        s.osd.as_mut().unwrap().height_m = 61.;
+        let (title, way) = told(&s).unwrap();
+        assert_eq!(
+            (&title[..], &way[..]),
+            ("Fuera de la geocerca", "Baja a menos de 60 m.")
+        );
+        // From far away the first thing is to come back, and it needs a point of home.
+        s.dist_home_m = Some(61.);
+        assert_eq!(told(&s).unwrap().1, "Vuelve a menos de 60 m de casa.");
+        s.batt.as_mut().unwrap().soc = 25;
+        assert_eq!(told(&s).unwrap().0, title);
+        s.batt.as_mut().unwrap().soc = 17;
+        assert_eq!(told(&s).unwrap().0, "Batería al 17 %");
+        s.batt = demo_snapshot().batt;
+        // On its way home, or with nobody flying it from here, there is nothing to ask.
+        let outside = |s: &Snapshot| back_inside(s, &Settings::default()).is_some();
+        s.method = "mavlink".into();
+        assert!(outside(&s));
+        s.fc_mode = Some("Volviendo a casa".into());
+        assert!(!outside(&s));
+        (s.fc_mode, s.dry) = (None, true);
+        assert!(!outside(&s));
+        // Over ELRS that height is the one over the sea.
+        (s.method, s.dry) = ("crsf".into(), false);
+        assert!(!outside(&s));
+    }
+
+    #[test]
+    fn a_battery_with_no_percentage_is_not_an_empty_one() {
+        let mut s = demo_snapshot();
+        s.method = "crsf".into();
+        s.link_health = Some(cometa_core::link_health::LinkHealth::evaluate(
+            Some(0.1),
+            None,
+            None,
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+        ));
+        s.batt.as_mut().unwrap().soc = 0;
+        assert_eq!(notice(&s), None);
+        s.percent_seen = true;
+        assert_eq!(notice(&s).unwrap().title, "Batería al 0 %");
+    }
+
+    #[test]
     fn elrs_status_never_advertises_wifi_recovery() {
         let mut s = Snapshot {
             method: "crsf".into(),
@@ -718,9 +818,9 @@ mod tests {
             ..Default::default()
         };
         s.dry = false;
-        assert!(warning_message(Some(&s), 20).unwrap().lost);
+        assert!(notice(&s).unwrap().lost);
         s.dry = true;
-        assert!(warning_message(Some(&s), 20).is_none_or(|w| !w.lost));
+        assert!(notice(&s).is_none_or(|w| !w.lost));
         s.stage = Stage::Live;
         assert!(!cold_recovery_required(Some(&s)));
     }

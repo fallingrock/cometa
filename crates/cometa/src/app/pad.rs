@@ -103,7 +103,6 @@ fn pad(app: &mut CometaApp) -> Value {
             InputSource::Keyboard => "keyboard",
         },
         "switch": app.input_switch_block().map(text),
-        "elrs": app.is_elrs(),
         "axes": stick_axes(app),
         "pads": pads.iter().map(|p| json!({
             "slot": p.slot,
@@ -114,6 +113,7 @@ fn pad(app: &mut CometaApp) -> Value {
         "linked": why_linked,
         "steam": (!app.pad_hogs.is_empty()).then(|| app.pad_hogs.join(", ")),
         "mute": app.pad_mute,
+        "windows": cfg!(windows),
         "can_wizard": act(&text("Enseñarle mi mando"), active.is_some() && !linked, why_linked_or(linked, active.is_some())),
         "check": check,
         "can_check": act(&text("Comprobar"),

@@ -96,7 +96,10 @@ export interface Here {
     | null
     | { data: false }
     | { data: true; title: string; tone: Tone; hits: ZoneHit[]; more: number; date: string | null }
-  wind: { wind: { text: string; from: number | null; tone: Tone } | null; why: string | null }
+  wind: {
+    wind: { text: string; from: number | null; aloft: string | null; tone: Tone } | null
+    why: string | null
+  }
 }
 
 export interface Airspace {
@@ -126,7 +129,7 @@ export interface Airspace {
   }
   weather: {
     demo: boolean
-    wind: { text: string; from: number | null; tone: Tone } | null
+    wind: { text: string; from: number | null; aloft: string | null; tone: Tone } | null
     loading: boolean
     error: string | null
     place: string | null

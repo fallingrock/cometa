@@ -228,7 +228,9 @@ function More({ flights, onClose }: { flights: Flights; onClose: () => void }) {
         <div class="min-w-0 flex-1">
           <div class="font-medium">{t('Registro de vuelos')}</div>
           <p class="text-paper-2 text-sm">
-            {t('Altura, batería, posición y enlace de cada vuelo, en este equipo')}
+            {t(
+              'Altura, batería, posición y enlace de cada vuelo, en este equipo. Con ELRS no se guarda la altura.',
+            )}
           </p>
         </div>
         <Switch

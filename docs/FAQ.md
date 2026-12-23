@@ -28,7 +28,7 @@ El motivo sale en la cabina. Revisa el seguro, las palancas centradas, la bater�
 
 ### ¿Puedo volar sin GPS?
 
-Sí, pero Cometa pide confirmación en cada despegue, también al volver a subir, y no la guarda. Sin GPS el dron no vuelve solo y la geocerca no protege. El botón **Y** del mando no lo confirma: usa el botón de la pantalla. Por defecto espera 12 satélites durante 10 s; se cambia en **Ajustes › Seguridad**.
+Sí, pero Cometa pide confirmación en cada despegue, también al volver a subir, y no la guarda. Sin GPS el dron no vuelve solo y no se vigila la distancia. El botón **Y** del mando no lo confirma: usa el botón de la pantalla. Por defecto espera 12 satélites durante 10 s; se cambia en **Ajustes › Seguridad**.
 
 ## Mando y teclado
 

@@ -1,10 +1,10 @@
 import { useState } from 'preact/hooks'
-import { ask, useSlice } from '../bridge/client'
+import { ask, slice, useSlice } from '../bridge/client'
 import { Button, Field, Segmented } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Note, Row, Section } from '../kit/layout'
 import { Sure } from '../kit/overlay'
-import { cx, figure } from '../lib/format'
+import { figure } from '../lib/format'
 import { msg, t } from '../lib/t'
 import { at } from './curve'
 import { percent, Split } from './parts'
@@ -216,25 +216,33 @@ export default function Flight() {
   const live = useSlice('pad_live')?.pad ?? null
   if (!flight || !settings) return null
   const { mode, deadzone } = settings.values
+  const { source } = slice('flight').value
   return (
     <Split moment={<Curve flight={flight} live={live} dead={deadzone} />}>
-      <Section title={t('Respuesta')}>
-        <Amount of="gain" title={t('Velocidad máxima')} format={percent} />
-        <Amount of="expo" title={t('Suavidad en el centro')} format={percent} />
+      <Section
+        title={t('Respuesta')}
+        note={
+          flight.own_rates
+            ? source === 'sim'
+              ? t('Este Meteor75 del simulador vuela con sus propias velocidades.')
+              : t('Con MAVLink, la velocidad y la suavidad las decide el autopiloto.')
+            : source === 'elrs'
+              ? t('Con ELRS, el gas se queda donde está al centrar la palanca: la altura la llevas tú.')
+              : undefined
+        }
+      >
+        {!flight.own_rates && (
+          <>
+            <Amount of="gain" title={t('Velocidad máxima')} format={percent} />
+            <Amount of="expo" title={t('Suavidad en el centro')} format={percent} />
+          </>
+        )}
         <Amount
           of="deadzone"
           title={t('Zona muerta')}
           detail={t('Cuánto se mueve la palanca sin que pase nada.')}
           format={percent}
         />
-        {!flight.elrs && (
-          <Amount
-            of="hover_throttle"
-            title={t('Gas al soltar')}
-            detail={t('El gas con la palanca en el centro.')}
-            format={percent}
-          />
-        )}
       </Section>
       <Section title={t('Palancas')}>
         <Row
@@ -264,9 +272,11 @@ export default function Flight() {
         </div>
       )}
       <Profiles flight={flight} />
-      <p class={cx('pt-4 text-paper-3 text-sm', !flight.elrs && 'hidden')}>
-        {t('Con ELRS, el cambio de modo se aplica al volver a activar los mandos.')}
-      </p>
+      {(source === 'elrs' || source === 'mavlink') && (
+        <p class="pt-4 text-paper-3 text-sm">
+          {t('El modo y las inversiones se aplican al volver a activar los mandos.')}
+        </p>
+      )}
     </Split>
   )
 }

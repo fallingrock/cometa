@@ -1,4 +1,4 @@
-import { ask, useSlice } from '../bridge/client'
+import { ask, slice, useSlice } from '../bridge/client'
 import { Button, Switch } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Fact, Row, Section } from '../kit/layout'
@@ -92,6 +92,8 @@ export default function Video() {
   const settings = useSlice('settings')
   if (!video || !settings) return null
   const { drops } = video
+  const { source } = slice('flight').value
+  const bare = source === 'elrs' || source === 'mavlink'
   return (
     <Split moment={<Viewer video={video} shown={settings.values.hud} />}>
       <Section title={t('En la cabina')}>
@@ -129,16 +131,16 @@ export default function Video() {
           <Icon name="chevron-right" size={18} class="transition-transform group-open:rotate-90" />
           {t('Más opciones')}
         </summary>
-        {video.elrs && (
+        {bare && (
           <p class="pb-2 text-amber text-sm">
-            {t('Con ELRS no hay registro de red, grabación del dron ni CSV.')}
+            {t('Con este enlace no hay registro de red, grabación del dron ni CSV.')}
           </p>
         )}
         <Toggle
           of="capture_link"
           title={t('Registrar el tráfico de red')}
           detail={t('Todo lo que va y viene del dron, en un archivo pcap.')}
-          disabled={video.elrs}
+          disabled={bare}
         />
         <Row
           id="csv"
@@ -148,7 +150,7 @@ export default function Video() {
           <Switch
             label={t('Telemetría en CSV')}
             on={video.csv}
-            disabled={video.elrs}
+            disabled={bare}
             onChange={(on) => ask('video.csv', { on })}
           />
         </Row>

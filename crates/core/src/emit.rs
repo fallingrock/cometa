@@ -153,7 +153,6 @@ pub struct Request {
     pub height: u32,
     pub fps: u32,
     pub bitrate_kbps: u32,
-    pub hud: bool,
     pub max_retries: u32,
     pub backoff: Duration,
     pub force_rehearsal: bool,
@@ -177,7 +176,6 @@ impl Request {
             height: 360,
             fps: 30,
             bitrate_kbps: 2500,
-            hud: false,
             max_retries: 4,
             backoff: Duration::from_millis(200),
             force_rehearsal: false,
@@ -204,7 +202,6 @@ impl std::fmt::Debug for Request {
             .field("height", &self.height)
             .field("fps", &self.fps)
             .field("bitrate_kbps", &self.bitrate_kbps)
-            .field("hud", &self.hud)
             .field("force_rehearsal", &self.force_rehearsal)
             .field("pattern", &self.pattern)
             .finish()
@@ -311,23 +308,6 @@ pub fn backoff_delay(attempt: u32, floor: Duration) -> Duration {
     let shift = attempt.min(4);
     let ms = floor.as_millis().saturating_mul(1u128 << shift);
     Duration::from_millis(u64::try_from(ms.min(4_000)).unwrap_or(4_000))
-}
-
-pub fn compose_hud(rgb: &mut [u8], width: u32, height: u32) {
-    if width < 8 || height < 8 {
-        return;
-    }
-    let stride = width as usize;
-    for y in 2..8 {
-        for x in 2..8 {
-            let i = (y * stride + x) * 3;
-            if i + 2 < rgb.len() {
-                rgb[i] = 0;
-                rgb[i + 1] = 180;
-                rgb[i + 2] = 70;
-            }
-        }
-    }
 }
 
 /// Drop legacy stream credentials from a settings document. The key never
@@ -715,7 +695,6 @@ impl Handle {
             height,
             fps: req.fps,
             bitrate_kbps: req.bitrate_kbps,
-            hud: req.hud,
             max_retries: req.max_retries.min(8),
             backoff: Duration::from_millis(req.backoff.as_millis().clamp(10, 4_000) as u64),
             force_rehearsal: req.force_rehearsal,
@@ -871,7 +850,6 @@ struct Job {
     height: u32,
     fps: u32,
     bitrate_kbps: u32,
-    hud: bool,
     max_retries: u32,
     backoff: Duration,
     force_rehearsal: bool,
@@ -1040,11 +1018,7 @@ fn rehearse(job: &Job, shared: &Shared) {
     let mut index = 0u64;
     let mut next_at = Instant::now();
     while !shared.stop.load(Ordering::Relaxed) {
-        if let Some(mut frame) = next_frame(job, shared, &mut scratch, &mut index, &mut next_at) {
-            if job.hud {
-                compose_hud(&mut frame, job.width, job.height);
-            }
-        } else {
+        if next_frame(job, shared, &mut scratch, &mut index, &mut next_at).is_none() {
             thread::sleep(Duration::from_millis(10));
         }
     }
@@ -1334,10 +1308,7 @@ fn pump_cli(
             send_tag(conn, &tag, &shared.stop)?;
             publish_metrics(shared, conn, started);
         }
-        if let Some(mut frame) = next_frame(job, shared, &mut scratch, &mut index, &mut next_at) {
-            if job.hud {
-                compose_hud(&mut frame, job.width, job.height);
-            }
+        if let Some(frame) = next_frame(job, shared, &mut scratch, &mut index, &mut next_at) {
             stdin.write_all(&frame).map_err(|_| Fail::Cut)?;
         } else {
             thread::sleep(Duration::from_millis(5));
@@ -2138,10 +2109,7 @@ fn session_library(job: &Job, shared: &Shared) -> Result<(), Fail> {
         if let Err(err) = poll_conn(&mut conn, &shared.stop) {
             break Err(err);
         }
-        if let Some(mut frame) = next_frame(job, shared, &mut scratch, &mut index, &mut next_at) {
-            if job.hud {
-                compose_hud(&mut frame, job.width, job.height);
-            }
+        if let Some(frame) = next_frame(job, shared, &mut scratch, &mut index, &mut next_at) {
             let pts = next_pts(&mut last_pts, started.elapsed());
             if encode_frame(&mut enc, &mut mux, &frame, pts).is_err() {
                 break Err(Fail::Encoder);
@@ -2499,7 +2467,6 @@ mod tests {
         let text = format!("{req:?}");
         assert!(!text.contains(SECRET));
         assert!(text.contains("redacted"));
-        assert!(!req.hud);
         let err = Request::try_url(
             "rtmps://user:pilot-secret-value@127.0.0.1/live",
             SECRET,
@@ -2619,20 +2586,6 @@ mod tests {
         assert!(enqueue(&mut q, 2, vec![3]));
         assert_eq!(q.len(), 2);
         assert_eq!(q.front().unwrap(), &vec![2]);
-    }
-
-    #[test]
-    fn hud_is_off_unless_asked_and_does_not_allocate() {
-        let req = Request::loopback(1935, "live", SECRET, false);
-        assert!(!req.hud);
-        let mut px = vec![1u8; 16 * 16 * 3];
-        let before = px.clone();
-        if req.hud {
-            compose_hud(&mut px, 16, 16);
-        }
-        assert_eq!(px, before);
-        compose_hud(&mut px, 16, 16);
-        assert_ne!(px, before);
     }
 
     #[test]
@@ -2937,7 +2890,6 @@ mod tests {
         req.fps = 10;
         req.bitrate_kbps = 400;
         req.pattern = true;
-        req.hud = true;
         req.max_retries = 1;
         req.backoff = Duration::from_millis(30);
         let handle = match Handle::start(req) {
@@ -3086,7 +3038,6 @@ mod tests {
             height: 90,
             fps: 30,
             bitrate_kbps: 400,
-            hud: false,
             max_retries: 0,
             backoff: Duration::from_millis(10),
             force_rehearsal: false,

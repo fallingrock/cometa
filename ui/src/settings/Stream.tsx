@@ -1,8 +1,8 @@
 import { useState } from 'preact/hooks'
-import { ask, useSlice } from '../bridge/client'
+import { ask, slice, useSlice } from '../bridge/client'
 import { MAIN } from '../bridge/video'
 import { Video } from '../cockpit/Stage'
-import { Button, Field, Segmented, Select, Switch } from '../kit/controls'
+import { Button, Field, Segmented, Select } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Fact, Note } from '../kit/layout'
 import { Dialog } from '../kit/overlay'
@@ -81,14 +81,7 @@ function Quality({ of }: { of: State }) {
           onChange={(to) => ask('stream.rate', { to: Number(to) })}
         />
       </div>
-      <div class="flex items-center gap-3">
-        <span class="min-w-0 flex-1">{t('Datos del vuelo sobre la imagen')}</span>
-        <Switch
-          label={t('Datos del vuelo sobre la imagen')}
-          on={of.overlay}
-          onChange={(on) => ask('stream.overlay', { on })}
-        />
-      </div>
+      <p class="text-paper-2 text-sm">{t('La emisión va sin sonido: añádelo en el programa que recibe.')}</p>
     </>
   )
 }
@@ -241,6 +234,8 @@ function OnAir({ of }: { of: State }) {
 export default function Stream() {
   const of = useSlice('stream')
   if (!of) return null
+  const { source } = slice('flight').value
+  const hdmi = source === 'elrs' || source === 'mavlink'
   const onAir = of.step === 'live' || of.step === 'interrupted' || of.step === 'confirm'
   return (
     <section id="stream" class="flex flex-wrap items-start gap-8 pt-6 compact:gap-5 compact:pt-4">
@@ -252,7 +247,11 @@ export default function Stream() {
             <div class="absolute inset-0 grid content-center justify-items-center gap-2 p-6 text-center">
               <Icon name="scan-eye" size={32} class="text-paper-3" />
               <p class="font-medium">{t('No hay imagen que emitir')}</p>
-              <p class="max-w-prose text-paper-2 text-sm">{t('Conecta tu dron o abre el simulador.')}</p>
+              <p class="max-w-prose text-paper-2 text-sm">
+                {hdmi
+                  ? t('Este enlace no trae imagen. Abre una capturadora HDMI en Conexión.')
+                  : t('Conecta tu dron o abre el simulador.')}
+              </p>
             </div>
           )}
         </div>

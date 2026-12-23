@@ -72,7 +72,6 @@ pub struct Stream {
     step: Step,
     destination: Option<Destination>,
     /// The picture carries the flight data.
-    pub(crate) overlay: bool,
     pub(crate) size: usize,
     pub(crate) rate: usize,
     cuts: u32,
@@ -232,7 +231,6 @@ impl Stream {
         (req.width, req.height) = SIZES[self.size.min(2)];
         req.fps = 30;
         req.bitrate_kbps = RATES[self.rate.min(3)];
-        req.hud = self.overlay;
         let handle = cometa_core::emit::Handle::start(req).map_err(|e| e.code())?;
         self.disarm_emit();
         self.emit = Some(handle);

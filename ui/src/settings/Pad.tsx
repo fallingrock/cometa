@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { ask, useSlice } from '../bridge/client'
+import { ask, slice, useSlice } from '../bridge/client'
 import { Button, Segmented, Select } from '../kit/controls'
 import { Note, Row, Section } from '../kit/layout'
 import { Progress } from '../kit/lists'
@@ -129,7 +129,9 @@ function Assistant({ step, live }: { step: WizardStep; live: PadLive['pad'] }) {
           ? t('Ejes vistos: ~ de 4', step.seen)
           : done
             ? live
-              ? t('Lo que ves aquí es lo que entenderá Cometa.')
+              ? t(
+                  'Lo que ves aquí es lo que entenderá Cometa. Con el Neo, un gas sin muelle mantiene la altura a media carrera.',
+                )
               : null
             : step.control
               ? t('Si tu mando no lo tiene, omítelo.')
@@ -211,12 +213,24 @@ export default function Pad() {
             {t('Conéctalo por USB o Bluetooth. Mientras tanto puedes volar con el teclado.')}
           </Note>
         )}
+        {pad.windows && (
+          <Note tone="idle" title="Legion Go">
+            {t(
+              'Mantén Legion L + RB 1 s (modo X-input) y pon en OFF el interruptor FPS del mando derecho. Los botones traseros y la rueda no llegan a Cometa: asígnalos a teclas en Legion Space.',
+            )}
+          </Note>
+        )}
       </div>
       <Section title={t('Con qué vuelas')}>
         <Row
           id="input_source"
           title={t('Mando o teclado')}
-          detail={pad.switch ?? t('El teclado usa WASD y las flechas.')}
+          detail={
+            pad.switch ??
+            (pad.source === 'keyboard' && slice('flight').value.source !== 'sim'
+              ? t('El teclado usa WASD y las flechas. Los botones del mando no despegan ni aterrizan.')
+              : t('El teclado usa WASD y las flechas.'))
+          }
           tone={pad.switch ? 'warn' : undefined}
         >
           <Segmented

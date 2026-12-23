@@ -1253,6 +1253,7 @@ fn ingest(shared: &Arc<Shared>, pkt: &crsf::Packet) -> bool {
             // unsigned arithmetic. A depleted 1S pack can report 100% below
             // 3.30 V. Correct this impossible pair before HUD, logs or alerts.
             let invalid_full = pct == 100 && v <= 3.3;
+            s.percent_seen |= pct > 0;
             s.batt = Some(crate::flight::Battery {
                 voltage_mv: (v * 1000.0) as u32,
                 current_ma: (amps * 1000.0).round() as i32,
@@ -1407,8 +1408,10 @@ fn publish_crsf(
     (stats, telemetry): (Option<crsf::LinkStats>, &TelemetryAge),
 ) {
     let input_source = crate::sync::lock(&shared.controls).input_source;
+    let pad = shared.gamepad.read_full();
     let mut s = crate::sync::lock(&shared.snapshot);
     s.input_source = input_source;
+    s.pad_connected = pad.is_some();
     telemetry.expire(&mut s, now);
     s.link_health = None;
     s.land_ready = false;
@@ -1485,7 +1488,6 @@ fn publish_crsf(
         let c = crate::sync::lock(&shared.controls);
         (c.dry, c.control_mode, c.invert[0])
     };
-    let pad = shared.gamepad.read_full();
     s.land_ready = !dry
         && s.stage == Stage::Live
         && s.fc_armed() != Some(false)
@@ -1801,6 +1803,35 @@ mod tests {
             assert_eq!(b.soc, expected);
             assert_eq!(b.voltage_mv, u32::from(dv) * 100);
             assert_eq!(b.current_ma, 12700);
+        }
+    }
+
+    #[test]
+    fn a_percentage_never_sent_is_unknown_and_one_that_runs_out_is_zero() {
+        let s = session();
+        let hear = |dv, pct| {
+            assert!(ingest(
+                &s.shared,
+                &crsf::Packet {
+                    ftype: crsf::TYPE_BATTERY,
+                    payload: vec![0, dv, 0, 0, 0, 0, 0, pct],
+                }
+            ));
+            s.snapshot().battery_percent()
+        };
+        assert_eq!(hear(40, 0), None);
+        assert_eq!(hear(40, 60), Some(60));
+        assert_eq!(hear(35, 0), Some(0));
+    }
+
+    #[test]
+    fn the_pad_that_flies_is_published_as_connected() {
+        let pad = Arc::new(SimPad(std::sync::Mutex::new(centered_pad())));
+        for (s, connected) in [(session_with_pad(pad), true), (session(), false)] {
+            let (count, now) = (AtomicU64::new(0), Instant::now());
+            let telemetry = (None, &TelemetryAge::default());
+            publish_crsf(&s.shared, &count, &count, now, now, None, telemetry);
+            assert_eq!(s.snapshot().pad_connected, connected);
         }
     }
 

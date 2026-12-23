@@ -46,7 +46,11 @@ The cockpit, the menus, the maps and the simulator have been drawn again for sma
 - **MAVLink.** A live vehicle can leave Safe. Land and disarm are sent again until the vehicle accepts them, and **Land now** is sent at last. Losing the link in flight raises the alarm; if you ask to land then, the order waits up to 10 s for the link. Cometa asks an ArduPilot that keeps quiet for its data and shows heading, speed, distance, flight time and mode. Uploaded missions keep their first point and their speed. The home point no longer disappears after 60 s.
 - **MAVLink takeoff.** An ArduPilot refused to arm and a PX4 dragged itself along the ground. Now both climb to 2 m, and if the autopilot refuses, the cockpit says why. **Land** calls off a takeoff that has just been asked for. With the keyboard, Cometa asks first.
 - **MAVLink sticks.** Opening a menu or another window in flight left the drone without sticks and sent it home. Now they stay centred. When landing, let go of the sticks: they come back when you push them again. Turning safe mode on in flight still lets go of the drone, and now it says so.
-- **ELRS.** With GPS, the cockpit shows speed and course.
+- **MAVLink with HDMI.** The flight is saved with its position, height and battery, also while the capture card has no signal. The horizon is drawn over the picture and Vision places what it finds.
+- **MAVLink with a gamepad.** Take off was always blocked with "No gamepad". The stick mode and reversed axes changed in Settings now reach the drone when controls are enabled again.
+- **ELRS.** With GPS, the cockpit shows speed and course. Losing the link sounds an alarm. A battery percentage the controller never sent no longer counts as empty.
+- **Geofence.** Leaving it is said in the cockpit, with the way back, and sounds a warning. Before, with a real drone, it only went to the log.
+- **Settings.** Only the limits and responses that the connected link obeys are shown. "Throttle on release" is gone because no drone used it, and so is "Flight data on the picture" when streaming, which only painted a dot.
 - **DJI Neo.** A wrong Wi-Fi name no longer deletes the pairing. Disconnecting no longer freezes the window. A slow disk cannot hold up the flight.
 - **Gamepad.** If the interface stops responding, the gamepad still flies and lands.
 - **Your position.** The one worked out from the internet connection can be kilometers off. It still centers the map, but it is no longer drawn as you or used for distances.
@@ -105,7 +109,11 @@ La cabina, los menús, los mapas y el simulador se han dibujado de nuevo para pa
 - **MAVLink.** Un vehículo conectado puede salir de Seguro. Aterrizar y desarmar se reenvían hasta que el vehículo los acepta, y **Aterrizar ya** por fin se envía. Perder el enlace en vuelo da la alarma; si entonces pides aterrizar, la orden espera el enlace hasta 10 s. Cometa pide sus datos a un ArduPilot que calla y enseña rumbo, velocidad, distancia, tiempo de vuelo y modo. Las misiones subidas conservan su primer punto y su velocidad. El punto de casa ya no desaparece a los 60 s.
 - **Despegar por MAVLink.** Un ArduPilot se negaba a armar y un PX4 se arrastraba por el suelo. Ahora los dos suben a 2 m y, si el autopiloto se niega, la cabina dice por qué. **Aterrizar** anula un despegue recién pedido. Con el teclado, Cometa pregunta antes.
 - **Palancas por MAVLink.** Abrir un menú u otra ventana en vuelo dejaba al dron sin palancas y se iba a casa. Ahora siguen centradas. Al aterrizar, suelta las palancas: vuelven cuando empujas de nuevo. Poner el seguro en vuelo sigue soltando el dron, y ahora lo dice.
-- **ELRS.** Con GPS, la cabina enseña la velocidad y el rumbo.
+- **MAVLink con HDMI.** El vuelo se guarda con su posición, altura y batería, también mientras la capturadora no tiene señal. El horizonte sale sobre la imagen y Visión sitúa lo que encuentra.
+- **MAVLink con mando.** Despegar estaba siempre bloqueado con «Sin mando». El modo de las palancas y las inversiones que cambias en Ajustes llegan al dron al volver a activar los mandos.
+- **ELRS.** Con GPS, la cabina enseña la velocidad y el rumbo. Perder el enlace hace sonar la alarma. Un porcentaje de batería que la controladora no ha enviado nunca ya no cuenta como vacía.
+- **Geocerca.** Salirse se dice en la cabina, con cómo volver, y suena un aviso. Antes, con un dron de verdad, solo iba al registro.
+- **Ajustes.** Solo salen los límites y las respuestas que cumple el enlace conectado. Desaparece «Gas al soltar», porque ningún dron lo usaba, y «Datos del vuelo sobre la imagen» de la emisión, que solo pintaba un punto.
 - **DJI Neo.** Escribir mal el nombre de la Wi-Fi ya no borra el emparejamiento. Desconectar ya no congela la ventana. Un disco lento no puede frenar el vuelo.
 - **Mando.** Si la interfaz deja de responder, el mando sigue volando y aterrizando.
 - **Tu posición.** La que se calcula por la conexión a internet puede fallar varios kilómetros. Sigue centrando el mapa, pero ya no te dibuja ni mide distancias.

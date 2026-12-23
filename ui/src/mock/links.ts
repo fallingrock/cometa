@@ -87,7 +87,6 @@ const stream: Stream = {
       : null,
   server: 'rtmp://127.0.0.1:1935/live',
   keySet: step === 'ready',
-  overlay: false,
   size: 1,
   rate: 2,
   rates: [6000, 4000, 2500, 1500],

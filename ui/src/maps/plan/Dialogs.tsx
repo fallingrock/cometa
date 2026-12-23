@@ -4,6 +4,7 @@ import { Fact, TEXT } from '../../kit/layout'
 import { Dialog } from '../../kit/overlay'
 import { figure } from '../../lib/format'
 import { t } from '../../lib/t'
+import { NO_HOME } from './Below'
 import { far } from './read'
 import type { Plan } from './types'
 
@@ -73,6 +74,7 @@ function Review({ plan, review }: { plan: Plan; review: NonNullable<Plan['review
       }
     >
       <p>{t('Sustituye la misión que tenga el dron. Subirla no la inicia.')}</p>
+      {!plan.fromHome && <p class="text-amber">{t(NO_HOME)}</p>}
       <dl class="text-paper">
         <Fact label={t('Puntos')}>{figure(plan.count)}</Fact>
         <Fact label={t('Recorrido')}>{`${distance} ${unit}`}</Fact>

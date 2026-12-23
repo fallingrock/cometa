@@ -11,7 +11,9 @@ import type { Cloud, Panel } from './links-types'
 
 const SCOPES = {
   local: msg('Solo se puede abrir en este ordenador.'),
-  lan: msg('Pueden entrar, con el código, los equipos de tu misma red Wi-Fi.'),
+  lan: msg(
+    'Pueden entrar, con el código, los equipos de tu misma red Wi-Fi. Si Windows pide permiso, acéptalo.',
+  ),
   tailscale: msg('Pueden entrar, con el código, tus equipos conectados a tu red privada de Tailscale.'),
 }
 
@@ -202,10 +204,10 @@ function Login({ codeReady }: { codeReady: boolean }) {
 
 const OPTIONS = [
   { key: 'auto', title: msg('Copiar solo, al terminar cada vuelo') },
-  { key: 'videos', title: msg('Incluir los vídeos') },
+  { key: 'videos', title: msg('Incluir los vídeos'), detail: msg('Ocupan gran parte de tu espacio.') },
   { key: 'photos', title: msg('Incluir las fotos') },
   { key: 'sightings', title: msg('Incluir los avistamientos') },
-] as const
+] satisfies { key: 'auto' | 'videos' | 'photos' | 'sightings'; title: string; detail?: string }[]
 
 function Linked({ of }: { of: Cloud }) {
   const [unlinking, setUnlinking] = useState(false)
@@ -272,8 +274,8 @@ function Linked({ of }: { of: Cloud }) {
               </Button>
             )}
           </div>
-          {OPTIONS.map(({ key, title }) => (
-            <Row key={key} title={t(title)}>
+          {OPTIONS.map(({ key, title, detail }) => (
+            <Row key={key} title={t(title)} detail={detail && t(detail)}>
               <Switch label={t(title)} on={of[key]} onChange={(on) => ask('cloud.option', { key, on })} />
             </Row>
           ))}

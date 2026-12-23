@@ -732,8 +732,8 @@ impl Drop for Journal {
 fn source(app: &CometaApp) -> &'static str {
     match app.snapshot.method.as_str() {
         "crsf" => "ELRS",
-        _ if app.capture.is_some() => "HDMI",
         "mavlink" => "MAVLink",
+        _ if app.capture.is_some() => "HDMI",
         "msp" => "MSP",
         _ => "Wi-Fi",
     }
@@ -750,8 +750,11 @@ pub fn prepare_source(app: &mut CometaApp) {
         return;
     }
     let previous = m.source.as_str();
-    // HDMI can continue filming if its separate ELRS link disappears.
-    let same_capture = matches!((previous, next), ("ELRS", "HDMI") | ("HDMI", "ELRS"));
+    // HDMI can continue filming if the link of that same aircraft disappears.
+    let same_capture = matches!(
+        (previous, next),
+        ("ELRS" | "MAVLink", "HDMI") | ("HDMI", "ELRS" | "MAVLink")
+    );
     let replaced = next != "HDMI"
         && app
             .journal
@@ -768,7 +771,7 @@ pub fn tick(app: &mut CometaApp) {
     let s = &app.snapshot;
     let active = app.journal.enabled
         && app.demo.is_none()
-        && ((s.stage == Stage::Live && (app.capture.is_none() || app.is_elrs()))
+        && ((s.stage == Stage::Live && (app.capture.is_none() || app.needs_hdmi()))
             || (app.capture.is_some() && app.video_live));
     let now = Instant::now();
     if !active {
@@ -791,9 +794,10 @@ pub fn tick(app: &mut CometaApp) {
         .clock
         .get_or_insert_with(|| app.recorder.clock().unwrap_or_default());
     let sample = record::reading(s, app.capture.is_some(), clock.at(now) as f64 / 1000.);
+    let hdmi_link = app.needs_hdmi();
     let journal = &mut app.journal;
     if let Some(m) = journal.live.as_mut() {
-        if source == "ELRS" && m.source == "HDMI" {
+        if hdmi_link && m.source == "HDMI" {
             m.source = source.into();
         }
         if let Some(prev) = m.samples.last() {
@@ -939,6 +943,39 @@ mod tests {
         assert_ne!(second.id, first);
         assert_eq!(second.samples.len(), 1);
         assert!(matches!(rx.try_recv(), Ok(Action::Save(m, false)) if m.id == second.id));
+    }
+
+    /// The capture card may be waiting for its signal, or go on filming after the link.
+    #[test]
+    fn a_flight_with_a_capture_card_open_is_still_that_aircraft() {
+        use cometa_core::{drivers::capture::CaptureSource, video::VideoWorker};
+        let mut app = crate::app::interaction::isolated_app();
+        let (tx, _rx) = mpsc::channel();
+        app.journal.queue = Some(tx);
+        app.journal.enabled = true;
+        let worker = Arc::new(VideoWorker::new(|_| unreachable!(), 1));
+        app.capture = Some(CaptureSource::start("nothing plugged in".into(), worker).unwrap());
+        for (method, source) in [
+            ("wifi", None),
+            ("crsf", Some("ELRS")),
+            ("mavlink", Some("MAVLink")),
+        ] {
+            app.journal.finish();
+            app.snapshot = cometa_core::demo::demo_snapshot();
+            app.snapshot.method = method.into();
+            tick(&mut app);
+            let live = app.journal.live.as_ref();
+            assert_eq!(live.map(|m| m.source.as_str()), source, "{method}");
+            assert!(
+                live.is_none_or(|m| m.samples[0].battery.is_some()),
+                "{method}"
+            );
+        }
+        let flight = app.journal.live.as_ref().unwrap().id.clone();
+        app.snapshot = Default::default();
+        app.video_live = true;
+        prepare_source(&mut app);
+        assert_eq!(app.journal.live.as_ref().unwrap().id, flight);
     }
 
     #[test]

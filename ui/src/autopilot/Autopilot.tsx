@@ -34,7 +34,7 @@ const TASKS: Record<Task, { name: string; icon: IconName; what: string }> = {
     name: msg('Practicar a mano'),
     icon: 'gamepad-2',
     what: msg(
-      'Vuelas tú: quédate en el sitio, avanza 4 m al norte y vuelve. Cada paso se mantiene 3 segundos.',
+      'Vuelas tú: quédate en el sitio, avanza 4 m al norte y vuelve. Cada paso se mantiene 3 segundos. Cada choque o salida de la posición resta 5 puntos.',
     ),
   },
 }
@@ -408,7 +408,9 @@ function Watching({ observed }: { observed: Observed }) {
         ) : (
           <div class="px-8">
             <Empty icon="video" title={t('Sin vídeo')}>
-              {t('Cuando llegue la imagen del dron, aquí verás lo que reconoce la visión.')}
+              {['elrs', 'mavlink'].includes(slice('flight').value.source)
+                ? t('Este enlace no trae imagen. Abre una capturadora HDMI en Conexión.')
+                : t('Cuando llegue la imagen del dron, aquí verás lo que reconoce la visión.')}
             </Empty>
           </div>
         )}

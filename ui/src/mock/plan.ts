@@ -116,11 +116,13 @@ const plan: Plan = {
   upload:
     has('ready') || has('review')
       ? 'ready'
-      : has('blocked')
-        ? 'blocked'
-        : has('sending')
-          ? 'sending'
-          : 'other',
+      : has('position')
+        ? 'position'
+        : has('blocked')
+          ? 'blocked'
+          : has('sending')
+            ? 'sending'
+            : 'other',
   review: has('review')
     ? {
         id: 1,

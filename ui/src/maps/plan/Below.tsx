@@ -3,7 +3,7 @@ import { Chart } from '../../kit/Chart'
 import { Button } from '../../kit/controls'
 import { Icon } from '../../kit/Icon'
 import { cx, figure } from '../../lib/format'
-import { t } from '../../lib/t'
+import { msg, t } from '../../lib/t'
 import { mode } from '../mode'
 import { far } from './read'
 import { hover, profile } from './state'
@@ -57,9 +57,16 @@ function verdict(plan: Plan): { text: string; warn?: boolean; relief?: boolean }
     case 'partial':
       return { text: t('Falta relieve en parte de la ruta: ahí no se comprueba'), warn: true, relief: true }
     default:
-      return { text: t('Según el relieve descargado, ningún tramo baja de ~', margin) }
+      return {
+        text: [t('Según el relieve descargado, ningún tramo baja de ~', margin), !plan.fromHome && t(NO_HOME)]
+          .filter(Boolean)
+          .join('. '),
+      }
   }
 }
+
+/** Heights are over the takeoff point: without it they start from the first of the route. */
+export const NO_HOME = msg('Sin punto de casa: se supone que despegas desde el punto 1')
 
 export default function Below() {
   const plan = useSlice('plan')

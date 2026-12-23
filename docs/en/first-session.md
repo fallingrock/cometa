@@ -26,7 +26,7 @@ With the aircraft on the ground:
 
 With a controller and a good GPS fix, **Take off**, **T** and, on the DJI Neo, the **Y** button start the take-off without asking. **Take off without GPS** asks every time, and there is no return home and no distance limit.
 
-Automatic descents hold minimum throttle; they are not a return. Raising the throttle cancels them. Outside the geofence Cometa only writes to the log unless **Descend if it leaves** is on.
+Automatic descents hold minimum throttle; they are not a return. Raising the throttle cancels them. Outside the geofence the cockpit says how to come back and a warning sounds; the drone only comes down by itself with **Descend if it leaves** on.
 
 ## ELRS
 

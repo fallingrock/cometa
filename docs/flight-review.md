@@ -74,7 +74,7 @@ It does not restore lost frames, telemetry or damaged pictures. If a recovered c
 
 ## Older recordings
 
-A video is attached to a flight only when its identifiers or its time match a single one. If it could belong to two, it is listed on its own, and a photo in that position is left out of both. In older CSV files the altitude reference is unknown; newer ones add `osd_age_ms` and `alt_ref` at the end. With a capture card, only linked CRSF telemetry can supply a position; GPS, attitude and battery expire separately. Times are those of reception on this computer: the delay inside camera or capture card is not measured.
+A video is attached to a flight only when its identifiers or its time match a single one. If it could belong to two, it is listed on its own, and a photo in that position is left out of both. In older CSV files the altitude reference is unknown; newer ones add `osd_age_ms` and `alt_ref` at the end. With a capture card, position, attitude and battery come only from an ELRS or MAVLink link, and each expires on its own; a Neo connected at the same time counts as another aircraft. Times are those of reception on this computer: the delay inside camera or capture card is not measured.
 
 If Cometa closes while replacing a report or a photo record, open **Flights** again: it finishes or restores what was pending. Keep the whole folder, hidden files included, if it cannot.
 
@@ -197,7 +197,7 @@ No repone fotogramas perdidos, telemetría ni imágenes dañadas. Si ya hay una 
 
 ## Grabaciones antiguas
 
-Un vídeo se une a un vuelo solo si sus identificadores o su hora coinciden con uno. Si podría ser de dos, aparece por separado, y una foto en ese caso queda fuera de ambos. En los CSV antiguos la referencia de altitud es desconocida; los nuevos añaden `osd_age_ms` y `alt_ref` al final. Con capturadora, solo la telemetría CRSF enlazada puede dar una posición; el GPS, la actitud y la batería caducan por separado. Las horas son las de recepción en este equipo: el retraso dentro de la cámara o la capturadora no se mide.
+Un vídeo se une a un vuelo solo si sus identificadores o su hora coinciden con uno. Si podría ser de dos, aparece por separado, y una foto en ese caso queda fuera de ambos. En los CSV antiguos la referencia de altitud es desconocida; los nuevos añaden `osd_age_ms` y `alt_ref` al final. Con capturadora, la posición, la actitud y la batería solo salen de un enlace ELRS o MAVLink, y cada una caduca por su cuenta; un Neo conectado a la vez cuenta como otro dron. Las horas son las de recepción en este equipo: el retraso dentro de la cámara o la capturadora no se mide.
 
 Si Cometa se cierra mientras sustituye un informe o la ficha de una foto, vuelve a entrar en **Vuelos**: termina o restaura lo pendiente. Si no puede, conserva la carpeta entera, con los archivos ocultos.
 

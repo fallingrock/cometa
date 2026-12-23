@@ -57,6 +57,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "demo": true,
         "wind": {
           "text": "0 m/s",
+          "aloft": "A 0 m: 0 m/s · a 0 m: 0 m/s",
           "from": 0,
           "tone": "ok"
         },
@@ -246,6 +247,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "demo": true,
         "wind": {
           "text": "0 m/s",
+          "aloft": "A 0 m: 0 m/s · a 0 m: 0 m/s",
           "from": 0,
           "tone": "ok"
         },
@@ -287,6 +289,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "demo": true,
         "wind": {
           "text": "0 m/s",
+          "aloft": "A 0 m: 0 m/s · a 0 m: 0 m/s",
           "from": 0,
           "tone": "ok"
         },
@@ -413,6 +416,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "demo": true,
         "wind": {
           "text": "0 m/s",
+          "aloft": "A 0 m: 0 m/s · a 0 m: 0 m/s",
           "from": 0,
           "tone": "ok"
         },
@@ -504,6 +508,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "wind": {
         "text": "0 m/s",
+        "aloft": "A 0 m: 0 m/s · a 0 m: 0 m/s",
         "from": 0,
         "tone": "ok"
       },
@@ -512,17 +517,19 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "wind": {
         "text": "0 m/s",
+        "aloft": "A 0 m: 0 m/s · a 0 m: 0 m/s",
         "from": 0,
         "tone": "ok"
       },
       "zone": {
-        "text": "Revisa la zona",
-        "tone": "info"
+        "text": "Revisa la zona · hace 0 días",
+        "tone": "warn"
       }
     },
     {
       "wind": {
         "text": "0 m/s",
+        "aloft": "A 0 m: 0 m/s · a 0 m: 0 m/s",
         "from": 0,
         "tone": "ok"
       },
@@ -534,6 +541,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "wind": {
         "text": "0 m/s",
+        "aloft": "A 0 m: 0 m/s · a 0 m: 0 m/s",
         "from": 0,
         "tone": "ok"
       },
@@ -4659,10 +4667,64 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "why": "Mantén pulsado un segundo"
       },
       "input": null,
+      "mode": null,
+      "photo": {
+        "label": "Foto",
+        "can": true,
+        "why": null
+      },
+      "record": {
+        "label": "Grabar",
+        "can": true,
+        "why": null,
+        "on": false,
+        "since": null
+      },
+      "capture": null,
+      "stream": {
+        "label": "Emitir",
+        "can": true,
+        "why": "Simulación local",
+        "on": false
+      },
+      "vision": {
+        "label": "Visión",
+        "can": true,
+        "why": null,
+        "on": false
+      },
+      "gimbal": null
+    },
+    {
+      "safe": {
+        "label": "Mandos activos",
+        "can": true,
+        "why": null,
+        "on": false
+      },
+      "main": {
+        "label": "Aterrizar",
+        "can": true,
+        "why": null,
+        "does": "land",
+        "kind": "primary"
+      },
+      "arm": null,
+      "home": {
+        "label": "Volver a casa",
+        "can": true,
+        "why": null
+      },
+      "force": {
+        "label": "Aterrizar ya",
+        "can": true,
+        "why": "Mantén pulsado un segundo"
+      },
+      "input": null,
       "mode": {
         "label": "Modo normal",
         "can": true,
-        "why": "Gas al 0 %",
+        "why": "Velocidad al 0 %",
         "sport": false
       },
       "photo": {
@@ -4724,7 +4786,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "mode": {
         "label": "Modo normal",
         "can": true,
-        "why": "Gas al 0 %",
+        "why": "Velocidad al 0 %",
         "sport": false
       },
       "photo": {
@@ -4787,7 +4849,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "mode": {
         "label": "Modo normal",
         "can": true,
-        "why": "Gas al 0 %",
+        "why": "Velocidad al 0 %",
         "sport": false
       },
       "photo": {
@@ -4850,7 +4912,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "mode": {
         "label": "Modo normal",
         "can": true,
-        "why": "Gas al 0 %",
+        "why": "Velocidad al 0 %",
         "sport": false
       },
       "photo": {
@@ -5352,9 +5414,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "tone": "idle"
         }
       ],
-      "notes": [
-        "Bloquea el despegue. Un descenso activo continúa."
-      ]
+      "notes": []
     },
     {
       "rows": [
@@ -5407,6 +5467,56 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "notes": [
         "Bloquea el despegue. Un descenso activo continúa."
       ]
+    },
+    {
+      "rows": [
+        {
+          "label": "Enlace",
+          "value": "—",
+          "tone": "idle"
+        },
+        {
+          "label": "OSD",
+          "value": "—",
+          "tone": "idle"
+        },
+        {
+          "label": "Batería",
+          "value": "—",
+          "tone": "idle"
+        },
+        {
+          "label": "Vídeo",
+          "value": "0 fps",
+          "tone": "idle"
+        },
+        {
+          "label": "Último fotograma",
+          "value": "—",
+          "tone": "idle"
+        },
+        {
+          "label": "Decodificados",
+          "value": "0",
+          "tone": "idle"
+        },
+        {
+          "label": "Errores",
+          "value": "0",
+          "tone": "idle"
+        },
+        {
+          "label": "Descartados",
+          "value": "0",
+          "tone": "idle"
+        },
+        {
+          "label": "Descartados por antigüedad (>0 ms)",
+          "value": "0",
+          "tone": "idle"
+        }
+      ],
+      "notes": []
     }
   ],
   "download": [
@@ -5853,7 +5963,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "curve": [
         0
       ],
-      "elrs": false,
       "axes": [
         "throttle",
         "yaw",
@@ -5895,13 +6004,13 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "vision": false
         }
       ],
+      "own_rates": false,
       "demo": false
     },
     {
       "curve": [
         0
       ],
-      "elrs": false,
       "axes": [
         "throttle",
         "yaw",
@@ -5943,13 +6052,13 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "vision": false
         }
       ],
+      "own_rates": false,
       "demo": true
     },
     {
       "curve": [
         0
       ],
-      "elrs": true,
       "axes": [
         "throttle",
         "yaw",
@@ -5991,7 +6100,56 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "vision": false
         }
       ],
+      "own_rates": true,
       "demo": false
+    },
+    {
+      "curve": [
+        0
+      ],
+      "axes": [
+        "throttle",
+        "yaw",
+        "pitch",
+        "roll"
+      ],
+      "profiles": [
+        {
+          "id": "primer-vuelo",
+          "name": "Primer vuelo",
+          "own": false,
+          "current": false,
+          "gain": 0,
+          "battery": 0,
+          "height": 0,
+          "distance": 0,
+          "vision": false
+        },
+        {
+          "id": "fauna",
+          "name": "Fauna",
+          "own": false,
+          "current": false,
+          "gain": 0,
+          "battery": 0,
+          "height": 0,
+          "distance": 0,
+          "vision": true
+        },
+        {
+          "id": "bosque",
+          "name": "Bosque",
+          "own": false,
+          "current": false,
+          "gain": 0,
+          "battery": 0,
+          "height": 0,
+          "distance": 0,
+          "vision": false
+        }
+      ],
+      "own_rates": true,
+      "demo": true
     }
   ],
   "flights": [
@@ -6364,6 +6522,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "wind": {
         "wind": {
           "text": "0 m/s",
+          "aloft": "A 0 m: 0 m/s · a 0 m: 0 m/s",
           "from": 0,
           "tone": "ok"
         },
@@ -8784,7 +8943,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "source": "pad",
       "switch": "Con ELRS se vuela con el mando",
-      "elrs": true,
       "axes": [
         "throttle",
         "yaw",
@@ -8796,6 +8954,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "linked": "Desconecta el dron para cambiarlo",
       "steam": null,
       "mute": false,
+      "windows": false,
       "can_wizard": {
         "label": "Enseñarle mi mando",
         "can": false,
@@ -8812,7 +8971,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "source": "pad",
       "switch": "Pon el seguro antes de cambiar de control",
-      "elrs": false,
       "axes": [
         "throttle",
         "yaw",
@@ -8824,6 +8982,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "linked": "Desconecta el dron para cambiarlo",
       "steam": null,
       "mute": false,
+      "windows": false,
       "can_wizard": {
         "label": "Enseñarle mi mando",
         "can": false,
@@ -8840,7 +8999,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "source": "pad",
       "switch": "Pon el seguro y aterriza antes de cambiar de control",
-      "elrs": false,
       "axes": [
         "throttle",
         "yaw",
@@ -8852,6 +9010,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "linked": null,
       "steam": null,
       "mute": false,
+      "windows": false,
       "can_wizard": {
         "label": "Enseñarle mi mando",
         "can": false,
@@ -8868,7 +9027,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "source": "pad",
       "switch": "Sin datos del dron en tierra no se puede cambiar de control",
-      "elrs": false,
       "axes": [
         "throttle",
         "yaw",
@@ -8880,6 +9038,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "linked": "Desconecta el dron para cambiarlo",
       "steam": null,
       "mute": false,
+      "windows": false,
       "can_wizard": {
         "label": "Enseñarle mi mando",
         "can": false,
@@ -8896,7 +9055,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "source": "pad",
       "switch": "Suelta las palancas y las teclas un momento",
-      "elrs": false,
       "axes": [
         "throttle",
         "yaw",
@@ -8908,6 +9066,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "linked": null,
       "steam": null,
       "mute": false,
+      "windows": false,
       "can_wizard": {
         "label": "Enseñarle mi mando",
         "can": false,
@@ -8924,7 +9083,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "source": "pad",
       "switch": "Suelta las palancas y las teclas un momento",
-      "elrs": false,
       "axes": [
         "throttle",
         "yaw",
@@ -8936,6 +9094,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "linked": null,
       "steam": null,
       "mute": false,
+      "windows": false,
       "can_wizard": {
         "label": "Enseñarle mi mando",
         "can": false,
@@ -8952,7 +9111,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
     {
       "source": "pad",
       "switch": "Suelta las palancas y las teclas un momento",
-      "elrs": false,
       "axes": [
         "throttle",
         "yaw",
@@ -8964,6 +9122,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "linked": null,
       "steam": null,
       "mute": false,
+      "windows": false,
       "can_wizard": {
         "label": "Enseñarle mi mando",
         "can": false,
@@ -10539,7 +10698,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "gain": 0,
         "expo": 0,
         "deadzone": 0,
-        "hover_throttle": 0,
         "mode": 0,
         "invert_throttle": false,
         "invert_yaw": false,
@@ -10584,11 +10742,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           0
         ],
         "deadzone": [
-          0,
-          0,
-          0
-        ],
-        "hover_throttle": [
           0,
           0,
           0
@@ -11082,7 +11235,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "error": null,
       "server": "rtmp://0:0/live",
       "keySet": false,
-      "overlay": false,
       "size": 0,
       "rate": 0,
       "rates": [
@@ -11105,7 +11257,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "error": null,
       "server": "rtmp://0:0/live",
       "keySet": false,
-      "overlay": false,
       "size": 0,
       "rate": 0,
       "rates": [
@@ -11128,7 +11279,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "error": null,
       "server": "rtmp://0:0/live",
       "keySet": false,
-      "overlay": false,
       "size": 0,
       "rate": 0,
       "rates": [
@@ -11151,7 +11301,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "error": null,
       "server": "rtmp://0:0/live",
       "keySet": false,
-      "overlay": false,
       "size": 0,
       "rate": 0,
       "rates": [
@@ -11174,7 +11323,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "error": "x",
       "server": "rtmp://0:0/live",
       "keySet": false,
-      "overlay": false,
       "size": 0,
       "rate": 0,
       "rates": [
@@ -11197,7 +11345,6 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "error": null,
       "server": "rtmp://0:0/live",
       "keySet": false,
-      "overlay": false,
       "size": 0,
       "rate": 0,
       "rates": [
@@ -11426,11 +11573,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "dual": false,
-      "recording": false,
       "csv": false,
       "drops": null,
-      "elrs": false,
-      "external": false,
       "viewer": {
         "label": "Ver a pantalla completa",
         "can": false,
@@ -11497,157 +11641,12 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         }
       ],
       "dual": false,
-      "recording": false,
       "csv": false,
       "drops": null,
-      "elrs": false,
-      "external": false,
       "viewer": {
         "label": "Ver a pantalla completa",
         "can": true,
         "why": null
-      }
-    },
-    {
-      "parts": [
-        {
-          "id": "heading",
-          "name": "Rumbo",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "horizon",
-          "name": "Horizonte",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "speed",
-          "name": "Velocidad",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "height",
-          "name": "Altura",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "battery",
-          "name": "Batería",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "summary",
-          "name": "Resumen",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "link",
-          "name": "Vídeo",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "map",
-          "name": "Mapa",
-          "x": 0,
-          "y": 0,
-          "on": true
-        }
-      ],
-      "dual": false,
-      "recording": false,
-      "csv": false,
-      "drops": null,
-      "elrs": true,
-      "external": true,
-      "viewer": {
-        "label": "Ver a pantalla completa",
-        "can": false,
-        "why": "Esperando señal de vídeo"
-      }
-    },
-    {
-      "parts": [
-        {
-          "id": "heading",
-          "name": "Rumbo",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "horizon",
-          "name": "Horizonte",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "speed",
-          "name": "Velocidad",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "height",
-          "name": "Altura",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "battery",
-          "name": "Batería",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "summary",
-          "name": "Resumen",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "link",
-          "name": "Vídeo",
-          "x": 0,
-          "y": 0,
-          "on": true
-        },
-        {
-          "id": "map",
-          "name": "Mapa",
-          "x": 0,
-          "y": 0,
-          "on": true
-        }
-      ],
-      "dual": false,
-      "recording": true,
-      "csv": false,
-      "drops": null,
-      "elrs": false,
-      "external": false,
-      "viewer": {
-        "label": "Ver a pantalla completa",
-        "can": false,
-        "why": "Esperando señal de vídeo"
       }
     }
   ],

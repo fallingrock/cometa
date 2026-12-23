@@ -205,7 +205,7 @@ fn vision(app: &mut CometaApp) -> Value {
         "hidden": hidden(app),
         "mark": mark(app),
         // The recorded clips of the simulator, when nothing real is connected.
-        "examples": app.demo.is_some() || !app.update_blocked(),
+        "examples": app.demo.is_some() || (app.capture.is_none() && !app.update_blocked()),
     })
 }
 

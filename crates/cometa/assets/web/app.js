@@ -2647,7 +2647,7 @@ async function refreshLiveCard() {
   // The desktop sends state tokens plus a label already translated into ITS language: build the text here, in the browser's.
   const enaireText = { unchecked: L('Sin comprobar'), review: L('Revisar'), published: L('Zona publicada'), incomplete: L('Capa incompleta') }[live.enaire];
   const enaire = live.enaire === 'off' ? L('Apagado') : (enaireText || (live.enaire_label ? L(String(live.enaire_label)) : L('Sin comprobar')));
-  const stage = live.stage === 'live' ? L('Enlace activo') : L('En tierra');
+  const stage = live.stage === 'live' ? L('Enlace activo') : L('Sin enlace con el dron');
   const battery = Number.isFinite(live.battery) ? Math.max(0, Math.min(100, Math.round(live.battery))) : null;
   const age = Math.max(0, Math.round(elapsed));
   const method = demo ? '' : ({ ble: 'Bluetooth', wifi: 'Wi-Fi', udp: 'UDP', crsf: 'ExpressLRS', mavlink: 'MAVLink', msp: 'Betaflight' }[String(live.method || '').toLowerCase()] || '');

@@ -94,6 +94,8 @@ fn upload_state(app: &CometaApp) -> &'static str {
         "other"
     } else if crate::enaire::vehicle_upload_gate(app) {
         "ready"
+    } else if snap.osd.is_none() {
+        "position"
     } else {
         "blocked"
     }

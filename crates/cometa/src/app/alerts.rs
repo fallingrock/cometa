@@ -18,6 +18,7 @@ enum Reason {
     MotorsOn,
     MotorsOff,
     Battery,
+    Geofence,
     Terrain,
     Video,
     Link,
@@ -34,6 +35,7 @@ impl Reason {
             Self::MotorsOn => ("Motores activos", "motors_on", AlertCue::Takeoff, 1),
             Self::MotorsOff => ("Motores parados", "motors_off", AlertCue::Landing, 1),
             Self::Battery => ("Batería baja", "battery", AlertCue::LowBattery, 5),
+            Self::Geofence => ("Fuera de la geocerca", "geofence", AlertCue::Terrain, 4),
             Self::Terrain => ("Aviso de terreno", "terrain", AlertCue::Terrain, 4),
             Self::Video => ("Vídeo degradado", "video", AlertCue::VideoPoor, 2),
             Self::Link => ("Enlace degradado", "link", AlertCue::LinkPoor, 3),
@@ -57,6 +59,9 @@ impl Reason {
 }
 
 fn link_reason(snapshot: &Snapshot) -> Option<Reason> {
+    if crate::format::elrs_lost(snapshot) {
+        return Some(Reason::Lost); // Its stage goes back to Connecting at once.
+    }
     if !matches!(snapshot.stage, Stage::Live | Stage::Error) {
         return None;
     }
@@ -168,6 +173,7 @@ struct Flight {
     demo: bool,
     airborne: bool,
     battery: Episode,
+    geofence: Episode,
     terrain: Episode,
     link: Episode,
     fauna: Option<Instant>,
@@ -219,6 +225,7 @@ impl AlertManager {
             self.flight.airborne = false;
             self.flight.link = Episode::default();
             self.flight.battery = Episode::default();
+            self.flight.geofence = Episode::default();
         } else if snapshot.osd.is_some() && self.flight.airborne != airborne {
             self.flight.airborne = airborne;
             let reason = if airborne {
@@ -236,14 +243,18 @@ impl AlertManager {
         }
         let low = !disconnected
             && snapshot
-                .batt
-                .is_some_and(|b| b.soc > 0 && b.soc <= settings.batt_land_soc.saturating_add(5));
+                .battery_percent()
+                .is_some_and(|soc| soc <= settings.batt_land_soc.saturating_add(5));
+        let outside = crate::format::back_inside(snapshot, settings).is_some();
         let link = if demo { None } else { link_reason(snapshot) };
         let changes = [
             self.flight.link.transition(now, link),
             self.flight
                 .battery
                 .transition(now, low.then_some(Reason::Battery)),
+            self.flight
+                .geofence
+                .transition(now, outside.then_some(Reason::Geofence)),
             self.flight
                 .terrain
                 .transition(now, terrain_warn.then_some(Reason::Terrain)),
@@ -475,6 +486,46 @@ mod tests {
             a.history().filter(|e| e.2 == "Repetición omitida").count(),
             8
         );
+    }
+
+    #[test]
+    fn leaving_the_geofence_and_losing_an_elrs_aircraft_are_heard_once_each_time() {
+        let start = Instant::now();
+        let settings = Settings::default();
+        let heard = |told: &[(u64, &Snapshot)]| {
+            let mut a = fake();
+            for (s, snapshot) in told {
+                let now = start + Duration::from_secs(*s);
+                a.tick(now, snapshot, &settings, true, false, false);
+            }
+            a.history()
+                .filter(|e| e.2 == "Enviado al sistema" && e.1 != "Motores activos")
+                .map(|e| (e.0.duration_since(start).as_secs(), e.1))
+                .collect::<Vec<_>>()
+        };
+        let inside = cometa_core::demo::demo_snapshot();
+        let mut outside = inside.clone();
+        outside.osd.as_mut().unwrap().height_m = settings.geofence_alt_m + 1.;
+        assert_eq!(
+            heard(&[(0, &outside), (9, &outside), (10, &inside), (20, &outside)]),
+            [(0, "Fuera de la geocerca"), (20, "Fuera de la geocerca")]
+        );
+        let live = Snapshot {
+            method: "crsf".into(),
+            ..session(0.1, 0., 0)
+        };
+        let lost = Snapshot {
+            stage: Stage::Connecting,
+            link_health: None,
+            ..live.clone()
+        };
+        assert_eq!(
+            heard(&[(0, &live), (1, &lost), (9, &lost)]),
+            [(1, "Sin respuesta del enlace")]
+        );
+        // Nobody has it under control yet.
+        let waiting = Snapshot { dry: true, ..lost };
+        assert!(heard(&[(0, &waiting)]).is_empty());
     }
 
     #[test]

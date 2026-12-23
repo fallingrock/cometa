@@ -5,7 +5,6 @@ export interface Values {
   gain: number
   expo: number
   deadzone: number
-  hover_throttle: number
   mode: number
   invert_throttle: boolean
   invert_yaw: boolean
@@ -44,7 +43,6 @@ export type Measured =
   | 'gain'
   | 'expo'
   | 'deadzone'
-  | 'hover_throttle'
   | 'batt_land_soc'
   | 'geofence_alt_m'
   | 'geofence_dist_m'
@@ -87,9 +85,10 @@ export interface Profile {
 export interface FlightSetup {
   /** What the drone gets for each stick position, from full one way to full the other. */
   curve: number[]
-  elrs: boolean
   axes: Axes
   profiles: Profile[]
+  /** The aircraft ignores speed and smoothness. */
+  own_rates: boolean
   demo: boolean
 }
 
@@ -124,11 +123,8 @@ export interface ViewerPart {
 export interface VideoSetup {
   parts: ViewerPart[]
   dual: boolean
-  recording: boolean
   csv: boolean
   drops: { original: number; queue: number; waiting: number; replaced: number } | null
-  elrs: boolean
-  external: boolean
   viewer: Act
 }
 
@@ -182,7 +178,6 @@ export interface PadSetup {
   source: 'pad' | 'keyboard'
   /** Why the source cannot be changed now. */
   switch: string | null
-  elrs: boolean
   axes: Axes
   pads: { slot: number | null; name: string; active: boolean }[]
   profile: 'custom' | 'standard' | 'unknown' | null
@@ -191,6 +186,8 @@ export interface PadSetup {
   /** Programs holding the controller. */
   steam: string | null
   mute: boolean
+  /** Handhelds need a mode of their own there. */
+  windows: boolean
   can_wizard: Act
   can_check: Act
   check: { seen: (Control | Move)[]; total: number; neutral: boolean; complete: boolean } | null

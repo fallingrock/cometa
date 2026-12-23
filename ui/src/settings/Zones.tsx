@@ -158,13 +158,15 @@ function Weather({ weather }: { weather: Airspace['weather'] }) {
       <Toggle
         of="weather_enabled"
         title={t('Consultar el tiempo')}
-        detail={t('Viento y visibilidad de Open-Meteo. Se envía tu posición redondeada, a 1 km.')}
+        detail={t('Viento de Open-Meteo. Se envía tu posición redondeada, a 1 km.')}
       />
       {(on || weather.demo) && (
         <Row
           title={
             wind ? (
-              <span class={cx(wind.tone !== 'ok' && TEXT[wind.tone])}>{t('Viento: ~', wind.text)}</span>
+              <span class={cx(wind.tone !== 'ok' && TEXT[wind.tone])}>
+                {t('Viento a 10 m: ~', wind.text)}
+              </span>
             ) : (
               t('Sin datos del viento')
             )
@@ -173,7 +175,9 @@ function Weather({ weather }: { weather: Airspace['weather'] }) {
             weather.demo
               ? t('Viento del simulador, sin red')
               : (weather.error ??
-                (weather.located ? weather.place : t('Falta una posición: elige cómo obtenerla arriba')))
+                (weather.located
+                  ? [wind?.aloft, weather.place].filter(Boolean).join(' · ')
+                  : t('Falta una posición: elige cómo obtenerla arriba')))
           }
         >
           {!weather.demo && (
@@ -192,6 +196,11 @@ function Weather({ weather }: { weather: Airspace['weather'] }) {
         />
       )}
       <p class="pt-3 text-paper-3 text-sm">Weather data by Open-Meteo.com</p>
+      <p class="text-paper-3 text-sm">
+        {t(
+          'El servicio gratuito es solo para uso no comercial. Para uso comercial, pon tu clave en el archivo weather.key de la carpeta de datos.',
+        )}
+      </p>
     </Section>
   )
 }

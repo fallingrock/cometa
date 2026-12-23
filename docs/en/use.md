@@ -120,9 +120,10 @@ Cometa itself answers about weather, airspace, traffic and your flights, sending
 | **Top speed** | 60 % | 10 to 100 % |
 | **Smoothness at the centre** | 20 % | 0 to 60 % |
 | **Dead zone** | 8 % | 3 to 25 % |
-| **Throttle on release** (not shown with ELRS) | 35 % | 15 to 70 % |
 | **Stick mode** | **Mode 2** (throttle on the left) | **Mode 1** or **Mode 2** |
 | Reverse throttle, yaw, forward and back, sideways | off | |
+
+With MAVLink, speed and smoothness are not shown: the autopilot decides them. With ELRS and MAVLink, the mode and reversed axes apply when controls are enabled again.
 
 **Profiles** keep speed, smoothness, dead zone and safety limits. You can have 8 of your own.
 
@@ -149,7 +150,7 @@ See [Controller](#controller-1).
 | **Flight and warning sounds** | on | |
 | **Volume** | 70 % | 0 to 100 % |
 
-The geofence only warns. With **Descend if it leaves**, the drone comes down once it goes 20 % past the limit. It does not work without GPS and a home point. Permission to fly without GPS is never saved. Under **Batteries** you list yours and count their cycles.
+If the drone leaves the geofence, the cockpit says so and a warning sounds. With **Descend if it leaves**, it comes down once it goes 20 % past the limit. Distance needs GPS and a home point; height does not. With ELRS none of this acts: no geofence, no battery landing, no GPS wait. With MAVLink at most 6 satellites are asked for, and the autopilot checks the rest. Permission to fly without GPS is never saved. Under **Batteries** you list yours and count their cycles.
 
 ### Airspace
 
@@ -157,7 +158,7 @@ The geofence only warns. With **Descend if it leaves**, the drone comes down onc
 |---|---|---|
 | **ENAIRE flight zones** | all three kinds shown, once downloaded | Spain only: [ENAIRE guide](../ENAIRE.md). Not a flight authorisation |
 | **Your position** | **From the internet connection** on | Sends your IP to ipwho.is or ipapi.co. It only tells which town you are in: it centers the map and serves the weather, but measures no distances. For that you need a USB GNSS receiver or, on Windows, its location |
-| **Check the weather** | off | Sends your position, rounded to 1 km, to Open-Meteo |
+| **Check the weather** | off | Sends your position, rounded to 1 km, to Open-Meteo. Shows the wind at 10, 80 and 120 m |
 | **No take-off in too much wind** | off | DJI Neo only, with recent data of 8 m/s or more. Warns from 5 m/s, or gusts of 6 |
 | **Show other aircraft** | off | [ADS-B guide](../ADSB.md) |
 
@@ -174,7 +175,7 @@ In the drawing of the viewer, touch a part to remove it or put it back.
 | **Fast drawing** | off |
 | **Record a pair** (one clean MP4 and one with data) | off; with HDMI it always does |
 
-**More options** holds **Log network traffic** (off) and **Telemetry as CSV**; neither works with ELRS.
+**More options** holds **Log network traffic** (off) and **Telemetry as CSV**; neither works with ELRS or MAVLink.
 
 ### Simulator
 

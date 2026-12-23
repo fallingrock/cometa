@@ -41,7 +41,7 @@ export interface Plan {
   low: number
   worst: { point: number; clearance: number } | null
   fromHome: boolean
-  upload: 'sending' | 'other' | 'ready' | 'blocked'
+  upload: 'sending' | 'other' | 'ready' | 'position' | 'blocked'
   /** What is about to be sent, until it is sent or left. */
   review: {
     id: number

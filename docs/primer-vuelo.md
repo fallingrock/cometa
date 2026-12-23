@@ -79,7 +79,7 @@ Los límites se cambian en **Ajustes › Seguridad**. Estos son los del **DJI Ne
 | Enlace sin datos | Más de 4 s | Palancas al centro y aviso «Sin datos desde hace N s». El dron aplica su propia maniobra, que no se puede comprobar | 4 s, fijo |
 | Descenso por enlace | Más de 8 s con motores en marcha | Gas al mínimo | 8 s, fijo |
 | Batería baja | En vuelo, igual o por debajo del límite | Aterriza solo. Avisa desde 15 puntos antes y con urgencia a 5. En el límite o por debajo no deja despegar | 12 % (de 5 a 40) |
-| Geocerca | Altura o distancia por encima del límite | Solo lo apunta en el registro, **sin aviso en pantalla** | 60 m y 60 m (altura 10 a 120, distancia 10 a 200) |
+| Geocerca | Altura o distancia por encima del límite | Avisa en la cabina y con un sonido, y dice cómo volver | 60 m y 60 m (altura 10 a 120, distancia 10 a 200) |
 | **Bajar si se sale** | Con el interruptor puesto y un 20 % por encima del límite | Gas al mínimo. La distancia necesita GPS y punto de casa | Apagado. Los perfiles **Primer vuelo** y **Fauna** lo encienden |
 | Mando desconectado | Al soltarse | Palancas al centro, aviso y vibración (puede no notarse). No pasa solo al teclado | Siempre |
 | Dron mudo en tierra | Motores parados y 20 s sin datos | Cierra la sesión | 20 s, fijo |

@@ -142,7 +142,9 @@ function Batteries({ safety }: { safety: SafetyState }) {
       title={t('Baterías')}
       note={
         safety.batteries.length
-          ? undefined
+          ? slice('flight').value.source === 'elrs'
+            ? t('Con ELRS los ciclos no se suman solos: hazlo tú tras cada vuelo.')
+            : undefined
           : t('Apunta tus baterías para llevar la cuenta de sus ciclos y saber cuándo retirarlas.')
       }
     >
@@ -246,52 +248,86 @@ export default function Safety() {
   const settings = useSlice('settings')
   if (!safety || !settings) return null
   const metres = (value: number) => `${figure(value)} m`
+  const { source } = slice('flight').value
+  // Cometa brings no ELRS drone down by itself, and an autopilot judges its own GPS.
+  const limits = source !== 'elrs'
+  const autopilot = source === 'mavlink'
   return (
-    <Split moment={<Elevation values={settings.values} />}>
-      <Section title={t('GPS para despegar')}>
-        <Amount of="gps_takeoff_min" title={t('Satélites necesarios')} format={(n) => figure(n)} />
-        <Amount
-          of="gps_stable_s"
-          title={t('GPS estable antes de despegar')}
-          format={(s) => `${figure(s)} s`}
-        />
-        {safety.no_gps ? (
-          <div class="pt-3">
-            <Note
-              tone="warn"
-              title={t('Vuelo sin GPS permitido')}
-              action={<Button onClick={() => ask('safety.require_gps')}>{t('Volver a exigir GPS')}</Button>}
-            >
-              {t('Sin GPS no hay vuelta a casa ni geocerca. Dura como mucho hasta cerrar Cometa.')}
-            </Note>
-          </div>
-        ) : (
-          <Row
-            id="no_gps"
-            title={t('Volar sin GPS')}
-            detail={t('Solo se permite al confirmar un despegue, y no se guarda nunca.')}
+    <Split moment={limits && <Elevation values={settings.values} />}>
+      {limits ? (
+        <>
+          <Section
+            title={t('GPS para despegar')}
+            note={
+              autopilot
+                ? t('Con MAVLink se piden 6 satélites como mucho. Lo demás lo comprueba el autopiloto.')
+                : undefined
+            }
           >
-            <span class="text-paper-2 text-sm">{t('No permitido')}</span>
-          </Row>
-        )}
-      </Section>
-      <Section title={t('Geocerca')} note={t('Necesita GPS y el punto de casa.')}>
-        <Amount of="geofence_alt_m" title={t('Altura máxima')} format={metres} />
-        <Amount of="geofence_dist_m" title={t('Distancia máxima')} format={metres} />
-        <Toggle
-          of="geofence_land"
-          title={t('Bajar si se sale')}
-          detail={t('Solo si pasa un 20 % del límite.')}
-        />
-      </Section>
-      <Section title={t('Batería')}>
-        <Amount of="batt_land_soc" title={t('Aterrizar al llegar a')} format={(n) => `${figure(n)} %`} />
-      </Section>
+            <Amount of="gps_takeoff_min" title={t('Satélites necesarios')} format={(n) => figure(n)} />
+            {!autopilot && (
+              <Amount
+                of="gps_stable_s"
+                title={t('GPS estable antes de despegar')}
+                format={(s) => `${figure(s)} s`}
+              />
+            )}
+            {autopilot ? null : safety.no_gps ? (
+              <div class="pt-3">
+                <Note
+                  tone="warn"
+                  title={t('Vuelo sin GPS permitido')}
+                  action={
+                    <Button onClick={() => ask('safety.require_gps')}>{t('Volver a exigir GPS')}</Button>
+                  }
+                >
+                  {t(
+                    'Sin GPS no hay vuelta a casa ni límite de distancia. Dura como mucho hasta cerrar Cometa.',
+                  )}
+                </Note>
+              </div>
+            ) : (
+              <Row
+                id="no_gps"
+                title={t('Volar sin GPS')}
+                detail={t('Solo se permite al confirmar un despegue, y no se guarda nunca.')}
+              >
+                <span class="text-paper-2 text-sm">{t('No permitido')}</span>
+              </Row>
+            )}
+          </Section>
+          <Section
+            title={t('Geocerca')}
+            note={t('Al salirte, Cometa avisa en la cabina. La distancia necesita GPS y el punto de casa.')}
+          >
+            <Amount of="geofence_alt_m" title={t('Altura máxima')} format={metres} />
+            <Amount of="geofence_dist_m" title={t('Distancia máxima')} format={metres} />
+            <Toggle
+              of="geofence_land"
+              title={t('Bajar si se sale')}
+              detail={t('Solo si pasa un 20 % del límite.')}
+            />
+          </Section>
+          <Section title={t('Batería')}>
+            <Amount of="batt_land_soc" title={t('Aterrizar al llegar a')} format={(n) => `${figure(n)} %`} />
+          </Section>
+        </>
+      ) : (
+        <Note tone="warn" title={t('Con ELRS no hay límites automáticos')}>
+          {t(
+            'No actúan la geocerca, el aterrizaje por batería ni la espera del GPS. Vigila tú la batería y configura el failsafe en el dron.',
+          )}
+        </Note>
+      )}
       <Section title={t('Sonidos')}>
         <Toggle
           of="alert_sound"
           title={t('Sonidos de vuelo y avisos')}
-          detail={t('Despegue, aterrizaje, batería baja y pérdida de enlace.')}
+          detail={
+            limits
+              ? t('Despegue, aterrizaje, geocerca, batería baja y pérdida de enlace.')
+              : t('Batería baja y pérdida de enlace.')
+          }
         />
         <Amount of="sound_volume" title={t('Volumen')} format={(v) => `${figure(v * 100)} %`} />
         <Row title={t('Probar cómo suena')}>
@@ -301,6 +337,11 @@ export default function Safety() {
         </Row>
       </Section>
       <Batteries safety={safety} />
+      {safety.demo && (
+        <div class="pt-6">
+          <Note title={t('Estás en el simulador')}>{t('Lo que cambies aquí dura hasta que salgas.')}</Note>
+        </div>
+      )}
     </Split>
   )
 }

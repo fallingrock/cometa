@@ -142,7 +142,7 @@ impl Wizard {
         let control = (self.step > STICKS.len() && self.step < DONE)
             .then(|| CONTROLS[self.step - 1 - STICKS.len()]);
         let prompt = match self.step {
-            0 => text("Mueve las dos palancas en círculo hasta los topes y suéltalas"),
+            0 => text("Mueve las dos palancas en círculo hasta los topes y suéltalas. Si el gas no tiene muelle, déjalo abajo."),
             s if s <= STICKS.len() => text(STICKS[s - 1]),
             DONE => text("Prueba las palancas y los controles antes de guardar"),
             _ => text(control.map_or("", |c| c.1)),

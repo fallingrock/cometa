@@ -162,6 +162,9 @@ function Actions({ plan }: { plan: Plan }) {
       {plan.upload === 'other' && (
         <p class="text-paper-3 text-sm">{t('Solo se puede subir a drones con autopiloto MAVLink')}</p>
       )}
+      {plan.upload === 'position' && (
+        <p class="text-paper-2 text-sm">{t('Para subirlo, el dron tiene que enviar su posición')}</p>
+      )}
       {plan.upload === 'blocked' && (
         <p class="text-paper-2 text-sm">{t('Para subirlo, el dron tiene que estar desarmado y en tierra')}</p>
       )}

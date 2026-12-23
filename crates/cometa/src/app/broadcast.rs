@@ -60,7 +60,6 @@ fn stream(app: &mut CometaApp) -> Value {
         "error": error,
         "server": stream.server().unwrap_or(RECEIVER),
         "keySet": stream.has_key(),
-        "overlay": stream.overlay,
         "size": stream.size,
         "rate": stream.rate,
         "rates": RATES,
@@ -85,12 +84,6 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     // Quality cannot change under a publisher that is already running.
     let idle = !app.stream.live() && !app.stream.interrupted();
     match name {
-        "stream.overlay" => {
-            let on = args.bool("on")?;
-            if idle {
-                app.stream.overlay = on;
-            }
-        }
         "stream.size" => {
             let size = choice(args, 3)?;
             if idle {

@@ -44,11 +44,10 @@ const CURVE: i32 = 100;
 
 /// What any page may change by its key. The rest have rules of their own, or do
 /// more than change a value, and go through their own commands.
-const PLAIN: [&str; 35] = [
+const PLAIN: [&str; 34] = [
     "gain",
     "expo",
     "deadzone",
-    "hover_throttle",
     "mode",
     "invert_throttle",
     "invert_yaw",
@@ -90,6 +89,7 @@ fn settings(app: &mut CometaApp) -> Value {
         .collect();
     let limits: Map<_, _> = LIMITS
         .iter()
+        .filter(|(key, _)| PLAIN.contains(key))
         .map(|(key, limits)| ((*key).to_owned(), json!(limits)))
         .collect();
     json!({"values": values, "limits": limits})
@@ -108,6 +108,9 @@ fn response(app: &CometaApp, x: f64) -> f64 {
         );
     }
     let axis = cometa_core::flight::apply_deadzone(x, s.deadzone);
+    if app.own_rates() {
+        return axis;
+    }
     let channel = cometa_core::flight::axes_to_channels([axis, 0., 0., 0.], s.expo, s.gain)[0];
     let reach = cometa_core::flight::CH_MAX - cometa_core::flight::CH_CENTER;
     (f64::from(channel) - f64::from(cometa_core::flight::CH_CENTER)) / f64::from(reach)
@@ -150,9 +153,9 @@ fn flight(app: &mut CometaApp) -> Value {
         .collect();
     json!({
         "curve": curve,
-        "elrs": app.is_elrs(),
         "axes": super::pad::stick_axes(app),
         "profiles": profiles,
+        "own_rates": app.own_rates(),
         "demo": app.demo.is_some(),
     })
 }
@@ -209,11 +212,8 @@ fn video(app: &mut CometaApp) -> Value {
     json!({
         "parts": parts,
         "dual": app.layout.dual,
-        "recording": app.recorder.active() || app.snapshot.recording,
         "csv": app.snapshot.csv_active,
         "drops": drops,
-        "elrs": app.is_elrs(),
-        "external": app.is_elrs() || app.capture.is_some(),
         "viewer": act(
             &text("Ver a pantalla completa"),
             app.video_live,
@@ -224,6 +224,7 @@ fn video(app: &mut CometaApp) -> Value {
 
 fn simulator(app: &mut CometaApp) -> Value {
     let linked = app.demo.is_none() && super::connect::current_link(app).is_some();
+    let grabbing = app.demo.is_none() && app.capture.is_some();
     let demo = app.demo.as_ref();
     let craft = demo.map_or(app.sim_craft, |d| d.sim.profile());
     let crafts = [
@@ -249,8 +250,12 @@ fn simulator(app: &mut CometaApp) -> Value {
         "running": demo.is_some(),
         "start": act(
             &text("Volar en el simulador"),
-            !linked,
-            linked.then(|| text("Desconecta el dron para abrir el simulador")),
+            !linked && !grabbing,
+            if linked {
+                Some(text("Desconecta el dron para abrir el simulador"))
+            } else {
+                grabbing.then(|| text("Cierra antes el vídeo HDMI."))
+            },
         ),
         "craft": crafts.iter().find(|c| c.0 == craft).map(|c| c.1),
         "crafts": crafts.iter().map(|(_, id, name)| json!({"id": id, "name": text(name)})).collect::<Vec<_>>(),
@@ -488,6 +493,19 @@ mod tests {
         fn set_allow_no_gps_flight(&self, allow: bool) {
             self.1.store(allow, Ordering::SeqCst);
         }
+    }
+
+    /// An autopilot only gets the dead zone: speed and smoothness would draw a lie.
+    #[test]
+    fn a_link_with_rates_of_its_own_draws_a_straight_answer() {
+        let mut app = isolated_app();
+        app.settings.gain = 0.3;
+        app.settings.expo = 0.6;
+        assert!(response(&app, 1.) < 0.5);
+        app.snapshot.method = "mavlink".into();
+        assert!((response(&app, 1.) - 1.).abs() < 1e-9);
+        assert_eq!(response(&app, app.settings.deadzone / 2.), 0.);
+        assert_eq!(flight(&mut app)["own_rates"], true);
     }
 
     #[test]

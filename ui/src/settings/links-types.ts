@@ -6,7 +6,6 @@ export interface Stream {
   error: string | null
   server: string
   keySet: boolean
-  overlay: boolean
   size: number
   rate: number
   /** kb/s of each choice of `rate`. */

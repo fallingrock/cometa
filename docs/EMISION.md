@@ -20,7 +20,7 @@ Cometa se conecta a `127.0.0.1` y el programa tiene que estar esperando. Estos p
 2. En OBS, añade una «Fuente multimedia» y desmarca «Archivo local».
 3. En «Entrada», escribe `rtmp://127.0.0.1:1935/live/cometa1234` (la dirección, una barra y la clave). En «Formato de entrada», `flv`. En «Opciones de FFmpeg», `listen=1`. Acepta.
 4. En Cometa, deja la **Dirección del programa que recibe** en `rtmp://127.0.0.1:1935/live` y escribe la **Clave de emisión**.
-5. Elige **Tamaño de la imagen** (1080p, 720p o 480p, a 30 imágenes por segundo) y **Calidad** (6, 4, 2,5 o 1,5 Mb/s). Si quieres, activa **Datos del vuelo sobre la imagen**.
+5. Elige **Tamaño de la imagen** (1080p, 720p o 480p, a 30 imágenes por segundo) y **Calidad** (6, 4, 2,5 o 1,5 Mb/s).
 6. Pulsa **Comprobar** y, después, **Empezar a emitir**.
 
 Cometa muestra **En directo**, el tiempo, lo que envía, las imágenes por segundo y las perdidas. Para terminar, **Parar la emisión** y confirma. **Salir de la pantalla de Emisión también la para.**
@@ -66,7 +66,7 @@ Cometa connects to `127.0.0.1` and the program has to be waiting. These steps us
 2. In OBS, add a “Media Source” and untick “Local File”.
 3. In “Input” type `rtmp://127.0.0.1:1935/live/cometa1234` (the address, a slash and the key). In “Input Format”, `flv`. In “FFmpeg Options”, `listen=1`. Accept.
 4. In Cometa, leave **Address of the receiving program** as `rtmp://127.0.0.1:1935/live` and type the **Stream key**.
-5. Choose **Picture size** (1080p, 720p or 480p, at 30 frames per second) and **Quality** (6, 4, 2.5 or 1.5 Mb/s). Turn on **Flight data on the picture** if you like.
+5. Choose **Picture size** (1080p, 720p or 480p, at 30 frames per second) and **Quality** (6, 4, 2.5 or 1.5 Mb/s).
 6. Press **Check**, then **Start streaming**.
 
 Cometa shows **Live**, the time, what it sends, frames per second and frames lost. To end, **Stop streaming** and confirm. **Leaving the Streaming screen also stops it.**

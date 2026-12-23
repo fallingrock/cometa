@@ -151,9 +151,11 @@ pub(super) fn link(app: &CometaApp) -> (&'static str, String, Tone) {
     if app.demo.is_some() {
         return ("live", String::new(), Tone::Ok);
     }
+    if format::elrs_lost(s) {
+        return ("lost", t("Sin señal").into(), Tone::Danger);
+    }
     if s.stage == Stage::Live {
-        let silent = app.is_elrs() && !s.dry && s.link_health.is_none();
-        if silent || s.link_age_s.is_some_and(|age| age > OLD_S) {
+        if s.link_age_s.is_some_and(|age| age > OLD_S) {
             return ("lost", t("Sin señal").into(), Tone::Danger);
         }
         // A MAVLink vehicle may never send its position: it is connected all the same.
@@ -219,8 +221,7 @@ fn battery(app: &CometaApp) -> Value {
         let tone = if stale { "warn" } else { "idle" };
         return json!({"percent": null, "volts": null, "tone": tone, "stale": true});
     }
-    // CRSF says 0 % when the flight controller does not know the capacity.
-    let percent = (!app.is_elrs() || b.soc > 0).then_some(b.soc);
+    let percent = s.battery_percent();
     let level = match battery_state(percent) {
         "crit" => Tone::Danger,
         "warn" => Tone::Warn,
@@ -308,7 +309,7 @@ fn motion(app: &mut CometaApp) -> Value {
     };
     // Attitude belongs to the aircraft's own picture. Over CRSF it only counts
     // once attitude frames arrive.
-    let own = if elrs {
+    let own = if app.needs_hdmi() {
         s.osd_age_s.is_some()
     } else {
         !app.recorded_external() && app.pip.instruments_on_main()
@@ -397,8 +398,11 @@ fn deck(app: &mut CometaApp) -> Value {
         let named = s.fc_mode.as_deref().filter(|_| assisted);
         named.map(|mode| act_with(&text(mode), true, None, json!({"sport": null})))
     } else {
-        assisted.then(|| {
-            let gas = throttle(app).unwrap_or(s.gain * 100.);
+        (assisted && !app.own_rates()).then(|| {
+            let (now, value) = match throttle(app) {
+                Some(gas) => ("Gas al ~ %", gas),
+                None => ("Velocidad al ~ %", s.gain * 100.),
+            };
             act_with(
                 if s.sport_mode {
                     t("Modo Sport")
@@ -406,14 +410,14 @@ fn deck(app: &mut CometaApp) -> Value {
                     t("Modo normal")
                 },
                 true,
-                Some(fill("Gas al ~ %", &[&gas.round()])),
+                Some(fill(now, &[&value.round()])),
                 json!({"sport": s.sport_mode}),
             )
         })
     };
 
     // These links bring no picture: without a grabber there is nothing to look at.
-    let blind = elrs || mavlink;
+    let blind = app.needs_hdmi();
     let films = clip || app.capture.is_some() || (flies && !blind);
     let recording = s.recording || app.recorder.active();
     let on_air = app.stream.live() || app.stream.interrupted();
@@ -445,8 +449,13 @@ fn deck(app: &mut CometaApp) -> Value {
         let on = app.settings.detect;
         act_with(t("Visión"), true, vision_note(app), json!({"on": on}))
     });
-    // Pressing it on the ground answers with the reason (`gimbal_set`).
-    let gimbal = (assisted && !mavlink && app.capture.is_none())
+    // The camera of a Meteor75 does not move. Pressing it on the ground answers with the
+    // reason (`gimbal_set`).
+    let fixed = app
+        .demo
+        .as_ref()
+        .is_some_and(|d| d.sim.profile().is_whoop());
+    let gimbal = (assisted && !mavlink && !fixed && app.capture.is_none())
         .then(|| json!({"can": flying || s.osd.is_none(), "target": app.gimbal_target.round()}));
     json!({
         "safe": safe,
@@ -581,7 +590,7 @@ fn alerts(app: &mut CometaApp) -> Value {
     let control = app.control_warning();
     // A reminder gives way to a refused order and to a problem with the controls. A
     // warning about the aircraft does not.
-    let central = format::warning_message(Some(&app.snapshot), app.settings.batt_land_soc)
+    let central = format::warning_message(Some(&app.snapshot), &app.settings)
         .filter(|warning| warning.tone != Tone::Info || refusal.is_empty());
     let gives_way = match &central {
         Some(warning) => warning.tone == Tone::Info,
@@ -614,9 +623,9 @@ fn alerts(app: &mut CometaApp) -> Value {
             "Sin respuesta del enlace" => warning.lost,
             "Batería baja" => app
                 .snapshot
-                .batt
-                .is_some_and(|b| warning.title == fill("Batería al ~ %", &[&b.soc])),
-            _ => false,
+                .battery_percent()
+                .is_some_and(|soc| warning.title == fill("Batería al ~ %", &[&soc])),
+            _ => warning.title == t(cue),
         })
     };
     let second = if let Some((reason, level)) = control.filter(|_| leads.is_none()) {
@@ -724,7 +733,7 @@ fn map_instead(app: &CometaApp) -> bool {
     !app.video_live
         && app.capture.is_none()
         && app.demo.is_none()
-        && (app.is_mavlink() || app.is_elrs())
+        && app.needs_hdmi()
         && crate::minimap::aircraft(app).is_some()
 }
 
@@ -857,7 +866,18 @@ fn around(app: &mut CometaApp) -> Value {
             ZoneState::Unchecked => t("Zona sin comprobar"),
             state => crate::enaire::state_label(state),
         };
-        json!({"text": words, "tone": tone(crate::enaire::status_tone(state))})
+        let today = chrono::Utc::now().date_naive();
+        let old = (app.missions.map.enaire.data.as_ref())
+            .filter(|_| state != ZoneState::Unchecked)
+            .and_then(|data| data.layer_age_days(today))
+            .filter(|days| *days > super::airspace::ZONES_OLD_DAYS);
+        match old {
+            Some(days) => {
+                let words = format!("{words} · {}", fill("hace ~ días", &[&days]));
+                json!({"text": words, "tone": tone(Tone::Warn)})
+            }
+            None => json!({"text": words, "tone": tone(crate::enaire::status_tone(state))}),
+        }
     };
     json!({"wind": crate::weather::wind(app), "zone": zone})
 }
@@ -957,7 +977,7 @@ fn diagnosis(app: &mut CometaApp) -> Value {
         notes.push(t(app.elrs_control_label()).into());
     } else if app.is_mavlink() {
         notes.push(t("Sin probar en banco. Quitar el seguro no arma ni despega.").into());
-    } else if app.dry {
+    } else if app.dry && app.link_up() {
         notes.push(t("Bloquea el despegue. Un descenso activo continúa.").into());
     }
     let rows: Vec<_> = rows
@@ -1259,6 +1279,18 @@ mod tests {
         app.snapshot.osd = None;
         app.tracker.seen = None;
         assert_eq!(picture(&mut app)["map"], false, "nobody knows where it is");
+    }
+
+    #[test]
+    fn the_horizon_is_the_one_of_the_aircraft_in_the_picture() {
+        let mut app = isolated_app();
+        app.snapshot = demo_snapshot();
+        let hdmi = VideoWorker::new(|_| unreachable!(), 1);
+        app.capture_worker = Some(Arc::new(hdmi));
+        for (method, drawn) in [("mavlink", true), ("crsf", true), ("wifi", false)] {
+            app.snapshot.method = method.into();
+            assert_eq!(motion(&mut app)["roll"].is_number(), drawn, "{method}");
+        }
     }
 
     #[test]

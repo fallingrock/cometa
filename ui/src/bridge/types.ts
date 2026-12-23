@@ -233,7 +233,7 @@ export interface Aim {
 }
 
 export interface Around {
-  wind: { text: string; from: number | null; tone: Tone } | null
+  wind: { text: string; from: number | null; aloft: string | null; tone: Tone } | null
   zone: { text: string; tone: Tone } | null
 }
 

@@ -1,15 +1,14 @@
-import { slice, useSlice } from '../bridge/client'
+import { slice } from '../bridge/client'
 import { Note, Section } from '../kit/layout'
 import { t } from '../lib/t'
 import { Cap } from './parts'
 import { PRINTED, SHORTCUTS } from './shortcuts'
 
 export default function Keys() {
-  const elrs = useSlice('flight_setup')?.elrs
   const mac = slice('view').value.os === 'mac'
   return (
     <div id="shortcuts" class="max-w-190">
-      {elrs && (
+      {slice('flight').value.source === 'elrs' && (
         <div class="pt-6">
           <Note title={t('Con ELRS')}>
             {t(
