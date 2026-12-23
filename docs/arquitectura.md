@@ -227,7 +227,7 @@ Ejecuta `cargo test --workspace --locked` para comprobar los dos paquetes. El n�
 | `crates/cometa/tests/cli_e2e.rs` | CLI, acceso al perfil, cierre del proceso de prueba y exclusión de la clave Wi-Fi del registro. La contención del bloqueo se prueba con dos procesos en Unix y con un mutex de prueba en Windows. |
 | `crates/cometa/tests/i18n_coverage.rs`, `log_english.rs`, `docs_coherence.rs` | Los siete idiomas sin huecos ni filas muertas, el registro en inglés y la documentación al día |
 | `ui/test/` | La página: textos, clases, contraste, navegación con mando y la forma de los datos que manda Rust |
-| `pnpm --dir ui screens` | Cada pantalla en siete idiomas y cuatro tamaños: nada cortado, tapado ni sin nombre |
+| `pnpm --dir ui screens` | Cada pantalla en siete idiomas y cinco tamaños: nada cortado, tapado ni sin nombre |
 | `cometa --firefight` | Banco de failsafes (5 casos), también dentro de `cargo test` |
 
 Límites conocidos: no hay tests contra hardware real de ELRS, Betaflight ni MAVLink (solo mocks en proceso); el flujo de arranque en frío y los failsafes de vuelo no están validados en vuelo.

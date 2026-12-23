@@ -272,7 +272,7 @@ function Controls({ vision }: { vision: Vision }) {
           </span>
           <Switch label={t('Visión')} on={vision.on} onChange={(on) => ask('vision.set', { on })} />
         </div>
-        <div class="grid gap-5 py-4 compact:gap-4 compact:py-3">
+        <div class="grid grid-cols-1 gap-5 py-4 compact:gap-4 compact:py-3">
           <Modes vision={vision} />
           <section>
             <Heading>{t('Confianza mínima')}</Heading>

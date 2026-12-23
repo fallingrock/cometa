@@ -161,14 +161,17 @@ export function LeftRail() {
         {force && <ForceCell act={force} />}
       </div>
       {first && !first.can && first.why && (
-        <p
+        // As tall as its button, so that one line or three stay level with it.
+        <div
           class={cx(
-            'cut cut-8 absolute left-28 flex w-60 items-center bg-plate px-4 py-2.5 text-paper-2 text-sm compact:left-25 compact:w-52',
-            safe ? 'top-48 compact:top-33' : 'top-31 compact:top-20',
+            'absolute left-28 flex h-17 items-center compact:left-25 compact:h-14',
+            safe ? 'top-41 compact:top-33 tight:top-31' : 'top-24 compact:top-19 tight:top-17',
           )}
         >
-          {first.why}
-        </p>
+          <p class="cut cut-8 w-60 text-balance bg-plate px-4 py-2.5 text-paper-2 text-sm compact:w-52">
+            {first.why}
+          </p>
+        </div>
       )}
     </div>
   )

@@ -208,40 +208,50 @@ export const state: Slices = {
           ]
         : [[0.22, 0.56]],
   },
-  mini: {
-    ground: { src: 'world/demo-ortho-z17.jpg', x: -0.6, y: -1.1, w: 2.4, h: 3.2 },
-    scale: '50 m',
-    note: '',
-    lost: lost ? 'Sin enlace, hace 6 s' : '',
-    route: has('route')
-      ? [
-          [0.35, 0.7],
-          [0.75, 0.75],
-          [0.85, 0.3],
-        ]
-      : [],
-    trail: ground
-      ? []
-      : [
-          [0.35, 0.7],
-          [0.42, 0.64],
-          [0.48, 0.53],
-          [0.56, 0.42],
-          [0.67, 0.33],
+  // As the core frames it: the aircraft in the middle and everyone else within a third.
+  mini: whoop
+    ? { ground: null, scale: '', note: 'Sin GPS', lost: '', route: [], trail: [], marks: [] }
+    : {
+        ground: { src: 'world/demo-ortho-z17.jpg', x: -0.6, y: -1.1, w: 2.4, h: 3.2 },
+        scale: ground ? '50 m' : '125 m',
+        note: '',
+        lost: lost ? 'Sin enlace, hace 6 s' : '',
+        route: has('route')
+          ? [
+              [0.36, 0.68],
+              [0.75, 0.75],
+              [0.85, 0.3],
+            ]
+          : [],
+        trail: ground
+          ? []
+          : [
+              [0.36, 0.68],
+              [0.39, 0.62],
+              [0.43, 0.6],
+              [0.46, 0.53],
+              [0.5, 0.5],
+            ],
+        marks: [
+          {
+            kind: 'home',
+            x: ground ? 0.5 : 0.36,
+            y: ground ? 0.5 : 0.68,
+            turn: null,
+            label: '',
+            stale: false,
+          },
+          {
+            kind: 'pilot',
+            x: ground ? 0.48 : 0.35,
+            y: ground ? 0.52 : 0.7,
+            turn: null,
+            label: ground ? '6 m NE' : '136 m NE',
+            stale: false,
+          },
+          { kind: lost ? 'last' : 'drone', x: 0.5, y: 0.5, turn: 42, label: '', stale: lost },
         ],
-    marks: [
-      { kind: 'home', x: 0.35, y: 0.7, turn: null, label: '', stale: false },
-      { kind: 'pilot', x: 0.28, y: 0.8, turn: null, label: '136 m NE', stale: false },
-      {
-        kind: lost ? 'last' : 'drone',
-        x: ground ? 0.35 : 0.67,
-        y: ground ? 0.7 : 0.33,
-        turn: 42,
-        label: '',
-        stale: lost,
       },
-    ],
-  },
   around: {
     wind: { text: '3 m/s', from: 315, tone: 'ok' },
     zone: has('zone')

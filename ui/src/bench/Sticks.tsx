@@ -14,7 +14,7 @@ export function Sticks({
   return (
     <div class="flex w-full justify-center gap-6 compact:gap-4">
       {[left, right].map(([x, y], i) => (
-        <figure key={names[i]} class="grid w-full max-w-56 gap-2 text-center">
+        <figure key={names[i]} class="grid w-full min-w-0 max-w-56 content-start gap-2 text-center">
           <span class="cut cut-16 edge relative block aspect-square bg-plate">
             <span class="absolute inset-x-3 top-1/2 h-px bg-line-2" />
             <span class="absolute inset-y-3 left-1/2 w-px bg-line-2" />

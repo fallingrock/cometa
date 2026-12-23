@@ -40,7 +40,7 @@ function Totals({ plan }: { plan: Plan }) {
     [...about(plan.seconds), t('de vuelo')],
   ]
   return (
-    <dl class="flex shrink-0 gap-7 pb-4 compact:gap-5 compact:pb-3">
+    <dl class="flex shrink-0 flex-wrap gap-x-7 gap-y-1 pb-4 compact:gap-x-5 compact:pb-3">
       {figures.map(([value, unit, label]) => (
         <div key={label} class="flex min-w-0 flex-col-reverse">
           <dt class="truncate text-paper-3 text-sm">{label}</dt>

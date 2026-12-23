@@ -131,7 +131,7 @@ export async function openChrome(scale = 1) {
   }
 }
 
-/** Text cut without an ellipsis, labels of a control cut at all, things outside the window or under others and controls without a name. */
+/** Text cut without an ellipsis, labels of a control cut at all, things outside the window or their column or under others, and controls without a name. */
 export const PROBE = `(() => {
   const bad = []
   const top = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document
@@ -189,6 +189,24 @@ export const PROBE = `(() => {
       const inner = (node.getBoundingClientRect ? node : words).getBoundingClientRect()
       if (node.textContent.trim() && inner.width > 1 && (inner.left < box.left + 8 || inner.right > box.right - 8))
         bad.push('no air: ' + node.textContent.trim().slice(0, 50))
+    }
+  }
+  // Words past the inner edge of their own column, over its padding.
+  for (const el of top.querySelectorAll('button, input, output, p, h1, h2, h3, dt, dd, span')) {
+    const words = el.textContent.trim() || el.getAttribute('aria-label')
+    const { right, width } = el.getBoundingClientRect()
+    if (!words || width < 2 || !el.checkVisibility() || el.closest('.sr-only, [aria-hidden=true], .maplibregl-map')) continue
+    for (let up = el; up.parentElement; up = up.parentElement) {
+      const own = getComputedStyle(up)
+      if (/absolute|fixed/.test(own.position) || parseFloat(own.marginRight) < 0) break
+      const column = up.parentElement
+      const style = getComputedStyle(column)
+      if (style.overflowX === 'hidden' || column.scrollWidth > column.clientWidth + 1) break
+      const air = parseFloat(style.paddingRight)
+      if (air < 8) continue
+      if (right > column.getBoundingClientRect().right - parseFloat(style.borderRightWidth) - air + 1.5)
+        bad.push('past its column: ' + words.slice(0, 50))
+      break
     }
   }
   const menu = document.querySelector('aside nav')

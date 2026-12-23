@@ -59,6 +59,9 @@ export function Page({
   )
 }
 
+/** The tab in use may be past the edge of a small window. */
+const show = (tab: HTMLElement | null) => tab?.scrollIntoView({ block: 'nearest', inline: 'center' })
+
 export function Tabs<T extends string>({
   value,
   tabs,
@@ -79,6 +82,7 @@ export function Tabs<T extends string>({
         <button
           key={tab.value}
           type="button"
+          ref={tab.value === value ? show : undefined}
           aria-current={tab.value === value ? 'page' : undefined}
           onClick={() => onChange(tab.value)}
           class={cx(

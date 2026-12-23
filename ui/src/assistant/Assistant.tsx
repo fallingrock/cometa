@@ -245,7 +245,7 @@ function Aside({ of, question }: { of: Assistant; question: string }) {
             <Button
               kind="quiet"
               icon="scan-eye"
-              class="justify-self-start"
+              class="-ml-4.5 justify-self-start"
               onClick={async () => {
                 setSent((await call<{ text: string }>('assistant.preview', { text: question })).text)
               }}

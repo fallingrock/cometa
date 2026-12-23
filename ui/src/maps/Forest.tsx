@@ -34,7 +34,7 @@ function Panel() {
   if (!forest) return null
   if (forest.read && !sheets.length)
     return (
-      <div class="grid gap-5 pt-5">
+      <div class="grid grid-cols-1 gap-5 pt-5">
         <p class="display text-d2">{t('Cuánto verde hay en una zona')}</p>
         <p class="text-paper-2">
           {t('Se calcula sobre una foto aérea guardada en este equipo. Descarga primero la de tu zona.')}
@@ -53,7 +53,7 @@ function Panel() {
     )
   const hectares = (metres: number) => `${figure(metres / 10_000, metres < 100_000 ? 1 : 0)} ha`
   return (
-    <div class="grid gap-5 pt-5">
+    <div class="grid grid-cols-1 gap-5 pt-5">
       <p class="display text-d2">{t('Cuánto verde hay en una zona')}</p>
       <div class="grid gap-1.5">
         <span class="text-paper-2 text-sm">{t('Foto aérea')}</span>

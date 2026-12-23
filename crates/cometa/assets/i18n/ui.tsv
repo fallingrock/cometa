@@ -122,7 +122,7 @@ Altura, velocidad, batería y retraso sobre el vídeo. Sin posiciones	Height, sp
 Analiza el vídeo aquí, sin enviarlo a nadie. Puede equivocarse.	Analyses video here and sends it to no one. It can be wrong.	Analyse la vidéo ici, sans l’envoyer à personne. Elle peut se tromper.	Analysiert das Video hier und sendet es an niemanden. Kann sich irren.	Видео анализируется здесь и никуда не отправляется. Возможны ошибки.	Analitza el vídeo aquí, sense enviar-lo a ningú. Es pot equivocar.	视频仅在本机分析，不发送给任何人。结果可能有误。
 Analizando	Analysing	Analyse en cours	Analysiert	Идёт анализ	S’està analitzant	正在分析
 Analizando la foto…	Analysing the photo…	Analyse de la photo…	Foto wird ausgewertet…	Анализ снимка…	S’està analitzant la foto…	正在分析影像…
-Analizar la foto	Analyse the photo	Analyser la photo	Foto auswerten	Проанализировать снимок	Analitza la foto	分析影像
+Analizar la foto	Analyse the photo	Analyser la photo	Foto auswerten	Анализировать снимок	Analitza la foto	分析影像
 Ancho	Width	Largeur	Breite	Ширина	Amplada	宽度
 Ancho de hoja no válido	Invalid sheet width	Largeur de feuille non valide	Ungültige Blattbreite	Недопустимая ширина листа	Amplada de full no vàlida	图幅宽度无效
 Anchura de corredor no válida	Invalid corridor width	Largeur de corridor non valide	Ungültige Korridorbreite	Недопустимая ширина коридора	Amplada de corredor no vàlida	走廊宽度无效
@@ -636,7 +636,7 @@ Descargar la caja negra	Download the black box	Télécharger la boîte noire	Bla
 Descargar las zonas	Download the zones	Télécharger les zones	Zonen laden	Загрузить зоны	Descarrega les zones	下载区域
 Descargar relieve	Download relief	Télécharger le relief	Relief herunterladen	Скачать рельеф	Descarrega el relleu	下载地形
 Descargar un mapa	Download a map	Télécharger une carte	Karte laden	Загрузить карту	Descarrega un mapa	下载地图
-Descargar una foto aérea	Download an aerial photo	Télécharger une photo aérienne	Luftbild herunterladen	Скачать аэрофото	Descarrega una foto aèria	下载航拍影像
+Descargar una foto aérea	Download an aerial photo	Télécharger une photo	Luftbild herunterladen	Скачать аэрофото	Descarrega una foto aèria	下载航拍影像
 Descargar una zona	Download an area	Télécharger une zone	Gebiet herunterladen	Скачать участок	Descarrega una zona	下载区域
 Descargar · ~	Download · ~	Télécharger · ~	Herunterladen · ~	Скачать · ~	Descarrega · ~	下载 · ~
 Descartados	Dropped	Exclus	Verworfen	Исключено	Descartats	排除

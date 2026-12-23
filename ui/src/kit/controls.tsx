@@ -49,7 +49,7 @@ export function Button({
       {...rest}
       disabled={rest.disabled || busy}
       class={cx(
-        'cut cut-8 inline-flex h-11 shrink-0 items-center justify-center gap-2.5 whitespace-nowrap px-4.5 transition-colors',
+        'cut cut-8 inline-flex h-11 shrink-0 items-center justify-center gap-2.5 whitespace-nowrap px-4.5 transition-colors tight:px-3.5',
         'disabled:pointer-events-none disabled:text-paper-3 disabled:bg-plate-2',
         KINDS[kind],
         pressed && 'bg-plate-3! text-paper',

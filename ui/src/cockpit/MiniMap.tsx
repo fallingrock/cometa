@@ -36,7 +36,7 @@ export function MiniMap() {
   return (
     <figure
       aria-label={t('Mapa')}
-      class={cx('cut edge bg-plate', map ? 'h-33 w-44 compact:h-27 compact:w-36' : 'w-max max-w-60')}
+      class={cx('cut edge bg-plate', map ? 'h-33 w-44 compact:h-30 compact:w-40' : 'w-max max-w-60')}
     >
       {map && <Ground map={map} />}
       {line && (
@@ -141,7 +141,8 @@ function Mark({ mark: { kind, x, y, turn, label, stale }, drone }: { mark: Spot;
           x={x > 0.5 ? -9 : 9}
           y={Math.abs(below) > 16 ? 4 : below < 0 ? -12 : 20}
           text-anchor={x > 0.5 ? 'end' : 'start'}
-          class="fill-paper text-xs"
+          // The drawing shrinks with a small window; its words do not.
+          class="fill-paper text-xs compact:text-sm"
           stroke="#000"
           stroke-width="3"
           paint-order="stroke"

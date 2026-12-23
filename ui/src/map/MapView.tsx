@@ -218,9 +218,11 @@ function Legend({ credit }: { credit: string }) {
       >
         {metres < 1000 ? `${metres} m` : `${metres / 1000} km`}
       </span>
-      <span class="ml-auto max-w-3/4 text-balance bg-night/70 px-2 py-1 text-right text-paper-2 [display:var(--credit,block)]">
-        {credit}
-      </span>
+      {credit && (
+        <span class="ml-auto max-w-3/4 text-balance bg-night/70 px-2 py-1 text-right text-paper-2 [display:var(--credit,block)]">
+          {credit}
+        </span>
+      )}
     </div>
   )
 }

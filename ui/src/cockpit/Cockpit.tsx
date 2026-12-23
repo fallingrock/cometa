@@ -107,7 +107,9 @@ function Viewer({ parts }: { parts: Part[] }) {
   const { battery, link } = flight
   const low =
     battery && (battery.tone === 'warn' || battery.tone === 'danger' || (battery.percent ?? 100) <= 30)
-  const corner = 'on-video absolute grid gap-1'
+  // The names on a map would cross the figures.
+  const { map } = slice('picture').value
+  const corner = cx('absolute grid gap-1', map ? 'cut edge bg-plate px-4 py-2' : 'on-video')
   return (
     <>
       {has('heading') && (
@@ -123,7 +125,8 @@ function Viewer({ parts }: { parts: Part[] }) {
       <div
         class={cx(
           corner,
-          'top-5 right-8 grid-flow-col items-center gap-6 text-right tight:right-5 tight:gap-3',
+          map ? 'top-3' : 'top-5',
+          'right-8 grid-flow-col items-center gap-6 text-right tight:right-5 tight:gap-3',
         )}
       >
         {record?.on && (
