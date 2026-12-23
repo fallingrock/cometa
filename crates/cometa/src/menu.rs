@@ -88,6 +88,33 @@ pub(crate) fn changelog_sections(md: &str) -> Vec<(String, &str)> {
     out
 }
 
+/// What a release says to someone who already has the app: only the sections in their language
+/// (each one is written in English and in Spanish), without the line of downloads.
+pub(crate) fn release_notes(body: &str, spanish: bool) -> String {
+    let mut sections = vec![String::new()];
+    for line in body.lines().filter(|l| !l.contains("/releases/download/")) {
+        if line.starts_with("### ") {
+            sections.push(String::new());
+        }
+        let section = sections.last_mut().unwrap();
+        section.push_str(line);
+        section.push('\n');
+    }
+    let foreign = |section: &String| {
+        let count = |word| section.matches(word).count();
+        let (es, en) = (count(" de "), count(" the "));
+        if spanish {
+            en > es
+        } else {
+            es > en
+        }
+    };
+    if !sections.iter().all(|s| s.trim().is_empty() || foreign(s)) {
+        sections.retain(|s| !foreign(s));
+    }
+    sections.concat().trim().into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +151,30 @@ mod tests {
                 ("0.2.0 · hoy".to_string(), "- b"),
                 ("0.1.0".to_string(), "- a")
             ]
+        );
+    }
+
+    #[test]
+    fn release_notes_come_in_one_language() {
+        let all = changelog_sections(CHANGELOG);
+        let (es, en) = (
+            release_notes(all[0].1, true),
+            release_notes(all[0].1, false),
+        );
+        assert!(es.starts_with("### ") && en.starts_with("### ") && es != en);
+        assert!(es.contains(" de ") && !es.contains(" the "), "{es}");
+        assert!(en.contains(" the ") && !en.contains(" de "), "{en}");
+        for (version, body) in all {
+            for spanish in [true, false] {
+                let notes = release_notes(body, spanish);
+                assert!(!notes.is_empty(), "{version}");
+                assert!(!notes.contains("/releases/download/"), "{version}");
+            }
+        }
+        // Written in one language only: everybody reads it.
+        assert_eq!(
+            release_notes("### Fixes\n- the wind\n", true),
+            "### Fixes\n- the wind"
         );
     }
 

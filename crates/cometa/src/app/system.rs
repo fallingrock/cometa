@@ -2,7 +2,7 @@
 use super::*;
 use crate::bridge::{slice, Answer, Args, Zone, DONE};
 use crate::i18n::text;
-use crate::menu::{changelog_sections, CHANGELOG, GEIST_OFL, THIRD_PARTY};
+use crate::menu::{changelog_sections, release_notes, CHANGELOG, GEIST_OFL, THIRD_PARTY};
 use cometa_core::update::{is_newer, UpdateState};
 use serde_json::{json, Value};
 
@@ -16,16 +16,20 @@ pub(crate) const ZONE: Zone = Zone {
 
 const REPOSITORY: &str = "https://github.com/josete734/cometa";
 
+/// The manual and the release notes are written in English and in Spanish.
+fn reads_spanish() -> bool {
+    matches!(crate::i18n::language_code(), "es" | "ca")
+}
+
 fn system(app: &mut CometaApp) -> Value {
     let state = app.updater.state();
-    let guide =
-        cfg!(target_os = "macos") && cometa_core::update::mac_install_guide(&state).is_some();
     let (stage, version, detail) = match &state {
         UpdateState::Idle => ("idle", None, None),
         UpdateState::Checking => ("checking", None, None),
         UpdateState::UpToDate => ("current", None, None),
         UpdateState::Available(r) if is_newer(&r.version, cometa_core::VERSION) => {
-            ("available", Some(r.version.clone()), Some(r.notes.clone()))
+            let notes = release_notes(&r.notes, reads_spanish());
+            ("available", Some(r.version.clone()), Some(notes))
         }
         UpdateState::Available(_) => ("current", None, None),
         UpdateState::Installing(v) => ("installing", Some(v.clone()), None),
@@ -46,7 +50,7 @@ fn system(app: &mut CometaApp) -> Value {
             // Only Windows can put the new program in place by itself.
             "installs": cfg!(windows),
             "from_source": !cfg!(windows) && !cfg!(target_os = "macos"),
-            "guide": guide,
+            "guide": cfg!(target_os = "macos") && stage == "available",
         },
         "motion_forced": crate::theme::motion_environment(),
     })
@@ -56,7 +60,7 @@ fn system(app: &mut CometaApp) -> Value {
 fn notes() -> Value {
     let versions: Vec<_> = changelog_sections(CHANGELOG)
         .into_iter()
-        .map(|(title, body)| json!({"title": title, "body": body.trim()}))
+        .map(|(title, body)| json!({"title": title, "body": release_notes(body, reads_spanish())}))
         .collect();
     json!({ "versions": versions })
 }
@@ -127,7 +131,7 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             }
         }
         "system.manual" => {
-            let manual = if crate::i18n::language_code() == "es" {
+            let manual = if reads_spanish() {
                 "https://josete734.github.io/cometa/es/manual/"
             } else {
                 "https://josete734.github.io/cometa/manual/"

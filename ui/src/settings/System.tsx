@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
+import { inline } from '../assistant/Markdown'
 import { ask, call, useSlice } from '../bridge/client'
 import { Button, Choices } from '../kit/controls'
 import { Icon } from '../kit/Icon'
@@ -23,26 +24,30 @@ const STAGE: Record<State['update']['stage'], string> = {
 
 /** The little of Markdown that the release notes and the licences use. */
 function Prose({ text }: { text: string }) {
-  const clean = (line: string) => line.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\*\*|`/g, '')
   const blocks: ComponentChildren[] = []
   for (const [i, block] of text.split(/\n{2,}|\n(?=\s*(?:- |#))/).entries()) {
-    const line = clean(block.trim().replace(/\n\s*/g, ' '))
+    const line = block
+      .trim()
+      .replace(/\n\s*/g, ' ')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     if (!line) continue
     if (line.startsWith('#'))
       blocks.push(
         <h3 key={i} class="pt-2 font-semibold text-paper">
-          {line.replace(/^#+\s*/, '')}
+          {inline(line.replace(/^#+\s*/, ''))}
         </h3>,
       )
     else if (line.startsWith('- '))
       blocks.push(
         <p key={i} class="pl-4 -indent-4">
-          – {line.slice(2)}
+          – {inline(line.slice(2))}
         </p>,
       )
-    else blocks.push(<p key={i}>{line}</p>)
+    else blocks.push(<p key={i}>{inline(line)}</p>)
   }
-  return <div class="selectable grid gap-2 break-words">{blocks}</div>
+  return (
+    <div class="selectable grid gap-2 break-words [&_strong]:font-medium [&_strong]:text-paper">{blocks}</div>
+  )
 }
 
 type Paper = { title: string; body: string }

@@ -11316,7 +11316,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "blocker": "Cierra el banco USB antes de actualizar.",
         "installs": false,
         "from_source": false,
-        "guide": true
+        "guide": false
       },
       "motion_forced": false
     },
@@ -11330,7 +11330,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "blocker": "Cierra el vídeo externo antes de actualizar.",
         "installs": false,
         "from_source": false,
-        "guide": true
+        "guide": false
       },
       "motion_forced": false
     },
@@ -11344,7 +11344,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "blocker": "Desconecta el dron para actualizar: el reinicio corta el enlace.",
         "installs": false,
         "from_source": false,
-        "guide": true
+        "guide": false
       },
       "motion_forced": false
     },
@@ -11358,7 +11358,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "blocker": "Detén la grabación antes de actualizar.",
         "installs": false,
         "from_source": false,
-        "guide": true
+        "guide": false
       },
       "motion_forced": false
     },
@@ -11372,7 +11372,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "blocker": "Guarda el plan antes de actualizar.",
         "installs": false,
         "from_source": false,
-        "guide": true
+        "guide": false
       },
       "motion_forced": false
     },
@@ -11386,7 +11386,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "blocker": "Salir del simulador",
         "installs": false,
         "from_source": false,
-        "guide": true
+        "guide": false
       },
       "motion_forced": false
     },
@@ -11400,7 +11400,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "blocker": null,
         "installs": false,
         "from_source": false,
-        "guide": true
+        "guide": false
       },
       "motion_forced": false
     }

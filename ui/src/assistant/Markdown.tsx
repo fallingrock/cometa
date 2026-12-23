@@ -44,7 +44,7 @@ export function blocks(source: string): Block[] {
 }
 
 /** `**bold**` and `` `code` ``. Everything stays text: nothing the model writes becomes HTML. */
-function inline(text: string): ComponentChildren[] {
+export function inline(text: string): ComponentChildren[] {
   return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map((part, i) => {
     // biome-ignore lint/suspicious/noArrayIndexKey: the pieces never move
     if (part.startsWith('**') && part.endsWith('**')) return <strong key={i}>{part.slice(2, -2)}</strong>
