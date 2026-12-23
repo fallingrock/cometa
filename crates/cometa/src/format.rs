@@ -124,10 +124,13 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<War
     if !s.dry && s.fc_mode.as_deref() == Some("Aterrizando") {
         return warn(
             t("Aterrizando"),
-            if s.awaiting_neutral {
-                t("Suelta las palancas y vuelve a moverlas para dirigirlo.")
-            } else {
-                t("Mueve una palanca para dirigirlo.")
+            match (s.sticks_stop_landing, s.awaiting_neutral) {
+                (false, true) => t("Suelta las palancas y vuelve a moverlas para dirigirlo."),
+                (false, false) => t("Mueve una palanca para dirigirlo."),
+                (true, true) => {
+                    t("Para que no aterrice, suelta las palancas y vuelve a mover una.")
+                }
+                (true, false) => t("Si mueves una palanca, deja de aterrizar."),
             },
         );
     }
@@ -179,16 +182,20 @@ pub fn warning_message(snap: Option<&Snapshot>, batt_land_soc: u8) -> Option<War
             t("Espera a tener una imagen estable."),
         );
     }
+    if s.taking_off {
+        let detail = t("Arranca los motores y sube a 2 m. Aterrizar lo cancela.");
+        return Some(Warning::new(Tone::Info, t("Despegando"), detail));
+    }
+    if flying && !s.dry && s.fc_mode.as_deref() == Some("Guiado") {
+        let detail = t("En este modo las palancas no lo llevan. Cambia de modo para pilotar.");
+        return Some(Warning::new(Tone::Info, t("Guiado"), detail));
+    }
     if s.stage == Stage::Live && !s.dry && !s.pad_connected {
         if manual_keyboard(s) {
             let detail = t("WASD y flechas. L aterriza.");
             return Some(Warning::new(Tone::Info, t("Vuelas con el teclado"), detail));
         }
         return warn(t("Sin mando"), t("Conecta uno y compruébalo con F5."));
-    }
-    if flying && !s.dry && s.fc_mode.as_deref() == Some("Guiado") {
-        let detail = t("En este modo las palancas no lo llevan. Cambia de modo para pilotar.");
-        return Some(Warning::new(Tone::Info, t("Guiado"), detail));
     }
     // A MAVLink vehicle has its own radio or mission: Cometa may be there to watch.
     if s.dry && flying && s.method != "mavlink" {
@@ -284,15 +291,8 @@ pub fn sticks_view(
 // Prevuelo bloqueante
 // ---------------------------------------------------------------------------
 
-/// Solo el Neo consume los ejes del teclado en este flujo de despegue.
-/// Sin mando, siempre se exige una pulsación de T y confirmación aparte.
-pub fn neo_keyboard(snap: &Snapshot) -> bool {
-    snap.input_source == cometa_core::settings::InputSource::Keyboard
-        && matches!(snap.method.as_str(), "ble" | "wifi" | "udp")
-}
-
-/// Explicit keyboard source also drives MAVLink manual control (no Neo T
-/// confirmation path there, so the gate only requires the selected source).
+/// The keyboard flies the Neo and MAVLink. Taking off with it always asks, and wants a T:
+/// a click does not prove that the keyboard answers.
 pub fn manual_keyboard(snap: &Snapshot) -> bool {
     snap.input_source == cometa_core::settings::InputSource::Keyboard
         && matches!(snap.method.as_str(), "ble" | "wifi" | "udp" | "mavlink")
@@ -323,10 +323,12 @@ pub fn preflight_block_with_options(
     if !snap.pad_connected && !manual_keyboard(snap) {
         return Some("Sin mando · Conecta uno y compruébalo con F5.".into());
     }
-    // Home point y GPS son requisitos del Neo (RTH por GPS). Un FC MSP/MAVLink
-    // vuela en acro/angle sin GPS: exigírselos dejaba DESPEGAR bloqueado para
-    // siempre.
-    let gps_dron = !allow_no_gps && !matches!(snap.method.as_str(), "msp" | "mavlink");
+    if snap.method == "mavlink" {
+        return cometa_core::drivers::betaflight::gps_refusal(Some(osd.sats), need);
+    }
+    // Home point y GPS son requisitos del Neo (RTH por GPS). Un FC MSP vuela en
+    // acro/angle sin GPS: exigírselos dejaba DESPEGAR bloqueado para siempre.
+    let gps_dron = !allow_no_gps && snap.method != "msp";
     if gps_dron && !snap.home.as_ref().is_some_and(|home| home.homepoint_set) {
         return Some("Sin punto de casa · El dron no podría volver solo".into());
     }
@@ -372,7 +374,7 @@ pub fn takeoff_gate(snap: &Snapshot, settings: &Settings) -> TakeoffGate {
         Some(_) if preflight_block_with_options(snap, true, settings).is_none() => true,
         Some(why) => return TakeoffGate::Blocked(why),
     };
-    let keyboard = neo_keyboard(snap);
+    let keyboard = manual_keyboard(snap);
     if keyboard || no_gps {
         TakeoffGate::Confirm(TakeoffConsent { keyboard, no_gps })
     } else {
@@ -680,12 +682,24 @@ mod tests {
         s.method = "mavlink".into();
         let told = |s: &Snapshot| warning_message(Some(s), 12).map(|w| (w.title, w.detail));
         assert_eq!(told(&s), None);
+        (s.taking_off, s.pad_connected) = (true, false);
+        assert_eq!(told(&s).unwrap().0, "Despegando");
+        (s.taking_off, s.pad_connected) = (false, true);
         s.fc_mode = Some("Guiado".into());
         assert_eq!(told(&s).unwrap().0, "Guiado");
+        // Nor do the keys: the reminder of what they do would not be true.
+        (s.input_source, s.pad_connected) = (InputSource::Keyboard, false);
+        assert_eq!(told(&s).unwrap().0, "Guiado");
+        (s.input_source, s.pad_connected) = (InputSource::Gamepad, true);
         s.fc_mode = Some("Aterrizando".into());
         assert_eq!(told(&s).unwrap().1, "Mueve una palanca para dirigirlo.");
         s.awaiting_neutral = true;
         assert!(told(&s).unwrap().1.starts_with("Suelta las palancas"));
+        // In PX4 a stick does not steer it: it stops landing.
+        s.sticks_stop_landing = true;
+        assert!(told(&s).unwrap().1.starts_with("Para que no aterrice"));
+        s.awaiting_neutral = false;
+        assert!(told(&s).unwrap().1.ends_with("deja de aterrizar."));
         // With the safe on it lands without Cometa.
         (s.dry, s.awaiting_neutral) = (true, false);
         assert_eq!(told(&s), None);
@@ -765,7 +779,7 @@ mod tests {
         s.batt.as_mut().unwrap().soc = 62;
         s.pad_connected = false;
         s.input_source = InputSource::Keyboard;
-        for method in ["ble", "wifi", "udp"] {
+        for method in ["ble", "wifi", "udp", "mavlink"] {
             s.method = method.into();
             assert_eq!(
                 takeoff_gate(&s, &Settings::default()),
@@ -775,14 +789,25 @@ mod tests {
                 })
             );
         }
-        // MAVLink comparte el teclado explícito sin confirmación T de Neo.
-        s.method = "mavlink".into();
-        assert_eq!(takeoff_gate(&s, &Settings::default()), TakeoffGate::Go);
         s.input_source = InputSource::Gamepad;
         for method in ["msp", "mavlink", "crsf", ""] {
             s.method = method.into();
             assert!(preflight_block(&s).unwrap().contains("mando"));
         }
+    }
+
+    #[test]
+    fn a_mavlink_vehicle_that_cannot_take_off_is_said_before_asking() {
+        let mut s = demo_snapshot();
+        (s.method, s.home, s.gps_streak_s) = ("mavlink".into(), None, 0);
+        s.input_source = InputSource::Keyboard;
+        let gate = |s: &Snapshot| takeoff_gate(s, &Settings::default());
+        s.osd.as_mut().unwrap().sats = 6;
+        assert!(matches!(gate(&s), TakeoffGate::Confirm(_)));
+        s.osd.as_mut().unwrap().sats = 5;
+        assert!(matches!(gate(&s), TakeoffGate::Blocked(why) if why.contains("Hacen falta 6")));
+        s.no_takeoff_mode = true;
+        assert!(matches!(gate(&s), TakeoffGate::Blocked(why) if why.contains("Loiter")));
     }
 
     #[test]

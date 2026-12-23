@@ -11,7 +11,7 @@ use crate::driver::{Capabilities, DriverSession, DroneDriver};
 use crate::drivers::betaflight;
 use crate::flight::{Battery, HomePoint, LinkState, Osd};
 use crate::link_health::{LinkHealth, LinkQuality};
-use crate::session::{Controls, LogSink, SessionConfig, Shared, Snapshot, Stage};
+use crate::session::{Controls, LogSink, PreflightHold, SessionConfig, Shared, Snapshot, Stage};
 use crate::settings::InputSource;
 use crate::telemetry::{distance_to_home_m, horizontal_speed_ms, vertical_speed_ms};
 use mavlink::dialects::ardupilotmega as apm;
@@ -295,11 +295,11 @@ impl Text {
             return false;
         }
         self.next = self.next.wrapping_add(1);
-        self.whole.push_str(piece);
+        // It ends up on the screen and in the log: no line breaks from outside.
+        self.whole.extend(piece.chars().filter(|c| !c.is_control()));
         id == 0 || piece.len() < 50
     }
 
-    /// Those of PX4 end in a tab.
     fn read(&self) -> &str {
         self.whole.trim()
     }
@@ -896,35 +896,15 @@ impl DriverSession for MavlinkSession {
     /// ni `param2=21196`. SEGURO, telemetría y el neutro de 0,25 s son previos.
     fn request_takeoff(&self) -> bool {
         let snap = self.snapshot();
-        let mut refusal = if snap.dry {
-            Some("Seguro puesto · Quítalo para despegar".to_string())
-        } else if snap.awaiting_neutral {
-            Some(
-                "No puede despegar · Centra las palancas y suelta los botones un momento"
-                    .to_string(),
-            )
-        } else if !snap.control_ready() {
-            Some("No puede despegar · No llegan datos recientes del dron".to_string())
-        } else if snap.no_takeoff_mode {
-            Some("Este modo de vuelo no deja despegar · Pon antes el dron en Loiter".to_string())
-        } else if let Some(b) = &snap.batt {
-            let soc_limit = crate::sync::lock(&self.shared.controls).batt_land_soc;
-            if b.soc <= soc_limit {
-                Some(format!(
-                    "Batería al {} % · Para despegar hace falta más del {} %",
-                    b.soc, soc_limit
-                ))
-            } else {
-                None
-            }
-        } else {
-            Some("No puede despegar · Aún no se conoce la batería".into())
+        let (min_soc, min_sats) = {
+            let controls = crate::sync::lock(&self.shared.controls);
+            (controls.batt_land_soc, controls.gps_takeoff_min)
         };
-        if refusal.is_none() {
-            let sats = snap.osd.as_ref().map(|osd| osd.sats);
-            let min_sats = crate::sync::lock(&self.shared.controls).gps_takeoff_min;
-            refusal = betaflight::gps_refusal(sats, min_sats);
-        }
+        let sats = snap.osd.as_ref().map(|osd| osd.sats);
+        let refusal = snap
+            .preflight_hold(min_soc)
+            .map(PreflightHold::message)
+            .or_else(|| betaflight::gps_refusal(sats, min_sats));
         if let Some(why) = refusal {
             let mut s = crate::sync::lock(&self.shared.snapshot);
             s.status_text = why.clone();
@@ -944,7 +924,8 @@ impl DriverSession for MavlinkSession {
     /// tierra no se encola nada. Lost in flight, it waits for the link to return.
     fn request_land(&self) {
         let snap = self.snapshot();
-        if snap.stage != Stage::Live || !(snap.motors_running() || snap.flew_this_session) {
+        let flies = snap.motors_running() || snap.flew_this_session;
+        if snap.stage != Stage::Live || !(flies || snap.land_ready) {
             let why = "No hay nada que aterrizar · Los motores están parados";
             let mut s = crate::sync::lock(&self.shared.snapshot);
             s.status_text = why.into();
@@ -1247,6 +1228,28 @@ fn lands_for_battery(last: &mut Option<u8>, flying: bool, low: Option<u8>) -> bo
     let lands = low.is_some_and(|soc| last.is_none_or(|last| soc + 4 <= last));
     *last = if lands { low } else { last.filter(|_| flying) };
     lands
+}
+
+/// The geofence, by the rule of the Neo: 20 % over a limit it makes it land, once until it is
+/// back within both or the flight ends. Neither the safe nor a gap in the data bring it back:
+/// what is not known now stays as it was last seen.
+#[derive(Default)]
+struct Geofence {
+    told: bool,
+    dist: Option<f64>,
+}
+
+impl Geofence {
+    fn lands(&mut self, osd: &Osd, home: Option<&HomePoint>, controls: &Controls) -> bool {
+        self.dist = distance_to_home_m(Some(osd), home).or(self.dist);
+        let over = |by: f64| {
+            osd.height_m > controls.geofence_alt_m * by
+                || self.dist.is_some_and(|d| d > controls.geofence_dist_m * by)
+        };
+        let lands = over(1.2) && !self.told && controls.geofence_land && !controls.dry;
+        self.told = lands || (self.told && over(1.));
+        lands
+    }
 }
 
 fn axes_neutral(raw: [f64; 4]) -> bool {
@@ -1630,18 +1633,18 @@ enum SafetySlot {
     Replace,
     /// The same order is already being retried.
     Duplicate,
-    /// A Land in progress outranks a Disarm: keep the Disarm queued.
+    /// A Land in progress outranks a Disarm: keep the Disarm queued. On the ground it is the
+    /// other way round: told to land there, ArduPilot stays in a mode that does not take off.
     Wait,
 }
 
-fn safety_slot(active: Option<&Transaction>, kind: SafetyKind) -> SafetySlot {
+fn safety_slot(active: Option<&Transaction>, kind: SafetyKind, airborne: bool) -> SafetySlot {
     match active {
         None => SafetySlot::Start,
         Some(Transaction::Safety { kind: k, .. }) if *k == kind => SafetySlot::Duplicate,
-        Some(Transaction::Safety {
-            kind: SafetyKind::Land,
-            ..
-        }) => SafetySlot::Wait,
+        Some(Transaction::Safety { kind: k, .. }) if *k == SafetyKind::Land || !airborne => {
+            SafetySlot::Wait
+        }
         Some(_) => SafetySlot::Replace,
     }
 }
@@ -1673,8 +1676,16 @@ fn emit(wire: &mut Wire, peer: Peer, msg: &apm::MavMessage, log: &LogSink) -> bo
 }
 
 impl Transaction {
+    /// Not once the autopilot has accepted the takeoff: it goes up by itself, and what is
+    /// left is to see that it does.
     fn cancelled_by_safe(&self) -> bool {
-        matches!(self, Self::Takeoff { .. })
+        matches!(self, Self::Takeoff { phase, .. } if *phase != TakeoffPhase::Airborne)
+    }
+
+    /// A takeoff that nobody has told to climb yet.
+    fn on_the_ground(&self) -> bool {
+        use TakeoffPhase::*;
+        matches!(self, Self::Takeoff { phase, .. } if !matches!(phase, TakeoffAck | Airborne))
     }
 
     fn begin(
@@ -1842,7 +1853,10 @@ impl Transaction {
                 if !tele.live(now) {
                     return false;
                 }
-                if tele.safety_done(*kind, now) {
+                // An older heartbeat says nothing of motors that were told to start since.
+                let sent = *deadline - SAFETY_ORDER_TTL;
+                let heard = *kind == SafetyKind::Land || tele.heartbeat.is_some_and(|at| at > sent);
+                if heard && tele.safety_done(*kind, now) {
                     log.info(&format!("[mavlink] safety_confirmed kind={kind:?}"));
                     return true;
                 }
@@ -1855,6 +1869,8 @@ impl Transaction {
                             MAV_RESULT_IN_PROGRESS => {}
                             MAV_RESULT_ACCEPTED => {
                                 tele.ack = Some((ack.command, ack.result, now));
+                                // Its heartbeat may take a second to say so.
+                                tele.armed &= *kind != SafetyKind::Disarm;
                                 return true;
                             }
                             // Retried: the autopilot is busy, not refusing.
@@ -2027,6 +2043,8 @@ fn poll_takeoff(
             (ArmAck, COMMAND_ACK_TIMEOUT)
         }
         Throttle => return false,
+        // The heartbeat is worth more than an answer that may have got lost.
+        ArmAck | Armed if arm_confirmed(tele) => (Starting, ARMING_DELAY),
         ArmAck => match answer(apm::MavCmd::MAV_CMD_COMPONENT_ARM_DISARM) {
             Some(true) => (Armed, COMMAND_ACK_TIMEOUT),
             Some(false) => (
@@ -2036,15 +2054,24 @@ fn poll_takeoff(
             None if late => (Refused(NO_ANSWER), Duration::ZERO),
             None => return false,
         },
-        Armed if arm_confirmed(tele) => (Starting, ARMING_DELAY),
         Armed if late => (Refused(NO_ANSWER), Duration::ZERO),
         Armed => return false,
+        TakeoffAck | Airborne if airborne_confirmed(tele, now) => {
+            let accepted = apm::MavResult::MAV_RESULT_ACCEPTED;
+            tele.ack = Some((apm::MavCmd::MAV_CMD_NAV_TAKEOFF, accepted, now));
+            log.info("[mavlink] takeoff_complete");
+            return true;
+        }
+        Starting | TakeoffAck | Airborne if !tele.armed => (
+            Refused("Los motores se han parado antes de despegar"),
+            Duration::ZERO,
+        ),
         Starting if late => {
             if !emit(wire, peer, &takeoff_command(peer, tele), log) {
                 log.warn("[mavlink] takeoff_failed reason=send_nav_takeoff");
                 return true;
             }
-            (TakeoffAck, COMMAND_ACK_TIMEOUT)
+            (TakeoffAck, LIFT_TIMEOUT)
         }
         Starting => return false,
         TakeoffAck => match answer(apm::MavCmd::MAV_CMD_NAV_TAKEOFF) {
@@ -2053,12 +2080,6 @@ fn poll_takeoff(
             None if late => (Refused(NO_ANSWER), Duration::ZERO),
             None => return false,
         },
-        Airborne if airborne_confirmed(tele, now) => {
-            let accepted = apm::MavResult::MAV_RESULT_ACCEPTED;
-            tele.ack = Some((apm::MavCmd::MAV_CMD_NAV_TAKEOFF, accepted, now));
-            log.info("[mavlink] takeoff_complete");
-            return true;
-        }
         Airborne if late => (Refused("El dron no se ha levantado"), Duration::ZERO),
         Airborne => return false,
         Refused(what) => {
@@ -2110,9 +2131,10 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
     let mut neutral_open = false;
     let mut neutral_since: Option<Instant> = None;
     let mut bridge_logged = false;
-    // Charge at which it was last told to land, and whether it is out of the geofence.
+    // Charge at which it was last told to land, and whether it was out of the geofence.
     let mut low_at = None;
-    let mut outside = false;
+    let mut fence = Geofence::default();
+    // When a takeoff was last called off on the ground.
     // Since a Land the sticks go out centred, until the pilot lets go of theirs and pushes
     // again on purpose: a landing with a stick still pushed is not one, and on PX4 even
     // letting go of it would call it off.
@@ -2147,9 +2169,22 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             ask_at = None;
         }
         let mut dry_now = crate::sync::lock(&shared.controls).dry;
-        if dry_now {
-            // SAFE aborts a takeoff before it can send NAV_TAKEOFF; a disarm
-            // already in progress is allowed to finish.
+        let raw = if dry_now { None } else { raw_sticks(&shared) };
+        if let Some(raw) = raw {
+            resting &= tele.armed && (!neutral_open || axes_neutral(raw));
+            let was_open = neutral_open;
+            if update_neutral_gate(&mut neutral_open, &mut neutral_since, raw, now) && !was_open {
+                log.info("[mavlink] neutral_gate_open hold_ms=250");
+            }
+        } else {
+            if !dry_now {
+                // No gamepad reading: never invent centred axes that map to mid throttle.
+                log.warn("[mavlink] input_unavailable action=safe_neutral");
+                crate::sync::lock(&shared.controls).dry = true;
+                dry_now = true;
+            }
+            // SAFE aborts a takeoff before it can send NAV_TAKEOFF. It never cancels a
+            // Land/Disarm order: it keeps retrying.
             if active.as_ref().is_some_and(Transaction::cancelled_by_safe) {
                 active = active.and_then(|op| op.abandon(&mut wire, &mut tele, log));
                 log.info("[mavlink] transaction_cancelled reason=safe");
@@ -2157,33 +2192,6 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             neutral_open = false;
             neutral_since = None;
             eased = [0.0; 4];
-        } else {
-            match raw_sticks(&shared) {
-                Some(raw) => {
-                    resting &= tele.armed && (!neutral_open || axes_neutral(raw));
-                    let was_open = neutral_open;
-                    if update_neutral_gate(&mut neutral_open, &mut neutral_since, raw, now)
-                        && !was_open
-                    {
-                        log.info("[mavlink] neutral_gate_open hold_ms=250");
-                    }
-                }
-                None => {
-                    // No gamepad reading: never invent centred axes that map to
-                    // mid throttle. Abort the transaction and return to SAFE.
-                    if !dry_now {
-                        log.warn("[mavlink] input_unavailable action=safe_neutral");
-                        crate::sync::lock(&shared.controls).dry = true;
-                        dry_now = true;
-                    }
-                    // SAFE never cancels a Land/Disarm order: it keeps retrying.
-                    if !matches!(active, Some(Transaction::Safety { .. })) {
-                        active = active.and_then(|op| op.abandon(&mut wire, &mut tele, log));
-                    }
-                    neutral_open = false;
-                    neutral_since = None;
-                }
-            }
         }
         if active
             .as_mut()
@@ -2238,27 +2246,24 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             }
             // Battery and geofence safety rules apply before manual sticks.
             let osd_now = tele.to_osd(now);
-            let (watching, low, out) = {
+            let flying = tele.motors_running(osd_now.as_ref());
+            if !flying {
+                fence = Geofence::default();
+            }
+            let (low, out) = {
                 let controls = crate::sync::lock(&shared.controls);
-                let watching = tele.motors_running(osd_now.as_ref()) && !controls.dry;
                 let low = tele
                     .batt(now)
                     .map(|b| b.soc)
-                    .filter(|soc| watching && *soc <= controls.batt_land_soc);
-                let alt = osd_now.as_ref().map(|o| o.height_m);
+                    .filter(|soc| flying && !controls.dry && *soc <= controls.batt_land_soc);
                 let home = tele.home.as_ref().map(|(h, _)| h);
-                let dist = distance_to_home_m(osd_now.as_ref(), home);
-                let out = watching
-                    && controls.geofence_land
-                    && (alt.is_some_and(|a| a > controls.geofence_alt_m * 1.2)
-                        || dist.is_some_and(|d| d > controls.geofence_dist_m * 1.2));
-                (watching, low, out)
+                let osd = osd_now.as_ref().filter(|_| flying);
+                (low, osd.is_some_and(|o| fence.lands(o, home, &controls)))
             };
-            if lands_for_battery(&mut low_at, watching, low) || (out && !outside) {
+            if lands_for_battery(&mut low_at, flying, low) || out {
                 log.warn("[mavlink] safety_land reason=battery_or_geofence");
                 crate::sync::lock(&pending).push_back((now, Command::Land));
             }
-            outside = out;
             if (neutral_open || resting)
                 // The pilot of a drone already armed is heard even without its position.
                 && (osd_now.is_some() || tele.armed)
@@ -2301,8 +2306,20 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
             // Disarm is always allowed: only arm/takeoff are blocked in SEGURO.
             if let Some(kind) = SafetyKind::of(&cmd) {
                 let now = Instant::now();
+                let waiting = deferred.len();
+                deferred.retain(|(_, cmd)| !matches!(cmd, Command::Takeoff));
+                let begun = active.as_ref().is_some_and(Transaction::on_the_ground);
+                let airborne = airborne_confirmed(&tele, now);
+                if kind == SafetyKind::Land && (begun || deferred.len() < waiting) && !airborne {
+                    // There is nothing to land yet, only a takeoff to call off.
+                    if begun {
+                        log.info("[mavlink] takeoff_called_off");
+                        active = active.and_then(|op| op.abandon(&mut wire, &mut tele, log));
+                    }
+                    continue;
+                }
                 let osd = tele.to_osd(now);
-                let slot = safety_slot(active.as_ref(), kind);
+                let slot = safety_slot(active.as_ref(), kind, airborne);
                 let land = kind == SafetyKind::Land;
                 if land && !std::mem::replace(&mut resting, true) {
                     neutral_open = false;
@@ -2345,6 +2362,13 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
                     let _ = reply.try_send(Err(
                         "Subida cancelada · Comprueba el enlace y vuelve a intentarlo".into(),
                     ));
+                } else if takeoff
+                    && active
+                        .as_ref()
+                        .is_some_and(|op| !matches!(op, Transaction::Takeoff { .. }))
+                {
+                    log.warn("[mavlink] command_dropped reason=busy");
+                    tele.refusal = Some("No puede despegar · Hay otra orden en curso".into());
                 }
                 continue;
             }
@@ -2380,8 +2404,18 @@ fn run_engine(shared: Arc<Shared>, stop: Arc<AtomicBool>, endpoint: String, pend
         if let Some(text) = tele.refusal.take() {
             crate::sync::lock(&shared.snapshot).takeoff_refusal = text;
         }
-        publish(&shared, &tele, &wire, now, session_t0, neutral_open);
+        let taking_off = matches!(active, Some(Transaction::Takeoff { .. }))
+            || crate::sync::lock(&pending)
+                .iter()
+                .any(|(_, cmd)| matches!(cmd, Command::Takeoff));
+        let gate = (neutral_open, taking_off);
+        publish(&shared, &tele, &wire, now, session_t0, gate);
         std::thread::sleep(Duration::from_millis(ENGINE_TICK_MS));
+    }
+    // Closed halfway through a takeoff, the motors it armed do not stay on. Sent once: the
+    // autopilot also stops them by itself if they never lift.
+    if let Some(op) = active {
+        op.abandon(&mut wire, &mut tele, log);
     }
     shared.log.info("[mavlink] engine_stopped");
 }
@@ -2468,7 +2502,7 @@ fn publish(
     wire: &Wire,
     now: Instant,
     session_t0: Instant,
-    neutral_open: bool,
+    (neutral_open, taking_off): (bool, bool),
 ) {
     let live = tele.live(now);
     let osd = tele.to_osd(now);
@@ -2508,7 +2542,7 @@ fn publish(
         let c = crate::sync::lock(&shared.controls);
         (c.dry, c.input_source)
     };
-    let land_ready = live && tele.motors_running(osd.as_ref());
+    let flying = live && tele.motors_running(osd.as_ref());
     let home = published_home(tele, live);
     let mut s = crate::sync::lock(&shared.snapshot);
     s.dry = dry;
@@ -2519,14 +2553,16 @@ fn publish(
         .map(|peer| format!("sys{}", peer.system))
         .unwrap_or_default();
     s.input_source = input_source;
-    s.land_ready = land_ready;
+    s.taking_off = live && taking_off;
+    // On the ground, Land calls off a takeoff under way.
+    s.land_ready = flying || s.taking_off;
     if live {
-        if land_ready && !s.flew_this_session {
+        if flying && !s.flew_this_session {
             // Whatever kept it on the ground is over.
             s.takeoff_refusal.clear();
         }
         // Out of touch it stays as it was: for all Cometa knows, it still flies.
-        s.flew_this_session = land_ready;
+        s.flew_this_session = flying;
     }
     // Lost in flight is not connecting again: `Live` and an old `link_age_s`, as in the Neo.
     s.stage = if live || s.flew_this_session {
@@ -2548,6 +2584,7 @@ fn publish(
         s.fc_mode = mode.map(str::to_owned);
     }
     s.no_takeoff_mode = live && !tele.takes_off();
+    s.sticks_stop_landing = tele.autopilot == Some(apm::MavAutopilot::MAV_AUTOPILOT_PX4);
     if s.fc_warning != tele.warning {
         s.fc_warning = tele.warning.clone();
     }
@@ -4491,6 +4528,7 @@ mod tests {
         assert!(takeoff(TakeoffPhase::Armed).cancelled_by_safe());
         // It is already going up: that is for the pilot to land.
         let rising = takeoff(TakeoffPhase::Airborne);
+        assert!(!rising.cancelled_by_safe() && !rising.on_the_ground());
         assert!(rising.abandon(&mut wire, &mut tele, &log).is_none());
         let disarm = Transaction::begin(Command::Disarm, &mut wire, &mut tele, gate_open(), &log)
             .expect("disarm");
@@ -4703,6 +4741,103 @@ mod tests {
         session.stop();
     }
 
+    /// Pressed before the motors turn, it said that there was nothing to land, and up it went.
+    #[test]
+    fn land_calls_off_a_takeoff_that_has_not_lifted() {
+        for (armed, lost) in [(false, 0), (true, 0), (true, 1)] {
+            let vehicle = ready_to_take_off();
+            let seen = &vehicle.observed;
+            let mut session = flying_session(&vehicle, "called-off");
+            assert!(session.request_takeoff());
+            assert!(wait_until(3, || {
+                let snap = session.snapshot();
+                snap.land_ready && (snap.motors_running() || !armed)
+            }));
+            // Twice before its motors stop, which takes a second if that order gets lost.
+            seen.cmd_drop.store(lost, Ordering::SeqCst);
+            session.request_land();
+            std::thread::sleep(Duration::from_millis(200 * lost));
+            session.request_land();
+            assert!(wait_until(2, || !session.snapshot().taking_off));
+            assert!(wait_until(2, || !session.snapshot().motors_running()));
+            let snap = session.snapshot();
+            assert!(!snap.land_ready && snap.takeoff_refusal.is_empty());
+            std::thread::sleep(ARMING_DELAY + THROTTLE_DOWN);
+            let sent = [&seen.takeoffs, &seen.land_sends].map(|n| n.load(Ordering::SeqCst));
+            assert_eq!(sent, [0, 0]);
+            assert!(!session.snapshot().motors_running());
+            session.stop();
+        }
+    }
+
+    #[test]
+    fn a_takeoff_whose_answers_are_lost_goes_on() {
+        let vehicle = ready_to_take_off();
+        let seen = &vehicle.observed;
+        let mut session = flying_session(&vehicle, "lost-acks");
+        seen.ack_drop.store(2, Ordering::SeqCst);
+        assert!(session.request_takeoff());
+        assert!(wait_until(8, || session.snapshot().fc_ack.is_some()));
+        std::thread::sleep(COMMAND_ACK_TIMEOUT);
+        let snap = session.snapshot();
+        assert!(snap.motors_running() && snap.takeoff_refusal.is_empty());
+        assert_eq!(seen.ack_drop.load(Ordering::SeqCst), 0);
+        assert_eq!(seen.commands.load(Ordering::SeqCst), 2, "arm and take off");
+        session.stop();
+    }
+
+    #[test]
+    fn motors_that_stop_before_the_takeoff_end_it() {
+        let log = test_log("stopped");
+        let sock = socket();
+        let mut wire = Wire::open("udpin:127.0.0.1:0").unwrap();
+        let (peer, mut tele) = live_peer(sock.local_addr().unwrap());
+        let now = Instant::now();
+        for phase in [
+            TakeoffPhase::Starting,
+            TakeoffPhase::TakeoffAck,
+            TakeoffPhase::Airborne,
+        ] {
+            let mut op = Transaction::Takeoff {
+                peer,
+                phase,
+                began: now,
+                deadline: now,
+            };
+            assert!(!op.poll(&mut wire, &mut tele, None, &log));
+            assert!(op.poll(&mut wire, &mut tele, None, &log));
+            let why = tele.refusal.take();
+            assert!(why.is_some_and(|why| why.starts_with("Los motores se han parado")));
+        }
+        assert_eq!(wire.tx, 0);
+    }
+
+    #[test]
+    fn closing_halfway_through_a_takeoff_stops_the_motors() {
+        let vehicle = ready_to_take_off();
+        let seen = &vehicle.observed;
+        let mut session = flying_session(&vehicle, "closed");
+        assert!(session.request_takeoff());
+        assert!(wait_until(3, || session.snapshot().motors_running()));
+        session.stop();
+        assert!(wait_until(2, || seen.commands.load(Ordering::SeqCst) == 2));
+        assert_eq!(seen.arms.load(Ordering::SeqCst), 1);
+        assert_eq!(seen.takeoffs.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_takeoff_that_cannot_be_attended_is_said() {
+        // It never answers the plan.
+        let vehicle = MockVehicle::spawn_with(false, false);
+        vehicle.observed.mode.store(5, Ordering::SeqCst);
+        let mut session = flying_session(&vehicle, "busy");
+        let _reply = session.upload_mission(&two_waypoints(), 5.0).unwrap();
+        assert!(session.request_takeoff());
+        let told = || session.snapshot().takeoff_refusal;
+        assert!(wait_until(2, || told().ends_with("otra orden en curso")));
+        session.stop();
+    }
+
     #[test]
     fn a_mode_that_does_not_take_off_is_said_before_arming() {
         let vehicle = MockVehicle::spawn_with(true, false);
@@ -4768,8 +4903,8 @@ mod tests {
         assert_eq!(hear(2, 9, 0, first), (false, first.into()));
         assert_eq!(hear(2, 9, 2, "lost"), (false, first.into()));
         assert_eq!(
-            hear(4, 10, 0, "Radio Failsafe"),
-            (true, "Radio Failsafe".into())
+            hear(4, 10, 0, "Radio Failsafe\n[mavlink]\u{1b} x"),
+            (true, "Radio Failsafe[mavlink] x".into())
         );
     }
 
@@ -5208,6 +5343,7 @@ mod tests {
         assert!(wait_until(3, || seen.lands.load(Ordering::SeqCst) == 1));
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(seen.mode.load(Ordering::SeqCst), PX4_LAND);
+        assert!(session.snapshot().sticks_stop_landing);
         held_centred(seen);
         session.stop();
     }
@@ -5248,6 +5384,49 @@ mod tests {
         // The next flight starts afresh.
         assert!(!lands_for_battery(&mut last, false, None));
         assert!(lands_for_battery(&mut last, true, Some(12)));
+    }
+
+    #[test]
+    fn the_geofence_lands_it_once_each_time_it_goes_out() {
+        let now = Instant::now();
+        let mut osd = osd_at(&grounded_tele(0, now), now);
+        let home = HomePoint {
+            lat: osd.lat,
+            lon: osd.lon,
+            alt: 0.,
+            homepoint_set: true,
+            has_go_home: true,
+            go_home_height: 0,
+        };
+        let session = MavlinkSession::new("udpin:127.0.0.1:0".into(), test_cfg("fence"));
+        session.set_safety(None, Some(30.), Some(100.), Some(true));
+        let mut controls = crate::sync::lock(&session.shared.controls);
+        let mut fence = Geofence::default();
+        // (height, metres to the north, whether home is known, safe, lands)
+        for (height, north, homed, safe, lands) in [
+            (35., 0., true, false, false),
+            (37., 0., true, false, true),
+            // Taken back by the pilot, and up and down around the limit.
+            (35., 0., true, false, false),
+            (40., 0., true, true, false),
+            (40., 0., true, false, false),
+            (29., 0., true, false, false),
+            (37., 0., true, false, true),
+            (29., 0., true, false, false),
+            // After a cut the position comes back before the point of home.
+            (29., 125., true, false, true),
+            (29., 125., false, false, false),
+            (29., 125., true, false, false),
+            (29., 90., true, false, false),
+            // With the safe on it is not told, and out there without it, it is.
+            (29., 125., true, true, false),
+            (29., 125., true, false, true),
+        ] {
+            (osd.height_m, osd.lat) = (height, home.lat + north / 111_195.);
+            controls.dry = safe;
+            let told = fence.lands(&osd, homed.then_some(&home), &controls);
+            assert_eq!(told, lands, "{height} m high, {north} m away");
+        }
     }
 
     /// PX4 1.18 counts three samples that move the same way, and fast.
@@ -5480,23 +5659,16 @@ mod tests {
             reply: tx,
             deadline: soon,
         };
-        assert_eq!(safety_slot(None, SafetyKind::Land), SafetySlot::Start);
-        assert_eq!(
-            safety_slot(Some(&upload), SafetyKind::Land),
-            SafetySlot::Replace
-        );
-        assert_eq!(
-            safety_slot(Some(&safety(SafetyKind::Land)), SafetyKind::Land),
-            SafetySlot::Duplicate
-        );
-        assert_eq!(
-            safety_slot(Some(&safety(SafetyKind::Land)), SafetyKind::Disarm),
-            SafetySlot::Wait
-        );
-        assert_eq!(
-            safety_slot(Some(&safety(SafetyKind::Disarm)), SafetyKind::Land),
-            SafetySlot::Replace
-        );
+        use {SafetyKind::*, SafetySlot::*};
+        let (land, disarm) = (safety(Land), safety(Disarm));
+        for airborne in [false, true] {
+            assert_eq!(safety_slot(None, Land, airborne), Start);
+            assert_eq!(safety_slot(Some(&upload), Land, airborne), Replace);
+            assert_eq!(safety_slot(Some(&land), Land, airborne), Duplicate);
+            assert_eq!(safety_slot(Some(&land), Disarm, airborne), Wait);
+        }
+        assert_eq!(safety_slot(Some(&disarm), Land, true), Replace);
+        assert_eq!(safety_slot(Some(&disarm), Land, false), Wait);
         assert!(survives_link_loss(&Command::Land));
         assert!(survives_link_loss(&Command::Disarm));
         assert!(!survives_link_loss(&Command::Takeoff));

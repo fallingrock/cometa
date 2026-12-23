@@ -1157,7 +1157,6 @@ mod tests {
     #[test]
     fn a_place_that_does_not_exist_says_why_instead_of_taking_you_elsewhere() {
         let mut app = isolated_app();
-        app.tracker.previous = None;
         let shown = places(&app);
         for place in &shown[..3] {
             assert!(place["at"].is_null(), "{place}");

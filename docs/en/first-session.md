@@ -38,7 +38,7 @@ Do the first ELRS checks with the propellers off.
 
 ArduPilot and PX4 fly by themselves. Cometa sends them the sticks and the orders, and they decide how to carry them out. Set in the autopilot what it must do when it loses the signal.
 
-- **Take off** starts the motors and, a few seconds later, climbs to 2 m. An ArduPilot has to be in **Loiter**: Cometa does not change the flight mode.
+- **Take off** starts the motors and, a few seconds later, climbs to 2 m. **Land** calls it off at any moment. An ArduPilot has to be in **Loiter**: Cometa does not change the flight mode.
 - With **Controls active**, Cometa always sends the sticks, also with a menu open (centred). On ArduPilot, those of your radio do nothing meanwhile.
 - **Turning safe mode on in flight** lets go of the drone: it obeys your radio or, without one, does whatever it is set to do when it loses the signal. By default, it returns home.
 - **Land** centres the sticks. Let go of them. If you push one afterwards, on ArduPilot the drone moves sideways as it descends and on PX4 it stops landing.

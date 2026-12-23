@@ -120,7 +120,7 @@ Si se pierde el mando, Cometa desarma sin preguntar: en vuelo, el dron cae. Si s
 
 ArduPilot y PX4 vuelan por su cuenta. Cometa les manda las palancas y las órdenes, y ellos deciden cómo cumplirlas. Configura en el autopiloto lo que debe hacer si pierde la señal.
 
-- **Despegar** arranca los motores y, unos segundos después, sube a 2 m. Un ArduPilot tiene que estar en **Loiter**: Cometa no cambia el modo de vuelo.
+- **Despegar** arranca los motores y, unos segundos después, sube a 2 m. **Aterrizar** lo cancela en cualquier momento. Un ArduPilot tiene que estar en **Loiter**: Cometa no cambia el modo de vuelo.
 - Con **Mandos activos**, Cometa manda siempre las palancas, también con un menú abierto (al centro). En ArduPilot, las de tu emisora no actúan mientras tanto.
 - **Poner el seguro en vuelo** suelta el dron: obedece a tu emisora o, si no hay, hace lo que tenga puesto para una pérdida de señal. De fábrica, vuelve a casa.
 - **Aterrizar** centra las palancas. Suéltalas. Si después empujas una, en ArduPilot el dron se desplaza mientras baja y en PX4 deja de aterrizar.

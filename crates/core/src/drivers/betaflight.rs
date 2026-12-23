@@ -66,7 +66,7 @@ const RX_NOT_MSP: &str = "el receptor del FC no es MSP (p. ej. SERIAL/CRSF): MSP
 const GPS_TAKEOFF_CAP: u8 = 6;
 
 /// Gate GPS del despegue de los FC MSP/MAVLink; comparte umbral y texto con ambos.
-pub(crate) fn gps_refusal(sats: Option<u8>, min_sats: u8) -> Option<String> {
+pub fn gps_refusal(sats: Option<u8>, min_sats: u8) -> Option<String> {
     // El MSP/MAVLink no puede respetar 12 sats como el Neo: el umbral REAL es 6.
     let need = min_sats.min(GPS_TAKEOFF_CAP);
     let sats = sats?;

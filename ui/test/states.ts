@@ -62,7 +62,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         "loading": false,
         "error": null,
-        "place": "Dron",
+        "place": "Despegue",
         "located": true,
         "neo": true
       },
@@ -173,46 +173,9 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "wind": null,
         "loading": false,
         "error": null,
-        "place": "Dron",
-        "located": true,
+        "place": null,
+        "located": false,
         "neo": false
-      },
-      "traffic": {
-        "demo": false,
-        "status": {
-          "text": "Desactivado",
-          "tone": "idle"
-        },
-        "url": "",
-        "cloud": false,
-        "hasKey": false
-      }
-    },
-    {
-      "zones": {
-        "loading": true,
-        "updating": false,
-        "error": null,
-        "data": null,
-        "overlay": null
-      },
-      "pilot": {
-        "fix": null,
-        "status": "Sin receptor GNSS",
-        "searching": false,
-        "port": "",
-        "windows": false,
-        "ip": false,
-        "canSearch": false
-      },
-      "weather": {
-        "demo": false,
-        "wind": null,
-        "loading": false,
-        "error": null,
-        "place": "Dron",
-        "located": true,
-        "neo": true
       },
       "traffic": {
         "demo": false,
@@ -249,7 +212,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "error": null,
         "place": null,
         "located": false,
-        "neo": false
+        "neo": true
       },
       "traffic": {
         "demo": false,
@@ -288,7 +251,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         "loading": false,
         "error": null,
-        "place": "Dron",
+        "place": "Despegue",
         "located": true,
         "neo": true
       },
@@ -455,7 +418,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         },
         "loading": false,
         "error": null,
-        "place": "Dron",
+        "place": "Despegue",
         "located": true,
         "neo": true
       },

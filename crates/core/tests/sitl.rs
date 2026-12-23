@@ -795,6 +795,87 @@ fn px4_lands_with_a_low_battery() {
     the_battery_lands_it(&rig);
 }
 
+/// Out of the geofence it lands, with a stick pushed or not.
+fn the_geofence_lands_it(rig: &Rig) {
+    rig.hands([0., 0.5, 0., 0.]);
+    // By the time the mode is known, it may be on its way down.
+    let top = std::cell::Cell::new(0f64);
+    let out = rig.until("lands", 30, |s| {
+        top.set(top.get().max(height(s)));
+        s.fc_mode.as_deref() == Some("Aterrizando")
+    });
+    assert!(top.get() > FENCE_M * 1.2);
+    let now = rig.wait(4.);
+    assert!(height(&now) < height(&out));
+    assert_eq!(rig.truth(), Some((rig.modes.land, true)));
+}
+
+const FENCE_M: f64 = 12.;
+
+fn fenced(cfg: &mut SessionConfig) {
+    (cfg.settings.geofence_alt_m, cfg.settings.geofence_land) = (FENCE_M, true);
+}
+
+#[test]
+#[ignore = "needs ArduCopter SITL"]
+fn the_geofence_lands_the_copter() {
+    let rig = Rig::start(9, "", fenced);
+    rig.ready();
+    rig.hover();
+    the_geofence_lands_it(&rig);
+    rig.on_the_ground(90);
+}
+
+/// A pilot who takes it back out there keeps it until it goes out again, as with the Neo.
+#[test]
+#[ignore = "needs PX4 SITL"]
+fn px4_lands_out_of_the_geofence() {
+    let rig = Rig::px4(6, &[], fenced);
+    rig.ready();
+    rig.hover();
+    rig.hands([0., 0.5, 0., 0.]);
+    rig.until("lands", 30, |s| s.fc_mode.as_deref() == Some("Aterrizando"));
+    rig.hands([0.; 4]);
+    rig.wait(0.5);
+    rig.hands([0., 0.6, 0., 0.]);
+    let out = |s: &Snapshot| {
+        rig.truth() == Some((rig.modes.pilot, true)) && height(s) > FENCE_M * 1.2 + 1.
+    };
+    rig.until("the pilot takes it back, out of it", 30, out);
+    assert!(out(&rig.wait(3.)));
+    rig.hands([0., -0.6, 0., 0.]);
+    rig.until("back within it", 30, |s| height(s) < FENCE_M - 1.);
+    the_geofence_lands_it(&rig);
+}
+
+/// «Aterrizar» before it lifts, pressed twice: the motors stop, in the same mode.
+fn is_called_off(rig: &Rig) {
+    rig.ready();
+    rig.mode(rig.modes.pilot);
+    rig.safe_off();
+    assert!(rig.session.request_takeoff());
+    rig.until("the motors turn", 10, Snapshot::motors_running);
+    rig.session.request_land();
+    rig.session.request_land();
+    rig.until("Cometa says so", 2, |s| !s.taking_off);
+    let still = Some((rig.modes.pilot, false));
+    rig.until("the motors stop", 5, |_| rig.truth() == still);
+    assert!(height(&rig.wait(6.)) < 0.5);
+    assert_eq!(rig.truth(), still);
+}
+
+#[test]
+#[ignore = "needs ArduCopter SITL"]
+fn a_takeoff_is_called_off() {
+    is_called_off(&Rig::start(10, "", |_| {}));
+}
+
+#[test]
+#[ignore = "needs PX4 SITL"]
+fn px4_calls_off_a_takeoff() {
+    is_called_off(&Rig::px4(7, &[], |_| {}));
+}
+
 /// The plan reaches the autopilot whole, and it flies it when the radio says so. ArduCopter
 /// keeps the first item for home.
 #[allow(deprecated)] // Both autopilots still use the old names.

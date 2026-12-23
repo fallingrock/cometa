@@ -200,6 +200,10 @@ pub struct Snapshot {
     pub fc_warning: Option<(String, Instant)>,
     /// MAVLink: in this mode the autopilot does not take off when told to.
     pub no_takeoff_mode: bool,
+    /// MAVLink: from the order to take off until it is in the air, or is not going to be.
+    pub taking_off: bool,
+    /// MAVLink: a stick calls the landing off (PX4) instead of steering it (ArduPilot).
+    pub sticks_stop_landing: bool,
     /// Manual CRSF throttle, independent of the radio's physical stick position.
     pub crsf_gas: super::crsf::GasStatus,
 }
@@ -264,6 +268,8 @@ impl Default for Snapshot {
             fc_mode: None,
             fc_warning: None,
             no_takeoff_mode: false,
+            taking_off: false,
+            sticks_stop_landing: false,
             crsf_gas: Default::default(),
         }
     }
@@ -304,6 +310,7 @@ pub enum PreflightHold {
     Landing,
     Neutral,
     Link,
+    Mode,
     MissingBattery,
     LowBattery(u8, u8),
     StaleBattery,
@@ -320,6 +327,9 @@ impl PreflightHold {
                 "No puede despegar · Centra las palancas y suelta los botones un momento".into()
             }
             Self::Link => "No puede despegar · No llegan datos recientes del dron".into(),
+            Self::Mode => {
+                "Este modo de vuelo no deja despegar · Pon antes el dron en Loiter".into()
+            }
             Self::MissingBattery => "No puede despegar · Aún no se conoce la batería".into(),
             Self::LowBattery(level, limit) => {
                 format!("Batería al {level} % · Para despegar hace falta más del {limit} %")
@@ -353,8 +363,8 @@ impl Snapshot {
                 .is_some_and(|age| (0.0..=LINK_LOST_TIMEOUT_S).contains(&age))
     }
 
-    /// Mandatory checks shared by the UI and every Neo permit, including
-    /// retries and explicit consent to flight without a GPS fix.
+    /// Mandatory checks shared by the UI, the MAVLink driver and every Neo permit,
+    /// including retries and explicit consent to flight without a GPS fix.
     pub fn preflight_hold(&self, minimum: u8) -> Option<PreflightHold> {
         use PreflightHold::*;
         if self.dry {
@@ -368,6 +378,9 @@ impl Snapshot {
         }
         if !self.control_ready() {
             return Some(Link);
+        }
+        if self.no_takeoff_mode {
+            return Some(Mode);
         }
         let Some(b) = &self.batt else {
             return Some(MissingBattery);
@@ -4272,6 +4285,8 @@ impl Engine {
             fc_mode: None,
             fc_warning: None,
             no_takeoff_mode: false,
+            taking_off: false,
+            sticks_stop_landing: false,
             crsf_gas: Default::default(),
         }
     }

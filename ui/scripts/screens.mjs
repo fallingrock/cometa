@@ -26,6 +26,7 @@ const SCREENS = [
   'whoop,novideo',
   'neo,novideo',
   'mav,maps',
+  'ground,mav,maps',
   'mav,maps,viewer',
   'mav,maps,lost',
   'ground&page=connect',

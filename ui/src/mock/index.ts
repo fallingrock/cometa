@@ -101,7 +101,7 @@ export const state: Slices = {
     arm: whoop ? { ...act('Desarmar'), on: true } : null,
     main: off
       ? null
-      : ground
+      : ground && !mav
         ? {
             ...act(
               'Despegar',
@@ -139,7 +139,13 @@ export const state: Slices = {
         }
       : has('low')
         ? { title: 'Batería al 18 %', detail: 'Vuelve ya: aterriza solo al 12 %.', tone: 'warn' }
-        : null,
+        : ground && mav
+          ? {
+              title: 'Despegando',
+              detail: 'Arranca los motores y sube a 2 m. Aterrizar lo cancela.',
+              tone: 'info',
+            }
+          : null,
     second: null,
     toasts: has('toast')
       ? [

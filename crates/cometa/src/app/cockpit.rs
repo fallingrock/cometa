@@ -366,7 +366,7 @@ fn deck(app: &mut CometaApp) -> Value {
         None
     } else if elrs {
         elrs_main(app)
-    } else if flying {
+    } else if flying || (mavlink && s.land_ready) {
         let more = json!({"does": "land", "kind": "primary"});
         Some(act_with(t("Aterrizar"), true, None, more))
     } else {
@@ -478,7 +478,7 @@ fn take_off(app: &CometaApp) -> Value {
     };
     let kind = if no_gps {
         "danger"
-    } else if can && format::neo_keyboard(&app.snapshot) {
+    } else if can && format::manual_keyboard(&app.snapshot) {
         "warn"
     } else {
         "primary"
@@ -577,11 +577,12 @@ pub(super) fn split(text: &str) -> (&str, &str) {
 fn alerts(app: &mut CometaApp) -> Value {
     let app = &*app;
     let now = Instant::now();
-    let central = format::warning_message(Some(&app.snapshot), app.settings.batt_land_soc);
     let refusal = text(&app.snapshot.takeoff_refusal);
     let control = app.control_warning();
-    // A reminder gives way to a problem with the controls. A warning about the
-    // aircraft or a refused order does not.
+    // A reminder gives way to a refused order and to a problem with the controls. A
+    // warning about the aircraft does not.
+    let central = format::warning_message(Some(&app.snapshot), app.settings.batt_land_soc)
+        .filter(|warning| warning.tone != Tone::Info || refusal.is_empty());
     let gives_way = match &central {
         Some(warning) => warning.tone == Tone::Info,
         None => refusal.is_empty(),
@@ -609,7 +610,14 @@ fn alerts(app: &mut CometaApp) -> Value {
     let quiet = app.page_open() || app.demo.is_some() || app.confirm.is_some();
     // The notice in red already says what that sound is about.
     let told = |cue: &str| {
-        central.as_ref().is_some_and(|warning| warning.lost) && cue == "Sin respuesta del enlace"
+        central.as_ref().is_some_and(|warning| match cue {
+            "Sin respuesta del enlace" => warning.lost,
+            "Batería baja" => app
+                .snapshot
+                .batt
+                .is_some_and(|b| warning.title == fill("Batería al ~ %", &[&b.soc])),
+            _ => false,
+        })
     };
     let second = if let Some((reason, level)) = control.filter(|_| leads.is_none()) {
         notice(t(reason), "", level)
@@ -1309,6 +1317,14 @@ mod tests {
         assert!(app.alerts.recent(now).is_some());
         assert!(alerts(&mut app)["second"].is_null(), "the same thing twice");
 
+        let mut low = isolated_app();
+        low.snapshot = demo_snapshot();
+        low.snapshot.batt.as_mut().unwrap().soc = low.settings.batt_land_soc;
+        low.alerts
+            .tick(now, &low.snapshot, &low.settings, false, false, false);
+        assert_eq!(low.alerts.recent(now), Some("Batería baja"));
+        assert!(alerts(&mut low)["second"].is_null(), "the same thing twice");
+
         app.land();
         let said = app.toasts.back().map(|toast| toast.text.as_str());
         assert!(said.is_some_and(|said| said.starts_with("Sin enlace")));
@@ -1316,6 +1332,57 @@ mod tests {
         app.snapshot.flew_this_session = false;
         app.snapshot.link_age_s = Some(0.1);
         assert!(!app.maybe_flying() && !app.can_land());
+    }
+
+    #[test]
+    fn a_mavlink_takeoff_can_be_called_off_before_the_motors_turn() {
+        let mut app = isolated_app();
+        app.snapshot = demo_snapshot();
+        let s = &mut app.snapshot;
+        s.method = "mavlink".into();
+        let osd = s.osd.as_mut().unwrap();
+        (osd.motor_on, osd.in_air) = (false, false);
+        assert!(!app.can_land());
+        assert_eq!(deck(&mut app)["main"]["does"], "takeoff");
+        (app.snapshot.land_ready, app.snapshot.taking_off) = (true, true);
+        assert!(app.can_land() && !app.maybe_flying());
+        assert_eq!(deck(&mut app)["main"]["does"], "land");
+        assert_eq!(alerts(&mut app)["main"]["title"], t("Despegando"));
+
+        // The motors turn a little longer. Once it lifts, the takeoff has gone well.
+        app.snapshot.taking_off = false;
+        for (lifted, told) in [(true, 0), (false, 1)] {
+            let osd = app.snapshot.osd.as_mut().unwrap();
+            (osd.motor_on, osd.in_air) = (true, lifted);
+            app.tell_takeoff_called_off(true);
+            assert_eq!(app.toasts.len(), told);
+        }
+        assert_eq!(app.toasts[0].text, "Despegue cancelado");
+        // Out of touch it may be climbing.
+        app.snapshot.osd = None;
+        app.tell_takeoff_called_off(true);
+        assert_eq!(app.toasts.len(), 1);
+    }
+
+    #[test]
+    fn a_reminder_does_not_hide_a_refused_takeoff() {
+        let mut app = isolated_app();
+        app.snapshot = demo_snapshot();
+        let s = &mut app.snapshot;
+        s.input_source = cometa_core::settings::InputSource::Keyboard;
+        (s.method, s.pad_connected) = ("mavlink".into(), false);
+        assert_eq!(
+            alerts(&mut app)["main"]["title"],
+            t("Vuelas con el teclado")
+        );
+        app.snapshot.osd.as_mut().unwrap().in_air = false;
+        app.snapshot.takeoff_refusal = "El autopiloto no deja despegar".into();
+        assert_eq!(
+            alerts(&mut app)["main"]["title"],
+            text("El autopiloto no deja despegar")
+        );
+        app.tell_takeoff_called_off(true);
+        assert!(app.toasts.is_empty(), "it was not called off");
     }
 
     #[test]

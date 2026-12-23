@@ -24,7 +24,7 @@ Los failsafes del motor del DJI Neo tienen su propio banco (`cometa --firefight`
 
 ## Con ArduPilot y PX4 de verdad
 
-`crates/core/tests/sitl.rs` vuela el driver contra los programas oficiales de los dos autopilotos: nueve vuelos con ArduCopter 4.7.3 y cinco con PX4 1.18.0. Despega, se mueve, aterriza, abre un menú en el aire, pone el seguro, agota la batería, corta el enlace, provoca un despegue rechazado y sube y vuela un plan. Los cinco de PX4 pasan también con la 1.17, que devuelve el mando de otra manera.
+`crates/core/tests/sitl.rs` vuela el driver contra los programas oficiales de los dos autopilotos: once vuelos con ArduCopter 4.7.3 y siete con PX4 1.18.0. Despega, se mueve, aterriza, abre un menú en el aire, pone el seguro, agota la batería, se sale de la geocerca, corta el enlace, cancela un despegue, provoca otro rechazado y sube y vuela un plan. Los siete de PX4 pasan también con la 1.17, que devuelve el mando de otra manera.
 
 Hace falta Linux x86-64. Cada vuelo dura uno o dos minutos.
 

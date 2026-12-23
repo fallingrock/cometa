@@ -1038,8 +1038,9 @@ impl CometaApp {
             {
                 self.edit_settings(|s| s.last_transport = snap.method.clone());
             }
-            let told = std::mem::replace(&mut self.snapshot, snap).fc_warning;
-            self.tell_autopilot_warning(told);
+            let before = std::mem::replace(&mut self.snapshot, snap);
+            self.tell_autopilot_warning(before.fc_warning);
+            self.tell_takeoff_called_off(before.taking_off);
             self.remember_live_mavlink();
             // ELRS and MAVLink drivers drop to SEGURO by themselves (pad or link
             // lost, arm refused): ARMADO on screen must never outlive it.
@@ -1820,8 +1821,9 @@ impl CometaApp {
             return self.snapshot.land_ready;
         }
         // Neo y MAVLink: solo hay algo que aterrizar con motores en marcha o en
-        // aire. SEGURO no cancela un descenso con motores positivos.
-        self.snapshot.stage == Stage::Live && self.flying()
+        // aire. SEGURO no cancela un descenso con motores positivos. A MAVLink
+        // takeoff under way is called off with the same order.
+        self.snapshot.stage == Stage::Live && (self.flying() || self.snapshot.land_ready)
     }
 
     /// Out of reach nothing on the screen would answer the press.
@@ -2124,7 +2126,10 @@ impl CometaApp {
         if !self.keys.focused || self.menu_open || self.map_studio.open {
             return;
         }
-        if self.flying() && self.demo.is_none() {
+        if self.snapshot.taking_off {
+            return; // The cockpit is already saying so.
+        }
+        if self.flying() {
             self.toast("En vuelo", Tone::Info);
             return;
         }
@@ -2231,10 +2236,10 @@ impl CometaApp {
             self.controller.apply_settings(&self.settings);
         }
         let accepted = match consent {
-            Some(c) => self
+            Some(c) if !self.is_mavlink() => self
                 .controller
                 .request_confirmed_neo_takeoff(c.keyboard, c.no_gps),
-            None => self.controller.request_takeoff(),
+            _ => self.controller.request_takeoff(),
         };
         if accepted != Some(true) {
             if enable_no_gps {
@@ -2250,12 +2255,6 @@ impl CometaApp {
             self.toast(why, Tone::Warn);
         } else {
             self.controller.log.info("[preflight] takeoff_queued");
-            if self.is_mavlink() {
-                self.toast(
-                    "Despegando · Arranca los motores y en unos segundos sube a 2 m",
-                    Tone::Info,
-                );
-            }
             self.controller.gamepad.rumble(0.7, 150);
         }
     }
@@ -2653,6 +2652,17 @@ impl CometaApp {
         });
         if !again && self.flying() {
             self.toast(format!("El autopiloto avisa · {text}"), Tone::Warn);
+        }
+    }
+
+    /// It ended without leaving the ground, and nobody has said why.
+    fn tell_takeoff_called_off(&mut self, before: bool) {
+        let s = &self.snapshot;
+        let ended = before && !s.taking_off;
+        // Without a link there is no knowing: it may be on its way up.
+        let grounded = s.osd.as_ref().is_some_and(|osd| !osd.in_air);
+        if ended && grounded && s.takeoff_refusal.is_empty() {
+            self.toast("Despegue cancelado", Tone::Info);
         }
     }
 
@@ -5435,6 +5445,8 @@ pub(crate) mod interaction {
             demo_close_s: None,
         });
         app.keys.focused = true;
+        // The folder is one for all the tests: another may have left a drone in it.
+        app.tracker.previous = None;
         app
     }
 
@@ -6891,9 +6903,6 @@ pub(crate) mod interaction {
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             false
         }
-        fn request_confirmed_neo_takeoff(&self, _: bool, _: bool) -> bool {
-            self.request_takeoff()
-        }
         fn set_dry(&self, dry: bool) {
             self.inner.set_dry(dry);
         }
@@ -7038,6 +7047,20 @@ pub(crate) mod interaction {
         );
         assert_eq!(app.controller.request_takeoff(), Some(false));
         assert_eq!(takeoff.load(Ordering::SeqCst), 1);
+
+        // With the keyboard it asks first, and a click alone does not prove it answers.
+        app.snapshot.awaiting_neutral = false;
+        app.snapshot.input_source = cometa_core::settings::InputSource::Keyboard;
+        for (proved, takeoffs) in [(false, 1), (true, 2)] {
+            app.takeoff();
+            if proved {
+                key(&mut app, Key::T);
+            }
+            let ask = app.confirm.take().unwrap();
+            assert_eq!(ask.title, "¿Despegar con teclado?");
+            app.run_confirm(ask.action);
+            assert_eq!(takeoff.load(Ordering::SeqCst), takeoffs);
+        }
     }
 
     #[test]
