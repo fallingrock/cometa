@@ -54,12 +54,22 @@ function Ground({ bare }: { bare: boolean }) {
 
 /** What fills the window: the picture or, on a link without a camera, the map. */
 function Scene({ horizon, bare = false }: { horizon: boolean /** Without controls. */; bare?: boolean }) {
-  const { map, live, title, detail } = slice('picture').value
+  const { map, live, title, detail, credit } = slice('picture').value
   if (map) return <Ground bare={bare} />
   return (
     <>
       <Stage>{horizon && <Horizon />}</Stage>
       {!live && <NoPicture title={title} detail={detail} />}
+      {credit && (
+        <span
+          class={cx(
+            'on-video absolute text-xs',
+            bare ? 'right-8 bottom-1' : 'right-3.5 bottom-10 compact:bottom-8',
+          )}
+        >
+          {credit}
+        </span>
+      )}
     </>
   )
 }
@@ -192,9 +202,6 @@ export function Cockpit() {
     <main class="flex h-full flex-col bg-night">
       <div class="relative min-h-0 flex-1 overflow-hidden">
         <Scene horizon={view.hud} />
-        {picture.credit && (
-          <span class="on-video absolute right-3.5 bottom-10 text-xs compact:bottom-8">{picture.credit}</span>
-        )}
         <Topbar />
         <LeftRail />
         <RightRail />

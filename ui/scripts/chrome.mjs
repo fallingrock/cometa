@@ -14,8 +14,8 @@ const CHROME = [
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** `page()` opens a tab; `close()` leaves nothing behind. */
-export async function openChrome() {
+/** `page()` opens a tab; `close()` leaves nothing behind. Only a film needs the scale here too. */
+export async function openChrome(scale = 1) {
   if (!CHROME) throw new Error('CHROME=/path/to/chrome is missing')
   const profile = mkdtempSync(join(tmpdir(), 'cometa-chrome-'))
   const chrome = spawn(CHROME, [
@@ -23,6 +23,7 @@ export async function openChrome() {
     '--remote-debugging-port=0',
     '--no-first-run',
     '--hide-scrollbars',
+    `--force-device-scale-factor=${scale}`,
     '--autoplay-policy=no-user-gesture-required',
     `--user-data-dir=${profile}`,
     'about:blank',

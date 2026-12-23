@@ -98,14 +98,23 @@ const PICTURES = {
     film: true,
     langs: ['es', 'en'],
     steps: [
-      ...['wait:1500', 'key:Shift+M', 'wait:1000', ...PHOTO, 'key:Shift+M', 'wait:5000', 'film', 'wait:400'],
-      ...['hold:W', 'wait:500', 'hold:ArrowUp', 'wait:2200', 'drop:W', 'wait:600'],
-      ...['hold:D', 'wait:900', 'drop:D', 'wait:900', 'hold:Q', 'wait:500', 'drop:Q', 'wait:900'],
-      ...['key:F8', 'wait:2200', 'drop:ArrowUp', 'key:F8', 'wait:300'],
-      ...['key:Shift+M', 'wait:900', 'click:Planificar', 'wait:700'],
+      ...['wait:1500', 'key:Shift+M', 'wait:1000', ...PHOTO, 'click:Planificar', 'key:Shift+M'],
+      // The cockpit, above the trees, and the viewer.
+      ...['hold:W', 'wait:5000', 'drop:W', 'film', 'hold:ArrowUp', 'wait:2600', 'drop:ArrowUp'],
+      ...['hold:D', 'wait:500', 'drop:D', 'wait:900', 'key:F8', 'wait:500'],
+      ...['hold:ArrowUp', 'wait:1500', 'drop:ArrowUp', 'wait:600', 'key:F8', 'wait:300'],
+      // A plan.
+      ...['hide', 'key:Shift+M', 'ready', 'show', 'wait:600'],
       ...ROUTE.flatMap((at) => [`tap:${at}`, 'wait:350']),
-      ...['wait:1300', 'key:F4', 'wait:900', 'tap:500,200', 'wait:900', 'click:Reproducir', 'wait:3500'],
-      ...['key:F10', 'wait:2500'],
+      ...['wait:1300', 'hide', 'key:F4', 'ready', 'show', 'wait:800'],
+      // A recorded flight.
+      ...['hide', 'tap:500,200', 'ready', 'show', 'wait:600'],
+      ...[660, 730, 800, 870, 940].map((x) => `drag:${x},480>${x + 70},480`),
+      'wait:900',
+      // The drone follows someone, from the clearing.
+      ...['hide', 'key:Escape', 'key:Escape', 'key:Escape', 'click:Volver al claro', 'key:F10', 'ready'],
+      ...['show', 'wait:1200', 'click:Preparar simulación', 'wait:800', 'click:Iniciar simulación'],
+      'wait:5000',
     ],
   },
 }

@@ -5,7 +5,7 @@
 //   wait:MS   until:EXPR   ready (nothing left to load)   eval:EXPR   text   shot:NAME[.webp]   fps:MS
 //   click:TEXT   fill:LABEL=TEXT   type:TEXT   key:T[:MS]   key:Shift+E   hold:W   drop:W
 //   tap:X,Y   drag:X,Y>X,Y   wheel:X,Y,DELTA   grab:TEXT (keeps it pressed)   free
-//   film (starts a film)   cut:NAME.mp4 (ends it; needs ffmpeg)
+//   film (starts a film)   hide … show (what the film skips)   cut:NAME.mp4 (ends it; needs ffmpeg)
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -18,8 +18,9 @@ if (!steps.length) {
   process.exit(2)
 }
 mkdirSync(out, { recursive: true })
-const chrome = await openChrome()
-const page = await chrome.page(...size.split('x'))
+const [width, height, scale] = size.split('x')
+const chrome = await openChrome(steps.includes('film') ? scale : 1)
+const page = await chrome.page(width, height, scale)
 
 const NAMED = {
   Space: [' ', 32],
@@ -67,6 +68,7 @@ const find = (want, selector) => `(() => {
   return [x + width / 2, y + height / 2]
 })()`
 let end
+const gaps = []
 let held = [0, 0]
 async function grab(want, selector) {
   const at = await page.run(find(want, selector))
@@ -105,15 +107,21 @@ const DO = {
   async film() {
     end = await page.film()
   },
+  hide: () => gaps.push([Date.now() / 1000]),
+  show: () => gaps.at(-1).push(Date.now() / 1000),
   async cut(name) {
-    const film = await end()
+    // What was hidden lasts nothing: only its last picture stays, until the next one.
+    const hidden = (at) => gaps.reduce((sum, [from, to]) => sum + Math.max(0, Math.min(at, to) - from), 0)
+    const film = (await end()).map(([at, picture]) => [at - hidden(at), picture])
     const dir = mkdtempSync(join(tmpdir(), 'cometa-film-'))
-    const list = film.map(([at, picture], i) => {
+    const list = film.flatMap(([at, picture], i) => {
+      const lasts = (film[i + 1]?.[0] ?? at + 0.04) - at
+      if (lasts <= 0) return []
       writeFileSync(join(dir, `${i}.jpg`), picture)
-      return `file '${i}.jpg'\nduration ${(film[i + 1]?.[0] ?? at + 0.04) - at}`
+      return `file '${i}.jpg'\nduration ${lasts}`
     })
     writeFileSync(join(dir, 'list.txt'), list.join('\n'))
-    const h264 = '-c:v libx264 -preset slow -crf 26 -pix_fmt yuv420p -movflags +faststart'.split(' ')
+    const h264 = '-c:v libx264 -preset slow -crf 29 -pix_fmt yuv420p -movflags +faststart'.split(' ')
     execFileSync('ffmpeg', [
       ...['-v', 'error', '-y', '-f', 'concat', '-i', join(dir, 'list.txt'), '-vf', 'fps=30', ...h264],
       join(out, name),
