@@ -1,167 +1,286 @@
 # Using Cometa
 
-[Documentation](README.md) · [Castellano](../uso.md)
+[Documentation](README.md) · [Castellano](../uso.md) · [Install](install.md) · [Before you fly](first-session.md) · [Supported drones](../COMPATIBILITY.md)
 
-Cometa follows your system language at startup and uses English if that language is unavailable. To save a different language, open **F7 → System → Language** or use the selector at the bottom of the **M** menu. Choose **System** to follow your device again.
+Cometa flies the drone, shows its video and keeps your flights on your computer. It does not open a browser or need the Internet to fly. To try it without a drone, press **F9**.
 
-This guide covers Cometa 1.13.4. The startup and settings screenshots show the Spanish interface. The [field guide](../field-preview.md) covers the viewer and cockpit views, the model store, offline maps and the minimap. See also [logs](../LOGS.md), [models](../MODELOS.md), [ADS-B](../ADSB.md), [ENAIRE](../ENAIRE.md), [broadcast](../EMISION.md) and the [local web panel](../PANEL-WEB.md).
+## Open Cometa and connect a drone
 
-## Flight deck
+With no drone, Cometa opens on **Connection**. At the bottom, under **Type of drone**, pick yours:
 
-**Connect drone** starts the Bluetooth and Wi-Fi connection. Choose **Other links** (F1) for manual setup, serial links and the status of each integration. **HUD**, beside Autopilot, opens **Settings → Video** scrolled to the editor. **F8** still switches Viewer and Cockpit. A DJI **RC-N3** linked to the Neo hides the aircraft from Bluetooth and from the drone’s Wi-Fi: unlink the controller and power-cycle the aircraft. Managed Wi-Fi validates the associated SSID and BSSID against the paired credentials before trusting a 192.168.2.x address; if the stored MAC is missing, pair again over BLE. Check [drone compatibility](../COMPATIBILITY.md) before choosing a connection.
+| Type of drone | What you need | What to do |
+|---|---|---|
+| **DJI Neo** | Bluetooth and Wi-Fi | Switch it on, put it on the ground and press **Connect** |
+| **BETAFPV** | ELRS (ExpressLRS, a radio control system) radio over USB; video through an HDMI capture card | Choose the radio port and press **Connect** |
+| **MAVLink** | ArduPilot or PX4 | Type the address (`udpin:` or `udpout:`) or pick one, then connect |
+| **Betaflight** | Flight controller over USB, props off | Read-only bench: [USB bench guide](bench.md) |
+| **Simulator** | Nothing | Choose the simulated drone |
 
-![Cometa at startup with the two connection options and no telemetry](../img/grafito/inicio.webp)
+![Connection screen with a drawing of the drone, the Connect button and the row of drone types](../img/app/connect-en.webp)
 
-Select the source to inspect the connection or the clock to open the log. **Autopilot** opens an offline exercise and shows observation status when equipment is connected. The right side shows telemetry age, battery and the menu. Select the Cometa name to leave the simulator. With an active link the same control opens Connection and keeps the link open.
+- The screen ticks off each step and says what to do if something fails. The Neo may ask you to press its button.
+- If Bluetooth fails on the Neo, open **Connect by hand** and type the network and password shown in the DJI app. There you also find **Connect over Wi-Fi**, **I am already on its network** and **Pair again**.
+- An RC-N3 controller linked to the Neo hides it from Bluetooth and from its Wi-Fi: unlink or switch off the controller and restart the drone.
+- With BETAFPV, **Try the controller without transmitting** shows what is read from the controller and sends nothing. Video opens separately, under **Video over HDMI**.
+- Before using real hardware, check [what has been tested](../COMPATIBILITY.md).
 
-The **Flight** and **Camera** rails flank the camera feed. Flight mode is on the left. The rail adapts to the available height: it shrinks buttons and hides weather in small windows, with no scrolling or covered controls. The control source is shown on the ground only (it is locked in flight), and the two landing buttons appear in flight, pinned to the bottom. Flight alerts remain visible above the menu.
+## The cockpit
 
-**Blocky or frozen video.** A console message such as `Could not find ref with POC` means the HEVC decoder is missing a reference picture. Cometa requests a new keyframe and skips damaged pictures while recovering. Wait for a stable, moving feed before takeoff. Press **K** to request another keyframe. If the problem recurs, use **F3 → Enviar** (or **Copy** / **Save**): all three share the same redacted package (summary plus technical log in English). **Enviar** shows a preview first and opens a GitHub issue that you submit yourself.
+Cometa starts in **Safe mode**: you see the video but it commands nothing. Press that button, with the sticks centred, to get **Controls active**. In the simulator they are already active.
 
-The bottom strip pairs each reading with its unit and shows a dash for missing values. **GPS · HOME** indicates that the home point is set. The example uses simulated telemetry, IGN aerial imagery and a 3D terrain model.
+![Cockpit in flight: video filling the window, flight buttons on the left, camera buttons on the right and instruments below](../img/app/cockpit-en.webp)
 
-![Simulated camera feed, heading, artificial horizon and telemetry](../../site/grafito/cabina-en.webp)
-
-| Key | Panel or action |
+| Where | What is there |
 |---|---|
+| Top left | **Menu**, link status and **Normal mode** or **Sport mode** |
+| Top centre | Heading |
+| Top right | **Picture only (F8)** and GPS, link and flight time. Press them for **Link status** |
+| Left | **Safe mode** or **Controls active**, **Take off** or **Land**, **Return home**, **Land now** and, on the ground, **Controller** or **Keyboard** |
+| Right | **Record**, **Photo**, **Vision** and the camera tilt |
+| Bottom left | Minimap, wind, flight zone and the second camera if there is one (**V** swaps them) |
+| Bottom | Sticks being sent, height, speed, distance and battery |
+
+Buttons that do not apply to your link are not shown. If one is greyed out, it says why beside it or when you press it.
+
+### Take off, return and land
+
+- With a controller and a good GPS fix, **Take off** (**T**, or **Y** on the controller) takes off without asking. With the keyboard or without GPS it asks for confirmation: focus starts on **Cancel** and ← and → move between buttons.
+- With **Keyboard**, press **T**, press **T** again in the confirmation to check the keyboard, then confirm.
+- Without GPS you must confirm every take-off. Without GPS there is no return to the home point (where the drone took off) and no geofence (the limit on height and distance).
+- **Return home** (**Home** key, from the cockpit only) asks for confirmation. It needs active controls, a link and a home point.
+- **Land** (**L**, or **B** on the controller) brings the drone down. **Land now** is a forced landing: hold the button, **F** or **View** for 1 s. If you let go or something else opens, start again. It has not been tested in real flight.
+
+### With BETAFPV (ELRS)
+
+There is no return home or height hold. Arming lets the motors spin; disarming stops them. Try it with the props off first: they may spin on arming. Details and risks in [Before you fly](first-session.md#elrs).
+
+1. Press **Enable control** and confirm. It needs the controller, throttle all the way down, the other axes centred and telemetry.
+2. Centre the sticks and press **Start climb**. Up raises the throttle, down lowers it, and the centre leaves it as it is.
+3. To put the throttle at minimum, pull the stick all the way down. **Min throttle** (**L**) only works with the stick already down, everything else centred and no button pressed. Neither disarms. **LB + RB** for 0.3 s disarms, in flight too: the drone falls.
+
+### Viewer and alerts
+
+**F8** leaves the picture and the parts you choose in **Settings › Video**. **Land** (or **Min throttle**), **Disarm** and **Land now** stay within reach, and **Leave the viewer** takes you back.
+
+![Viewer with the picture alone, heading, height, speed, distance, battery and minimap](../img/app/viewer-en.webp)
+
+- Alerts show at the top centre: red is danger, amber is caution.
+- If the video freezes, **K** asks for a full picture.
+- With no camera but with GPS (MAVLink or ELRS), the map takes the place of the picture, follows the drone and draws its track.
+- With a drone, a capture card or the simulator running, the screen stays on.
+
+**Esc** goes back one step: it closes a dialog, a menu or the viewer. On the ground with a link it opens the menu, in the simulator the pause and in flight it asks. It does not close Cometa. To quit use the window button, **Cmd+Q** or **Alt+F4**, or **Settings › System › Quit Cometa**. In full screen, pages (not the cockpit) also have a button at the top right. With an unsaved route, it asks before quitting.
+
+## The sidebar
+
+**Menu** (or **M**) opens it without dropping the link. At the bottom you keep a small picture, the battery and, in flight, **Land**.
+
+| Page | Key | What it is for | Guide |
+|---|---|---|---|
+| **Connection** | **F1** | Connect or disconnect | this guide |
+| **Maps** | **Shift+M** | **Explore**, **Download** for offline use, **Plan** routes, **Compare** and **Forest** | [Maps](../mapas.md) |
+| **Flights** | **F4** | Your list of flights; each opens with video, map, graphs, events and photos on one clock | [Flight review](../flight-review.md) |
+| **Vision** | **F2** | **Live** and **Models** | [Vision](../vision.md), [catalogue](../MODELOS.md) |
+| **Autopilot** | **F10** | **Follow me**, **Watch**, **Search** and **Practise by hand** | [Autopilot](../autopilot.md) |
+| **Assistant** | **F6** | Questions about your flight | [Voice](../VOZ.md) |
+| **Settings** | **F7** | Everything else | below |
+
+When there is a new version, **Update to …** shows at the foot of the sidebar. It does not show with a drone or the simulator running.
+
+![List of flights with date, height, duration and distance](../img/app/flights-en.webp)
+
+### Flights
+
+**Open CSV…** opens a log from elsewhere; try [oaks.csv](../examples/oaks.csv?raw=true). Inside a flight, **Export the flight** creates the PDF report and GeoJSON, a JSON summary or SRT subtitles.
+
+### Vision
+
+Detection is off at first, runs on your computer and can be wrong. It does not move the drone. Download the models you want under **Models**, then switch it on under **Live**. **Mark sighting** saves the frame.
+
+### Autopilot
+
+These are rehearsals in the simulator: with a drone connected, you keep control.
+
+![Autopilot with Follow me selected and its path on the map](../img/app/autopilot-en.webp)
+
+### Assistant
+
+Cometa itself answers about weather, airspace, traffic and your flights, sending nothing. With **Add AI** you choose OpenAI, Anthropic, Ollama (on your computer), QDivZero or NaN builders, and see what data goes out. It replies in the language of your question. It cannot act on the flight. To ask by voice, hold **F12**.
+
+## Settings
+
+**Find a setting** finds any of them. What you change in the simulator lasts until you leave it, except the language.
+
+![Flight settings with the stick response curve](../img/app/settings-en.webp)
+
+### Flight
+
+| Setting | Default | Range |
+|---|---|---|
+| **Top speed** | 60 % | 10 to 100 % |
+| **Smoothness at the centre** | 20 % | 0 to 60 % |
+| **Dead zone** | 8 % | 3 to 25 % |
+| **Throttle on release** (not shown with ELRS) | 35 % | 15 to 70 % |
+| **Stick mode** | **Mode 2** (throttle on the left) | **Mode 1** or **Mode 2** |
+| Reverse throttle, yaw, forward and back, sideways | off | |
+
+**Profiles** keep speed, smoothness, dead zone and safety limits. You can have 8 of your own.
+
+| Profile | Speed / smoothness / dead zone | Lands at | Geofence (high and away) | **Descend if it leaves** |
+|---|---|---|---|---|
+| **First flight** | 35 % / 20 % / 12 % | 20 % | 30 m and 30 m | yes |
+| **Wildlife** (turns Vision on) | 50 % / 30 % / 10 % | 20 % | 60 m and 60 m | yes |
+| **Forest** | 50 % / 30 % / 10 % | 25 % | 100 m and 100 m | no |
+
+### Controller
+
+See [Controller](#controller-1).
+
+### Safety
+
+| Setting | Default | Range |
+|---|---|---|
+| **Satellites needed** | 12 | 0 to 20 |
+| **Steady GPS before take-off** | 10 s | 0 to 120 s |
+| **Max height** | 60 m | 10 to 120 m |
+| **Maximum distance** | 60 m | 10 to 200 m |
+| **Descend if it leaves** | off | |
+| **Land on reaching** (battery) | 12 % | 5 to 40 % |
+| **Flight and warning sounds** | on | |
+| **Volume** | 70 % | 0 to 100 % |
+
+The geofence only warns. With **Descend if it leaves**, the drone comes down once it goes 20 % past the limit. It does not work without GPS and a home point. Permission to fly without GPS is never saved. Under **Batteries** you list yours and count their cycles.
+
+### Airspace
+
+| Block | Default | What it does |
+|---|---|---|
+| **ENAIRE flight zones** | all three kinds shown, once downloaded | Spain only: [ENAIRE guide](../ENAIRE.md). Not a flight authorisation |
+| **Your position** | **From the internet connection** on | Sends your IP to ipwho.is or ipapi.co. A USB GNSS receiver also works and, on Windows, its location |
+| **Check the weather** | off | Sends your position, rounded to 1 km, to Open-Meteo |
+| **No take-off in too much wind** | off | DJI Neo only, with recent data of 8 m/s or more. Warns from 5 m/s, or gusts of 6 |
+| **Show other aircraft** | off | [ADS-B guide](../ADSB.md) |
+
+Wind is guidance, not permission to fly. Data: *Weather data by Open-Meteo.com*, free for non-commercial use only. For commercial use, put your key in `weather.key`, in the settings folder.
+
+### Video
+
+In the drawing of the viewer, touch a part to remove it or put it back.
+
+| Setting | Default |
+|---|---|
+| **Data over the video** (**H**) | on |
+| **Video on the whole screen** | off |
+| **Fast drawing** | off |
+| **Record a pair** (one clean MP4 and one with data) | off; with HDMI it always does |
+
+**More options** holds **Log network traffic** (off) and **Telemetry as CSV**; neither works with ELRS.
+
+### Simulator
+
+Drone, wind and ANGLE response (with the Meteor), camera tilt (0 to 50°), field of view (95 to 130°), quality and background video. See [The simulator](#the-simulator).
+
+### Web panel and cloud
+
+Both are off. The web panel is read-only, on port 8090: [Web panel](../PANEL-WEB.md). The cloud copy sends nothing until you link the computer, and **Live card** has its own switch, off: [Cometapp Cloud](../COMETAPP-CLOUD.md).
+
+### Streaming
+
+Sends the video to a program on this same computer, such as OBS, never in flight. You can rehearse in the simulator: [Streaming](../EMISION.md). Key **Shift+E**.
+
+### System
+
+Updates (**Check when Cometa opens** is on, and GitHub sees your IP), language, **Interface size** (100 to 200 %, up to what fits the window), **Reduce motion**, release notes, licences, this manual and **Cometa data**. The language follows your system, or English if Cometa does not have it. To update, see [Install](install.md) or, on a Mac, [macOS](../macos.md).
+
+### Keys and Log
+
+**Keys** repeats the table below. **Log** (**F3**) shows what Cometa is doing and, under **Controls and alerts**, who was in control and what sounded. **Send diagnostics** lets you read it before opening a GitHub issue, which you submit: [Log](../LOGS.md).
+
+## Keys
+
+On some Macs you have to hold **fn** with the F keys.
+
+| Key | What it does |
+|---|---|
+| **T** | Take off |
+| **L** | Land (with ELRS, throttle to minimum) |
+| **F** (hold 1 s) | Land now |
+| **Home** (on a Mac without it, **fn+←**) | Return home, from the cockpit only |
+| **W S A D** / **↑ ↓ ← →** | Left and right stick, if you fly with the keyboard |
+| **Q** / **E** | Camera down and up |
+| **Tab** | Sport mode |
+| **R** / **P** | Record or stop / Photo |
+| **K** | Ask for a full video picture |
+| **H** | Hide or show the data over the video: the horizon, the minimap and the parts of the viewer |
+| **V** | Swap the large and small video |
+| F8 | Viewer / Cockpit |
+| **F11** | Full screen (Windows starts that way) |
+| **F12** (hold) | Talk to the assistant |
 | **M** | Open or close the menu |
-| **F1** | **Connection** |
-| **F2** | Local detection (**Vision**) and the **Model store** |
-| **F3** | Events and errors (**Log**) |
-| **F4** | **Missions** · History, Map, Player and Charts |
-| **Shift+M** | Open or close Map Studio |
-| **F5** | Controller status and input (**Controller**) |
-| **F6** | **Assistant** |
-| **F7** | **Settings** |
-| **H** | Toggle heading tape and artificial horizon; in F8, also the minimap and the other indicators |
-| **P** / **R** | Photo / start or stop recording when supported |
-| **F8** | Switch between the Viewer and the Cockpit; the viewer shows video with a configurable HUD and minimap |
-| **F9** | Start or end the offline field demo |
-| **F10** | Open Autopilot |
-| **Shift+E** | Open the local streaming rehearsal |
-| **F11** | Toggle fullscreen |
+| **Esc** | Close what is open |
+| **F1** to **F7**, **F10** | Connection, Vision, Log, Flights, Controller, Assistant, Settings, Autopilot. In the simulator, during or after a manoeuvre, **F4** opens its review |
+| **Shift+M** / **Shift+E** | Maps / Streaming |
+| **F9** | Enter or leave the simulator (demo mode) |
+| **Space** | In the simulator, pause or resume the background video |
+| **1** / **2** / **3** | In the simulator, forest, wildlife or fire in the background video |
+| **Enter** | Start the prepared practice |
 
-For connection controls, gamepad mappings and flight commands, see the [detailed controls reference](../uso.md) and [safety guide](first-session.md).
+With a confirmation open, flight keys and page keys do nothing.
 
-![Viewer with flight instruments over the simulator](../../site/grafito/visor-en.webp)
+## Controller
 
-## Find a setting
-
-Open **Settings** (F7). Type one or more words to search all categories, in any order and with or without accents. For example, `version diagnostics` finds **About**. Select **Clear** to clear the search or choose a category to go there directly.
-
-| Category | Controls |
+| Control | What it does |
 |---|---|
-| **Flight** | Profiles, stick response, mode and axis inversion |
-| **Safety** | Battery, geofence, GPS, video-only mode, opt-in weather, pilot position and the drone's last position |
-| **UAS zones** | Official ENAIRE layers on the map and position check |
-| **Video** | HUD, recording, CSV telemetry and the demo video source in demo mode |
-| **Practice** | Simulator, controls and graphics quality |
-| **Links** | ELRS serial link and HDMI capture |
-| **Shortcuts** | Keyboard, D-pad and session actions |
-| **Autopilot** | Simulated mission, voice and language, tracking, memory and limits |
-| **Broadcast** | Local RTMP and RTMPS rehearsal |
-| **System** | Updates, version, diagnostics, release notes and licenses |
+| Sticks | In mode 2: left, throttle and yaw; right, forward and back and sideways |
+| **Y** | Take off |
+| **B** | In the cockpit, land. In menus, pause and questions, go back |
+| **A** | Photo in the cockpit; in menus, select |
+| **X** | Record or stop |
+| **View** (hold 1 s) | Land now |
+| **Menu** | Sport mode |
+| **LB** / **RB** (also the triggers or stick clicks) | Camera down and up |
+| D-pad | Move the focus on screen. In the simulator, ↑ in the cockpit opens the pause |
 
-![Settings showing flight profiles and stick response controls](../img/grafito/ajustes.webp)
+**Y**, **B** to land, **View**, **Menu** and the camera only act with the DJI Neo and the simulator; **A** and **X** with all of them. With ELRS, **LB + RB** for 0.3 s disarms; with MAVLink, only the sticks fly it. With a page open, the flight buttons do nothing.
 
-The **Links** page scans for serial ports and capture devices in the background. Choose the module’s port if more than one appears. Select **Scan** after plugging in a device to refresh the list. In an ELRS session, the flight deck displays the fixed control state and offers a shortcut to external video. See the [limits of experimental links](../COMPATIBILITY.md#experimental-links-and-video-inputs).
+![Controller settings with the drawing and what each control does](../img/app/pad-en.webp)
 
-**Weather** (also under **Safety**) is off by default. When enabled, Cometa queries Open-Meteo with your position rounded to two decimals (~1 km) in two separate requests: `icon_eu` for wind at 10/80/120 m, direction and gust at 10 m, and `ecmwf_ifs` for visibility and sky. It never uses `best_match` or a fallback model outside the ICON-EU domain. The last result is cached in `weather.json`; fresh (<15 min), stale (15–60 min), expired (>60 min) and no-data states are shown, with two compact lines in the flight rail. Neo warns at 5 m/s mean or 6 m/s gust and marks the limit at 8 m/s; a second switch, also off by default, blocks takeoff only with fresh data at the limit. Battery, link and GPS keep precedence. Weather is informative and never a flight order. The demo uses the simulator wind without network. Attribution: *Weather data by Open-Meteo.com*. The 8 m/s limit applies to sustained mean wind on Neo; an 8 m/s gust without a mean ≥ 8 m/s remains a warning. Open-Meteo free use is non-commercial (CC BY 4.0 data; AGPL-3 server). For commercial use, save your key in `weather.key` inside the data folder with private permissions; Cometa never displays it or includes it in settings, diagnostics, errors or logs.
+Under **Settings › Controller** (**F5**):
 
+- **Controller or keyboard**: which one you fly with. Change it on the ground, in Safe mode.
+- **Check**: each control lights up when seen. To leave, press **B** twice.
+- **Which controller**: choose one if there are several.
 
-**Controller** (F5) shows the current stick assignments and an explicit **Controller / Keyboard** source selector. It only changes on the ground, in SAFE and after 0.25 s neutral. With Keyboard selected, controller Y/B/View do not take off or land. The assignments for Mode 1 depend on the active link. Use **Shortcuts** for keyboard and D-pad controls.
+If the controller disconnects, Cometa warns you; with ELRS it also disarms without asking and, in flight, the drone falls. On Windows, Steam or Legion Space can take the controller over: close them.
 
-**DJI Neo with a keyboard.** Choose **Keyboard** as the control source in **Controller (F5)** or the cockpit (only on the ground, in SAFE and after 0.25 s neutral). A connected idle controller no longer inhibits WASD/arrow keys; with **Controller** selected the keyboard is ignored. Release the flight keys and press **T** in the active window. Review the preflight message and confirm on screen or cancel with **Esc**. Pressing **T** alone cannot launch the Neo with keyboard controls. Losing window focus cancels the dialog. If a controller connects or disconnects before you confirm, restart the preflight check; with Keyboard selected, the controller does not count as the source. Without a confirmed home point and reliable positioning, do not rely on automatic return or the distance geofence. This workflow has been tested with simulated telemetry only.
+### Other controllers and radios
 
-With several controllers connected, choose the one that flies with **USE THIS ONE**; the new one waits for centered sticks before it takes over. To fly with a gamepad Cometa does not recognise, or with an EdgeTX or Radiomaster radio in USB joystick mode, press **SET UP**. The wizard asks you to move both sticks to their limits, push each stick in the direction it names and press the button or flip the switch for each action, then saves the mapping for that controller in `mandos.json`. A radio throttle without a spring holds altitude at mid-travel; after the radio connects, Cometa does not know where that throttle sits until it moves, so until then it acts as if no controller were connected. **DELETE PROFILE** returns to the standard mapping. Neither the mapping nor the active controller can change while a drone is connected.
+For a controller Cometa does not recognise, or an EdgeTX or Radiomaster radio in USB joystick mode, press **Teach it my controller**. Move the sticks to their ends, do what it asks (**Skip** what yours does not have), try it and press **Save mapping**. Not possible with a drone connected.
 
-## Try the simulator
+If your radio's throttle has no spring, Cometa does not know where it is until you move it.
 
-Use **F9** to start a local session and **F8** for the viewer. In **Settings → Video**, drag an indicator or focus it with Tab and move it with the arrow keys. Hold Shift for one-point steps. **Shortcuts** and **System** include the manual.
+## Record and take photos
 
-### Autopilot example
+- **Record** (**R** or **X**) saves the original video as `.hevc` and, when you stop, turns it into `.mp4` without re-encoding. If you stop with the motors running, the MP4 is made on landing or on closing.
+- **Photo** (**P** or **A**) saves a PNG.
+- With an HDMI capture card two MP4s are recorded, clean and with data: [details](../field-preview.md).
+- The simulator saves no photos or videos.
 
-With no equipment connected, open **F10 → Mission**. Select **Follow me**, **Watch** or **Scan** and check the route. Choose **Prepare simulation**, wait for the viewer and confirm with **Start simulation**. Press Space or select **Take control** to interrupt. Try **Simulate loss → Review event** to inspect the last trace in F4. It stays in memory until a new exercise starts, the scene resets or you leave with F9. In **Watch**, a virtual walker crosses a fixed area. Select **View crossing** in F4 to pause at entry. This is a scripted event. In **Scan**, choose a preset or open **Resize area**. Drag the white handle or use the buttons to adjust width (4–9 metres) and depth (8–20 metres in four-metre steps). **Apply** saves the size for the next rehearsal. F4 shows completed and unfinished strips at the selected time. **Resize area** in F4 reuses those dimensions in front of the virtual drone at its current position. Editing leaves the original replay intact. A strip counts only when the simulated drone reaches its end. The count says nothing about which objects were visible. **Delete replay** asks for confirmation and leaves recorded flights intact. These exercises run in the assisted simulator only.
+## The simulator
 
-Open **F10 → Mission → Counting example** and select **Review sample crossing**. The example shows how four vehicles were counted and one was excluded. Switch between the two sample tracks and return to Mission. The five tabs let you rehearse changes to the task, language, vision, memory and limits. Each tab keeps its own draft. **Apply changes** affects only the current tab for this session. The example uses fixed data. It does not start a microphone, run a model or move an aircraft. The DJI Neo remains under manual control.
+**F9** enters or leaves with no drone or capture card; also from **Connection › Simulator**, or by starting with `--demo` (demo mode). It works offline, and leaving restores your settings. Nothing you see is telemetry from a drone.
 
-![Autopilot mission preferences and the sample crossing](../../site/grafito/autopilot-en.webp)
+**Esc** opens the pause: **Continue**, **Start again**, **Start on the ground**, **Return to clearing**, **Vision examples**, **Drone and settings** and **Leave the simulator**. Exercises are in [Learn without a drone](../field-preview.md).
 
-### Broadcast rehearsal
+## Where your data is kept
 
-1. Start the simulator with **F9**. Open **Settings → Broadcast** or press **Shift+E**. Select the sample destination or enter a fictitious server such as `rtmps://directo.example/live` and a separate dummy key. Only hosts ending in `.example` are accepted. Never enter real credentials.
-2. Choose a clean picture or overlays, resolution and bitrate. The test only checks the format locally. It cannot confirm that a server accepts the stream.
-3. Start the simulation. The cockpit and viewer show the rehearsal separately from **REC**. Try **Simulate outage**, then reconnect. Stopping the rehearsal requires confirmation. **Esc** cancels the confirmation.
-4. Starting the simulation or leaving the panel clears the destination and key. No video leaves the computer. Recording works independently.
+Flights (videos, photos, CSV, reports, sightings, positions and missions) go to the flights folder, chosen at startup in this order:
 
-![Camera streaming rehearsal with dummy destination, sample image, resolution and bitrate](../../site/grafito/emision-en.webp)
+1. `flights_dir_override` in `settings.json`.
+2. The `COMETA_FLIGHTS` variable.
+3. A removable card or drive, in its `cometa` folder.
+4. `Documents\cometa-rs` on Windows and `~/.cometa-rs` on a Mac.
 
-## Record and review
+Settings, credentials, profiles, controller mappings (`mandos.json`) and logs are in `%LOCALAPPDATA%\cometa-rs` (Windows) or `~/.cometa-rs`. Models are in `models` next to `cometa.exe` or in `~/.cometa-rs/models`; `COMETA_MODELS_DIR` changes the folder.
 
-Where the link supports it, **Record** starts HEVC recording and **Stop** ends it. Cometa remuxes the recording to MP4. **Photo** saves a still. To capture telemetry, enable **CSV telemetry** in **Settings › Video**. If the flight list is empty, **Configure CSV** takes you there.
-
-With an HDMI input, **R** or controller **X** captures clean and annotated video with a shared timeline. The video carries a status plate with the capture phase and negotiated format (also with ELRS and the menu closed). Capture v2 rejects 4K and uncompressed 1080p YUYV422, requests NV12 on macOS and MJPEG on Windows, caps recording at 30 fps, keeps the MP4 open across a short signal gap with a `gap` row in `timeline.jsonl` without repeating a stale frame, warns below 1.9 GB free and closes its thread within 2 s. With a Neo session and a capture device at once there is dual-source PiP: a full main picture and a secondary one up to 426×240, with no horizon or altitude; **V** or a tap on the inset swaps which one is large without retargeting the recording, photo, Vision or HUD source. Pausing Vision hides the inset after 400 ms without changing control input; demo or a single source has no PiP. The harness can write `pipeline-p95.json` and leaves `approved_on_legion` false, so PiP is not cleared for flight until a Legion Go run is reviewed. For native HEVC, enable **Dual recording** under **F7 → Video** to add the two copies while keeping the original. [Recording formats and timing](../field-preview.md#set-up-the-hud-and-record).
-
-**F4 → Missions** shows session history, photographs, HiDPI offline vector maps (up to **House · z15** for the visible area), 1K–8K stitched WMS orthophotos (JPEG/PNG, exportable and deletable from **Saved maps**), and local PDF (with sharpest WMS or offline vector fallback) and GeoJSON exports. You can download the whole of Spain or the visible area for use without a connection. [Coverage and data locations](../field-preview.md#review-a-mission-offline).
-
-In **Missions → Map** and **Map Studio** (**Shift+M**), spread two fingers to zoom in or pinch to zoom out. On a trackpad, move the pointer over the area first. On a touchscreen, start with both fingers inside the map. [Watch the map zoom (GIF)](../img/grafito/map-zoom.gif).
-
-Switch layers directly on the map. Under **Explore**, choose **El Encinar · Simulator** and then **Compare** to inspect the included orthophoto and terrain offline. Drag the divider or focus it and press the arrow keys. Press **Enter** to center it and **Esc** to return. The example terrain is for practice. It does not supply elevation data for an exported route.
-
-![Map Studio replay with the route over aerial imagery and contour lines](../../site/grafito/map-compare-en.webp)
-
-History, Player and Charts share the selected mission. In **Saved maps**, export a sheet as PNG or JPEG. The preview adapts to your GPU. The file keeps the original resolution. Keep the image, its matching world file (`.pgw` for PNG or `.jgw` for JPEG) and the `.prj` file together when importing them into a GIS.
-
-Download the [example log](../examples/oaks.csv?raw=true) and choose **F4 → Missions → History → Open CSV…**. In **Charts**, click the spike at **03:14**. Choose **View table** to inspect the nearest sample, then **Back to charts** to return to the same instant. The aircraft is at 26.8 m with 74% battery. The last telemetry sample is 74 ms old. Video latency is a separate measurement. Missing readings leave gaps.
-
-![Charts at the same instant in a 4 minute 32 second session](../../site/grafito/charts-en.webp)
-
-Choose **Player** for the selected session. Where available, switch between the clean image and the HUD. A gap between clips clears the picture. Older recordings without per-frame times show an approximate alignment. The example log includes telemetry only. Press **Play** to follow the route on the map. Select the route preview to open **Map**. [Review a recorded flight](../flight-review.md) to compare tracks, find missing readings and export SRT or JSON.
-
-In **F7 → UAS zones**, download or update the official ENAIRE geographical zones (AIP UAS: aeronautical, urban and infrastructure). Toggle the layer and its categories; in the Missions map and Map Studio they show their colour, names when zoomed in and a hover card with type, limits and contact. The page checks your position and the drone position against the loaded zones. **My location**, on both maps, centres the view on the pilot position or falls back to the drone, the home point or the last known position. The layer is indicative and does not replace the official ENAIRE viewer or current regulations.
-
-In **Log** (F3), search by severity, time or message. **Copy** and **Save** export a summary of connection stages and counters. Raw log messages stay on the device.
-
-Open **Controls and alerts** in F3 to check recent input changes and sound requests. For Neo sessions, the log distinguishes the selected source (Controller or Keyboard), local sends and link activity; diagnostics include the altitude datum, negotiated capture format and a redacted network summary. A local send only confirms that the operating system accepted a packet. Video may continue while control traffic stalls. If prompted to **Release the flight keys**, release all direction keys before pressing a new one. This prevents a held key from resuming after a menu, focus change or controller switch. Save the summary to investigate a problem without repeating the flight.
-
-## Local Vision
-
-**Vision** runs experimental ONNX detection on this device. Open **F2 → Model store**. The store lists 12 models. You can download **21 weights across 11 models** and import BAMBI from a local ONNX file. Opening a model page downloads nothing. [Tour the Model store (GIF)](../img/grafito/model-store.gif).
-
-1. Search by model or variant. For a model with a single weight, select **Download** directly in the list. For a model with several weights, choose **View options**, select a variant and then **Download**.
-2. Cometa checks the file size and SHA-256. Cometa publishes its ONNX conversions of MegaDetector V6 MIT and RF-DETR Medium on GitHub. Other downloads come from Hugging Face.
-3. Choose **Verify files** to check installed weights, including inactive ones. If a download is damaged, open its model and download the affected variant again. For BAMBI, use **Import ONNX** with the matching file. Run **Test** to check the model on this computer.
-
-Windows Setup, the portable Windows ZIP and the Mac app include ONNX Runtime for CPU. Model weights are separate downloads.
-
-- **Windows** · Look in `models` beside `cometa.exe`. GPU acceleration through DirectML is optional.
-- **Mac** · The app stores weights in `~/.cometa-rs/models`. Replacing `Cometa.app` leaves them in place.
-
-Set `COMETA_MODELS_DIR` to use another folder. See the [Vision reference](../vision.md) and [model registry](../MODELO-REGISTRO.md) for model formats and limits.
-
-For YOLO26, choose a size from n to x and FP16 or FP32 precision. **This device** estimates how well the variant will run. To try it on video, choose **Use live**. Select a model suited to your scene. Fire & Smoke looks for possible smoke and flames, DeepForest locates tree crowns and European Birds classifies close-up photos.
-
-In the demo, **GUIDE** marks scene annotations while detection is off. [Compare the guide and the actual model output](../field-preview.md#tell-a-guide-from-a-detection).
-
-## Assistant
-
-**Assistant** (F6) separates Ollama on this computer from external services. Choosing an external provider and sending a question shares session context, including approximate location and recent sightings, with that provider. The assistant can answer questions about the session. It has no flight controls.
-
-## Local web panel
-
-The local web panel is **off by default**. Turning it on under **F7 → System → Local web panel** starts a read-only HTTP server on `127.0.0.1:8090` (configurable port). It shows the mission history (with every flight's route on the map), flight detail with a compare picker for a second mission, the player, charts, files, a **gallery** of mission videos, photos and sightings, and a read-only **live cabin** card. It never flies, records, changes drone settings or writes to the flights folder.
-
-- **Scopes.** *This computer only* (loopback, no code), *Local network* (any device on the LAN with the 6-digit pairing code or QR) and *Tailscale* (Tailscale interface only). LAN and Tailscale are explicit opt-ins; the router opens no ports.
-- **Pairing and sessions.** The code is regenerated when the panel restarts. Paired devices can be revoked from the same settings screen. The session cookie is `HttpOnly; SameSite=Strict` and lasts 30 days; only a SHA-256 hash is stored in `panel_devices.json`.
-- **Limits in 1.13.4.** The local panel has no accounts; for remote access use the optional **Cometapp Cloud** (see the [Cloud guide](../COMETAPP-CLOUD.md)). The web interface follows the browser language (English or Spanish, or `?lang=`). Plain HTTP on the local network (use Tailscale for untrusted networks). PDF and GeoJSON downloads require those files to already exist in the mission; the panel does not generate them. Video playback needs `clean.mp4` or `hud.mp4` in the mission.
-
-See the [Spanish guide](../PANEL-WEB.md) for the full activation, security and scope details.
-
-## Troubleshooting
-
-- **The app fails at launch.** On Windows, run [Setup](install.md#windows-x64-installer) or extract the entire portable ZIP to a writable folder. On Mac, check for Apple Silicon and macOS 14 or later and follow the [Mac guide](../macos.md).
-- **The controller looks silent.** Check **Controller** (F5): it lists the connected controllers and their input readings. If another one is active, choose yours with **USE THIS ONE**. On a Legion Go, check whether another app has taken the controller.
-- **Vision says “not available”.** Check the reason in **Vision**. In the **Model store**, select **Verify files** and choose **Test** for an installed model.
-- **A connection says “In development”.** The driver is still in development. See the [compatibility guide](../COMPATIBILITY.md).
-
-The [full FAQ](../FAQ.md) is available in Spanish.
+While it knows the drone's position, Cometa saves it to `ultima-posicion.json` and `posiciones-AAAA-MM-DD.csv`, useful for finding it. When a Neo session stops it also writes an `informe-*.md` report. **Settings › System › Open the folder** takes you to your data.

@@ -2,23 +2,30 @@
 
 [Documentation](README.md) · [Castellano](../instalar.md)
 
-These downloads are for **Cometa 1.13.4**. See the [release notes](../../CHANGELOG.md) for other versions.
+Cometa runs on 64-bit Windows and on Apple Silicon Macs. Vision models are downloaded later, from the app.
 
 ## Mac with Apple Silicon
 
-On **macOS 14 or later**, download [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v1.13.4/Cometa-macOS-arm64.zip). Extract the ZIP, drag `Cometa.app` to **Applications** or `~/Applications` and open it there. The app is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew. See the [Mac guide](../macos.md) or the [manual](https://josete734.github.io/cometa/manual/#install).
+On **macOS 14 or later**, download [Cometa-macOS-arm64.zip](https://github.com/josete734/cometa/releases/download/v2.0.0/Cometa-macOS-arm64.zip), extract it, drag `Cometa.app` to **Applications** or `~/Applications` and open it there. It is signed with Developer ID and notarized by Apple. You don’t need Rust or Homebrew. More in the [Mac guide](../macos.md).
 
 ## Windows x64 installer
 
-Download [Cometa-Setup-x64.exe](https://github.com/josete734/cometa/releases/download/v1.13.4/Cometa-Setup-x64.exe), quit Cometa if running and run Setup. It installs the matching FFmpeg and ONNX Runtime libraries for your user account and adds Cometa to Start. Run Setup again to repair missing files. Uninstall it from Windows Settings under Installed apps.
+Download [Cometa-Setup-x64.exe](https://github.com/josete734/cometa/releases/download/v2.0.0/Cometa-Setup-x64.exe), quit Cometa if it is running and run Setup. It installs Cometa for your user account, with FFmpeg and ONNX Runtime, and adds it to Start. Run it again to repair missing files. Uninstall it from Windows Settings under Installed apps.
 
-**Missing component on Windows 11?** The separate `cometa.exe` is for the updater. Use Setup or extract the entire portable ZIP into a new folder. If the problem persists, record the exact missing file name and Windows version. Avoid third-party DLL downloads.
+The executable has no Authenticode signature: if SmartScreen warns you, check the download, then choose **More info** and **Run anyway**.
 
-**Microsoft Visual C++ x64** · If the runtime is missing or outdated, Setup asks before downloading it from Microsoft. This step requires internet access and may need administrator approval. Before using the ZIP offline, install [Microsoft Visual C++ x64](https://aka.ms/vc14/vc_redist.x64.exe) on the destination PC.
+Two Microsoft components it may ask for:
+
+- **WebView2** draws the interface. It comes with Windows 11 and with almost every Windows 10. If it is missing, Cometa says so on launch and offers Microsoft’s download. Install it and open Cometa again.
+- **Visual C++ x64.** Setup checks for it and, if it is missing, asks before downloading it from Microsoft. This needs internet and may need administrator approval.
+
+To use the computer offline, install both first: [Visual C++ x64](https://aka.ms/vc14/vc_redist.x64.exe) and [WebView2](https://go.microsoft.com/fwlink/p/?LinkId=2124703).
+
+If Windows reports a missing DLL, use Setup or extract the whole ZIP. Don’t download single DLLs.
 
 ## Portable option
 
-Download [Cometa-Windows-x64.zip](https://github.com/josete734/cometa/releases/download/v1.13.4/Cometa-Windows-x64.zip) and its [SHA-256 file](https://github.com/josete734/cometa/releases/download/v1.13.4/Cometa-Windows-x64.zip.sha256). Keep their original names. Open PowerShell in the folder containing both files and paste the whole block at once.
+Download [Cometa-Windows-x64.zip](https://github.com/josete734/cometa/releases/download/v2.0.0/Cometa-Windows-x64.zip) and its [SHA-256 file](https://github.com/josete734/cometa/releases/download/v2.0.0/Cometa-Windows-x64.zip.sha256) into the same folder, keeping their names. Open PowerShell there and paste the whole block.
 
 ```powershell
 & {
@@ -33,18 +40,16 @@ Download [Cometa-Windows-x64.zip](https://github.com/josete734/cometa/releases/d
 }
 ```
 
-The block creates a new `Cometa` folder. If it already exists or extraction fails, the block stops before launching the app. For another copy or a retry, change `$folder` to an unused name such as `'.\Cometa-2'` and run the whole block again. Leave your existing installation intact.
-
-The portable ZIP contains the matching FFmpeg libraries and ONNX Runtime for CPU. For optional models, open **F2 → Model store**. You can [download 21 weights across 11 models](use.md#local-vision) or import the BAMBI thermal model from a local ONNX file. Keep the files together in a writable folder.
+If a `Cometa` folder already exists, the block stops: change `$folder` to a free name. Keep the files together in a folder you can write to.
 
 ## Standalone executable for existing Windows installations
 
-The Windows release includes `cometa.exe`, its SHA-256 file and a detached Ed25519 signature (`cometa.exe.sha256.sig`). For manual setup, put the executable and its matching FFmpeg DLLs together in a new folder.
+The separate `cometa.exe` is for the updater. Use it only if you know which libraries it needs.
 
 ### Manual setup
 
-1. Download `cometa.exe` and `cometa.exe.sha256` from the [1.13.4 release](https://github.com/josete734/cometa/releases/tag/v1.13.4).
-2. Verify the checksum in PowerShell before running the executable.
+1. Download `cometa.exe` and `cometa.exe.sha256` from the [GitHub release](https://github.com/josete734/cometa/releases/tag/v2.0.0). Its Ed25519 signature is `cometa.exe.sha256.sig`.
+2. Check the file before running it. This detects a damaged download; the updater checks the signature with the key built into Cometa.
 
    ```powershell
    & {
@@ -56,16 +61,19 @@ The Windows release includes `cometa.exe`, its SHA-256 file and a detached Ed255
    }
    ```
 
-3. Use the Windows x64 shared GPL build of FFmpeg pinned for the current release: the [BtbN FFmpeg 9.1 archive](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip). Copy the DLLs from its `bin` folder next to `cometa.exe`. The [release workflow](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml) records the archive's checksum.
-4. Run `.\cometa.exe --demo` in PowerShell from the new folder to try the flight deck without hardware. The app opens fullscreen on Windows. Press **F11** to switch to a window.
+3. Put next to it the DLLs from the `bin` folder of [BtbN’s FFmpeg 9.1](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip) (its SHA-256 is in the [build workflow](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml)). Vision also needs `onnxruntime.dll`, and `DirectML.dll` to use the GPU. `ORT_DYLIB_PATH` can point elsewhere.
 
-Windows SmartScreen may show a prompt because the executable lacks an Authenticode signature. Both the ZIP and the EXE have an Ed25519 signature over their checksum file. Since 1.0.4 its second line identifies the release version. The updater verifies the signature and the expected file and version before replacing the EXE.
+## First start
 
-For a manual installation, add ONNX Runtime for CPU or its DirectML build with the matching DirectML library. Cometa ships without models: download them in the app from the **Model store** (F2), which creates a `models` folder next to the executable. See [Local Vision setup](use.md#local-vision) for paths.
+1. Open Cometa. On Windows it fills the screen; **F11** toggles.
+2. With no drone it opens on **Connection**. To try it, pick **Simulator** and press **Fly**.
+3. Before connecting a drone, read the [first-session checklist](first-session.md). Cometa always starts in **Safe mode**: the sticks don’t reach the drone until you turn it off.
+
+Only one copy can be open.
 
 ## Check the installation
 
-The Windows app uses a graphical interface. Open PowerShell in the new folder containing `cometa.exe` and run this block to wait for the self-test and capture its output.
+To check without opening the window, run this in the folder with `cometa.exe`:
 
 ```powershell
 Start-Process .\cometa.exe -ArgumentList '--selftest' -Wait -NoNewWindow `
@@ -73,37 +81,23 @@ Start-Process .\cometa.exe -ArgumentList '--selftest' -Wait -NoNewWindow `
 Get-Content .\selftest.txt
 ```
 
-Read the individual results for video, Wi-Fi, Vision and other components. The exit code covers local UDP loopback and video conversion. **OK LOCAL** leaves the drone link, flight telemetry and live video untested.
+**OK LOCAL** confirms local UDP and video conversion. It leaves the drone link and the camera untested. `--version` prints the version the same way.
 
 ## Update from the app
 
-Open **Settings › System › Updates** to check GitHub for a new build.
+When there is a new version, the sidebar shows **Update to** and its number. It does not appear while a drone or the simulator is running. It opens **Settings › System**, which also has **Check for updates** and **Check when Cometa opens** (on by default; GitHub sees your IP address).
 
-**Mac** · To update manually, disconnect and quit Cometa, extract the new Mac ZIP and replace `Cometa.app` in the same folder. [See the Mac guide](../macos.md).
+- **Windows.** Press **Update to** the version, then **Restart now**. Cometa checks the Ed25519 signature and the SHA-256 before changing anything. It replaces `cometa.exe` only: the old one stays as `cometa.exe.old` until the next start. If a version needs other libraries, or something fails after updating, run the full Setup.
+- **Mac.** Manual: quit Cometa and replace `Cometa.app` with the one in the new ZIP. [Mac guide](../macos.md).
 
-**Windows** · If you are upgrading from 0.5.0, whose interface is in Spanish, **Actualizaciones** and **Acerca de** are directly under **Ajustes**. Since 1.0.0, the updater verifies the Ed25519 signature of the checksum file before comparing the executable with its SHA-256. A manual hash comparison alone checks file integrity. The updater replaces the executable only. Use the matching DLLs if a release changes them.
-
-If updating or restarting is unavailable, check the message below the button. Stop recording, close external video or the USB bench, exit the demo and finish any active or pending connection. An inactive connection error by itself does not prevent an update.
-
-If the update fails, follow the ZIP instructions above with a new folder name. Keep the previous folder until you have checked the new copy.
-
-**Settings › System › About** shows the installed version, detected libraries and models, and data directories. GitHub builds also show the commit. You can turn off checks at startup under **Check at startup**.
+If the button is disabled, the reason is written below it: leave the simulator, stop recording, disconnect the drone, close external video or the USB bench, or save the planned route.
 
 ## Build from source
 
-For a local `Cometa.app` build on Apple Silicon, follow the [Mac build instructions](../macos.md#install-from-source). The commands below build only the command-line executable. The Linux build remains unverified. For macOS, install stable Rust, `ffmpeg` and `pkg-config`.
+On a Mac, follow the [Mac build steps](../macos.md#install-from-source). On Windows and Linux, see [Contributing](../../CONTRIBUTING.md#set-up-and-check-a-change). Linux is unverified.
 
-```sh
-git clone --branch v1.13.4 --depth 1 https://github.com/josete734/cometa.git
-cd cometa
-cargo build --release
-./target/release/cometa --demo
-```
+## Your data and uninstalling
 
-On Windows, see [Contributing](../../CONTRIBUTING.md) for the FFmpeg and Clang build settings.
+Settings live in `%LOCALAPPDATA%\cometa-rs` (Windows) or `~/.cometa-rs` (Mac). Flights go to `Documents\cometa-rs`, `~/.cometa-rs` or a removable drive. **Settings › System › Details** shows the paths; see [Controls and settings](use.md).
 
-## Data locations
-
-On Windows, configuration lives in `%LOCALAPPDATA%\cometa-rs`, including offline maps in `maps\`. Flight files default to `Documents\cometa-rs` or the `cometa` folder on an available removable drive. Dual recordings go to `video-*` folders, and the mission journal and reports to `missions` and `reports`. While a drone position is known, Cometa writes `ultima-posicion.json` and appends to `posiciones-YYYY-MM-DD.csv` there about once per second, with the drone, pilot and take-off positions. **Settings › System › About** displays the actual paths. On macOS, the default is `~/.cometa-rs`. Use the same data folders when updating an existing installation.
-
-**Mac with shared volumes.** In 1.13.4, automatic storage selection can pick a network share mounted under `/Volumes`. Check the destination in **F7 → System → About** before logging positions or recording video. To keep flight files on your Mac, quit Cometa and set `flights_dir_override` in `settings.json` to an absolute local path. This takes precedence over `COMETA_FLIGHTS`.
+To uninstall, quit Cometa and use the Windows uninstaller, delete the portable folder or delete `Cometa.app`. Settings and flights stay; delete them by hand if you don’t want them. Windows keeps the drone’s Wi-Fi profile (`DJI-NEO-…`): remove it in Wi-Fi settings.

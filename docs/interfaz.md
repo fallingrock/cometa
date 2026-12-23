@@ -63,7 +63,7 @@ COMETA_NO_WINDOW=1 cargo run -p cometa -- --demo     # una compilación de depur
 COMETA_UI='http://127.0.0.1:PUERTO/SECRETO/' pnpm dev
 ```
 
-`ui/scripts/drive.mjs` recorre la aplicación real pulsando y escribiendo, y `ui/scripts/shots.mjs` hace capturas. `ui/scripts/pictures.mjs` rehace todas las imágenes de las guías (`docs/img/app/`) con la aplicación real, en cada idioma: ejecútalo cuando cambie una pantalla que salga en ellas.
+`ui/scripts/drive.mjs` recorre la aplicación real pulsando y escribiendo, y `ui/scripts/shots.mjs` hace capturas. `ui/scripts/pictures.mjs` rehace con la aplicación real, en cada idioma, las imágenes de las guías (`docs/img/app/`) y el vídeo de la portada (`docs/img/demo*.mp4`; para el vídeo hace falta `ffmpeg`): ejecútalo cuando cambie una pantalla que salga en ellos.
 
 ### Añadir una pantalla
 

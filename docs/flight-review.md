@@ -1,242 +1,243 @@
 # Review a recorded flight
 
-**Cometa 1.13.4** · [Español](#revisar-un-vuelo-grabado)
+[Español](#revisar-un-vuelo-grabado) · [User guide](en/use.md)
 
-Open **F4 → Missions**. Select a saved flight in **History** or use **History → Open CSV…**, then choose **Player**. Finish live sessions first. Keep each flight’s CSV and video folders together in their own directory.
+**Flights** (**F4**) lists every flight on this computer. Open one and you get a single page with video, map, charts, events and photos, all on the same clock.
 
-## Five things to check
+## Open a flight
 
-1. **Timeline** pauses playback. Tap a timestamp to jump to a boundary or the description to inspect a gap. Video gaps describe intervals between readable clips.
-2. **Player, Map and Charts** share elapsed time. Choose the instant in Player or Charts. Map shows a timestamped marker and a **Center** button only when the reading includes a valid position. **Expand video** hides the details column. On small screens, use **Details** to see the timeline and exports.
-3. **Diagnostics** distinguishes missing readings from telemetry over one second old. Age measures time since the last update. A recording gap alone cannot establish a radio failure or camera delay.
-4. **Export → SRT subtitles** appears during video. Load the SRT alongside the active **Clean** or **HUD** MP4. Captions use the clip’s clock and available readings. Two CSV entries can round to the same SRT millisecond. Only a reading within one microsecond of a frame can fill a missing value at that instant.
-5. **Export → Save JSON** records relative times and up to 10,000 events. Optionally include altitude, speed and battery once per second where available. The report cannot reopen a session.
+- With the flight log on, each session with a real drone appears in the list by itself, with height, battery, position and link, about one reading a second. The simulator is not logged.
+- Filter with **All**, **Video**, **Sightings** or **GPS**, or search by date or name.
+- **Open CSV…** opens a telemetry file from any folder. Keep its `video-*` folders next to it so the video shows up.
+- While a flight is being logged, **See the flight so far** opens what there is.
+- The log is switched on and off under **Log and recovery** (the three dots).
 
-**Privacy.** Cometa saves JSON and SRT locally without uploading them. Both omit coordinates, absolute dates, identifiers, paths and images. Check filenames and contents before sharing. Original files may reveal your location.
+If the same CSV is in two folders, both appear, each with its folder name.
 
-For a flight with only telemetry, **Play** follows the GPS route alongside the readings. Click the route to open **Map**. Spread two fingers over the map to inspect a turn, then pinch to see more of the route. The same gesture works in Map Studio. Without positions, the player shows the available traces. Choose **Charts → View table** to inspect the nearest sample. Gaps indicate missing readings.
+![Page of the sample flight at 03:14, with the map of the track, the readings and the charts](img/app/flight-en.webp)
 
-At the end of a flight that ends on video, Player holds the last picture and still offers SRT for that track. A gap or a later telemetry-only segment has no picture. Times in the player use rounded milliseconds.
+## One clock for everything
 
-![Charts with a shared cursor for altitude, battery and telemetry age in the sample log](../site/grafito/charts-en.webp)
+Play with the button or **Space**. **←** and **→** move one second; with **Shift**, ten. Change the speed between 0.5× and 4×. Dragging the bar, or pressing a chart or an event, takes video, map and readings to that moment and pauses.
 
-### Go to a precise time
+To go to an exact time, press the clock, type seconds (`11`), `00:11.125` or `1:02:03.004` and press **Enter**. Comma and point both work. **Esc** leaves you where you were. Time counts from the start of the flight, not from the start of each video.
 
-In **Player**, tap **Go to** beside the slider. Enter seconds (`11`), minutes and seconds (`00:11.125`) or hours, minutes and seconds (`1:02:03.004`). Both commas and decimal points work. Press **Enter** or **Go** to jump. **Escape** or **Cancel** keeps the previous position. Opening the clock pauses playback.
+**Esc** on the page returns to the list.
 
-Use elapsed time from the start of the session. A clip starting at 15 s shows its own third second when you enter `18`. Selecting a gap description goes to its midpoint. To check a different reading inside the gap, enter the exact time in the clock.
+## Video and map
+
+- If there are both versions, choose **Clean** or **With data**.
+- In a stretch without video you read **There is no video at this moment**. With the drone in the air, video does not play.
+- The map draws the track and marks take-off, the drone and the photos. It has **Show height in 3D**, **Centre on the drone** and **Show the whole track**.
+- A flight without GPS has no map, and one without video leaves that space to the map.
+
+## Readings, charts and gaps
+
+Above the bar you see height, speed, battery, satellites and delay (time since the last telemetry update) at that instant. Below, the height chart and one of battery, link or speed; on a small window, one chart. **Show the values** lists the readings as numbers, and pressing a row goes there. A very long flight shows one reading of every few.
+
+A break in a line or in the track means there are no readings. Data more than one second old is left out of track, charts and peaks. A gap alone does not prove a radio failure or measure camera delay.
+
+## Events, photos and data
+
+- **Events:** **No video in this interval**, **Telemetry gap**, **Telemetry over 1 s old** and **The recorder reported dropped frames**. Press one to jump to it.
+- **Photos:** photos and sightings of the flight. When you open one you can **Go to this moment** or **Open the file**.
+- **Data:** duration, distance, maximum height and speed, lowest battery and what each video covers. **Estimated time** means the video was placed by the file's clock; **Incomplete**, that part is missing.
+
+## Export the flight
+
+Press **Export the flight**.
+
+| What | What it carries |
+|---|---|
+| **PDF report and GeoJSON track** | Date and **positions**. Press **Make the report**; it is saved in `reports/` in the flights folder. It is also made by itself when a logged session ends. The PDF uses the language of the app (English in Russian and Chinese). GeoJSON stores longitude first. |
+| **JSON summary** | Relative times, up to 10,000 events and, with **With the readings**, height, speed and battery once a second. No positions, date or names. It cannot be opened again as a flight. |
+| **SRT subtitles** | Height, speed, battery and delay over one video, **Clean** or **With data**, on that video's clock. No positions. |
+| **The files** | The original videos and their folder. |
 
 ### Save a new JSON or SRT file
 
-**Player → Export** always creates a new file. If the system leaves off the extension, Cometa adds `.json` or `.srt`. An existing file stays intact even if the system adds the extension itself or you confirm **Replace**. If the name is taken, choose **Export** again and enter a different name. PDF and GeoJSON use a separate report folder.
+**Save as…** and the SRT buttons always make a new file. Cometa never overwrites one, even if the dialog asks you to replace it: choose another name. It adds `.json` or `.srt` if it is missing.
 
-Canceling leaves the destination untouched. If you switch flights with a save dialog open, dismiss it before exporting the new flight. Cometa discards the previous choice, even if you click Save. On exit, Cometa collects a confirmed choice for the current flight and waits for any write already in progress. It does not wait for an open dialog.
+If you read **Flight data changed. Reopen the session.**, wait for the copy or recording to finish and open the flight again. No file has been made.
 
-**If flight data changed**, wait for the copy or recording to finish, refresh History and reopen the flight. For an external CSV, open the file again. Check the timeline before retrying. Cometa compares the contents of the CSV or journal and the video telemetry files (`timeline.jsonl`) with the data it loaded. JSON covers all attached clips. SRT checks the selected clip. If the check fails, Cometa creates no file.
+Review anything before you share it: videos, photos, the PDF and the GeoJSON can reveal where you were. A folder that syncs to the cloud uploads what you save in it.
 
-The selected folder may sync with another device. SRT includes telemetry.
+## Recover an interrupted video
 
-### Recover an interrupted MP4 conversion
+For an original `.hevc` recording that was cut off:
 
-Disconnect the drone and capture device. Go to **F7 → Settings → Video → Recover MP4** and choose a closed Cometa `.hevc` file. Cometa writes `name.recovered.mp4` next to it. The original, earlier MP4 and partial files are left untouched. If a recovered copy already exists, choose another source name by making a separate copy of the HEVC first.
+1. Disconnect the drone and the capture card.
+2. In **Flights**, open **Log and recovery** and press **Recover a video…**
+3. Choose the `.hevc` file. Cometa writes `name.recovered.mp4` next to it, at 30 fps, and leaves the original alone.
 
-Recovery repackages the original stream at 30 fps. It cannot replace missing frames, reconstruct telemetry or repair damaged video. A forced quit may leave a temporary file ending in `.mp4.part`. Retry from the original HEVC.
+It does not restore lost frames, telemetry or damaged pictures. If a recovered copy already exists it is kept: copy the HEVC under another name to make a new one.
 
-### Copies on different drives
+## Older recordings
 
-If you import a copy of a CSV from another folder, History keeps both entries. The folder name beside each copy tells you which one has the original photos and recordings. If the names match, an extra number distinguishes the folders. Two identical CSVs in the same folder still share one entry.
+A video is attached to a flight only when its identifiers or its time match a single one. If it could belong to two, it is listed on its own, and a photo in that position is left out of both. In older CSV files the altitude reference is unknown; newer ones add `osd_age_ms` and `alt_ref` at the end. With a capture card, only linked CRSF telemetry can supply a position; GPS, attitude and battery expire separately. Times are those of reception on this computer: the delay inside camera or capture card is not measured.
 
-Each folder’s copy gets its own PDF and GeoJSON report. Existing reports stay in place. Moving the CSV to another folder and exporting again creates a new report. To keep the video available, keep its `video-*` folders alongside the CSV.
-
-After copying or removing media, use **Refresh** in History. Cometa checks the selected flight again and keeps the same playback instant when possible. A recording that could belong to two flights stays separate. Generate a new report to see the links for the refreshed selection.
-
-### Older recordings and missing measurements
-
-A video that starts before the first journal entry can still belong to that journal. Cometa checks the identifiers throughout the recording before linking it. If two different journal IDs occur, find the recording separately in History. An invalid sensor value does not erase the journal ID on that line. If Cometa cannot check the IDs, it keeps the recording separate. Older videos without a timeline or IDs still need a unique time match.
-
-If files in a standalone recording change after you open History, Cometa may ask you to refresh the list. Choose **Refresh** and select the recording again. This prevents a different recording on a replacement card from inheriting the old timestamp.
-
-A linked clip can start just before its CSV. The clock then starts at the first playable frame, leaving the early interval without journal readings. For example, if the first reading is at 0.200 s, Charts shows that value at 0.200 s and leaves the preceding gap empty. A standalone MP4 keeps its last reading on the map and charts only when the final video timestamp confirms it. If that check is unavailable, the cursor shows a gap.
-
-For standalone recordings, Map and Charts leave a break where Cometa can confirm that a frame is missing its reading. Two frames far apart can be normal for variable-rate video. Some incomplete video indexes cannot confirm every missing reading.
-
-Cometa excludes measurements over one second old from the route, chart values and peaks. You can still inspect their age. Photos and sightings need a matching clock. If two different sessions could own the same photo, the file stays in its original folder and is omitted from both. This can happen when a CSV and a journal cover the same flight without a common ID.
-
-For new Neo recordings, a recent video packet cannot refresh an older sensor reading. Cometa checks both the last packet and the latest aircraft data. New CSV logs append `osd_age_ms` and `alt_ref` after the existing columns. Older logs retain their original format and read altitude with an unknown datum. A picture delivered more than one second late keeps its timestamp without borrowing current readings. With an external capture card, only linked CRSF telemetry can supply a position. Its GPS, attitude and battery expire separately.
-
-Cometa timestamps HDMI packets when the computer receives them. This excludes delays inside the camera or capture card. The journal and both MP4s share one clock, so adjusting the computer’s date during recording does not shift the tracks. If the viewer falls behind, Cometa omits readings that arrived more than 33 ms after the image. This allowance covers one polling cycle at 30 Hz. A missing reading does not remove the frame from its flight.
-
-An automatic sighting keeps the time, location and altitude of the selected picture, even when a better image replaces it. PDF and GeoJSON links are available for the selected saved flight after export. They can contain precise locations.
-
-**If saving fails**, close any viewer holding the PDF or photos open and retry. Cometa prepares the report and track together. It does the same for each photo, thumbnail and sighting record. If the app closes during a replacement, reopen **Missions → History**. Cometa checks the pending files in the configured flight directory, keeps a complete replacement, finishes a first save or restores the previous set. It leaves conflicting edits in place. Keep the whole folder, including hidden files, if recovery cannot finish. Opening an external CSV leaves the files beside it untouched.
+If Cometa closes while replacing a report or a photo record, open **Flights** again: it finishes or restores what was pending. Keep the whole folder, hidden files included, if it cannot.
 
 ## Why can a recording skip frames with zero MP4 drops?
 
-In **Timeline**, **No MP4 drops reported** means the MP4 recorder reported no skipped pairs of Clean and HUD frames. Packet loss or an interrupted decode can still leave gaps. The original HEVC stream is recorded separately when enabled.
+The MP4 count only covers frames the recorder threw away. Lost packets or an interrupted decode can also leave gaps. With video over the network, a recorded pair recovers up to seven recent pictures the screen skipped (24 MiB at most); in `timeline.jsonl` they carry `recovered_without_snapshot` and no readings or detections.
 
-Dual recording of network video can retain up to seven recent images skipped by the viewer. The buffer budgets 24 MiB including the latest frame. If that frame alone exceeds the budget, only it remains. The display counter can increase even when both MP4s are complete. Images recovered between display updates or at stop retain their timestamps. The HUD shows source and time only. Their `timeline.jsonl` rows have `recovered_without_snapshot` set to true and contain no inferred readings or detections. The encoder queue can hold eight small images or four images larger than 3 MiB. If either queue fills, the recording can still lose pairs.
+The loss counters of a network video session are in the diagnostic text. Before disconnecting, open **Settings › Log** (**F3**), press **Copy** or **Save** and look for the `hevc_session` line:
 
-**During a network video session**, open **F7 → Settings → Video → Video and recording**. **HEVC drops this session** appears once video packets arrive. The demo and external capture inputs have no HEVC counters. Before disconnecting, use **F3 → Log → COPY** or **SAVE** to keep the `hevc_session` line.
+| Field | What it counts |
+|---|---|
+| `original_rec_drops` | HEVC chunks lost because the original file's write queue filled up. |
+| `queue_drops` | Chunks thrown away because the decoder queue filled up. |
+| `skipped_until_irap` | Pictures skipped while waiting for a keyframe. |
+| `replaced_before_ui` | Decoded pictures replaced before the screen read them. |
+| `corrupt` | Damaged pictures. |
+| `frames_gpu` | Pictures brought back from the GPU. |
 
-| On screen | Diagnostic field | What it counts |
-|---|---|---|
-| Original recording | `original_rec_drops` | HEVC chunks dropped when the original file's write queue filled up. |
-| Video queue | `queue_drops` | Chunks discarded when the decoder queue filled up. |
-| Waiting for a keyframe | `skipped_until_irap` | Pictures skipped while the decoder waited for a new reference. |
-| Replaced before display | `replaced_before_ui` | Decoded images replaced by newer ones before the viewer read them. |
-
-These are session totals. A chunk can contain several pictures, so keep the counts separate. The same line includes `corrupt` for damaged pictures and `frames_gpu` for images transferred from the GPU and converted to RGB.
-
-**After recording**, the JSON field `review.dropped_pairs` sums the minimum known MP4 drops across clips with counters. `null` means no clip provided a count. Each `recorder_drop` event marks the saved frame that reported an increase. Drops after the last saved row are unknown.
+These are session totals. Do not add them up: one chunk can hold several pictures. In the JSON summary, `review.dropped_pairs` is the minimum known MP4 drops; `null` means no video had a counter.
 
 ## Try it without hardware
 
-Download [oaks.csv](examples/oaks.csv?raw=true) and open it in **F4 → History → Open CSV…**. This simulated session has telemetry only. Select **03:14** in Charts. Expect **26.8 m**, **74%** battery and **74 ms** telemetry age. Tap Map → Center. Return to Charts at the same time.
+Download [oaks.csv](examples/oaks.csv?raw=true), choose **Open CSV…** and go to `03:14`: 26.8 m, 74% battery, 74 ms delay. It is a simulated flight with telemetry only.
 
-Run the [video example generator](../scripts/replay-fixture.py) from the repository root. It needs Python 3, FFmpeg with `libx264` and a new folder. On Windows use `py -3` for `python3`. On Mac the generator needs a separate FFmpeg build with `libx264`. The bundled copy in `Cometa.app` can play the examples but lacks that encoder.
+For a sample with video, run the [generator](../scripts/replay-fixture.py) from the repository root. It needs Python 3, FFmpeg with `libx264` (the copy inside `Cometa.app` does not have that encoder) and a new folder. On Windows use `py -3`.
 
 ```sh
 python3 scripts/replay-fixture.py review-demo
 ```
 
-Open `review-demo/test flight.csv`. The 25-second example has no GPS.
+Open `review-demo/test flight.csv`. It lasts 25 seconds and has no GPS.
 
 | Action | Expected result |
 |---|---|
-| At 5 s, switch from Clean to HUD. | Red top stripe. HUD adds a white bottom stripe. |
-| In Timeline, tap the video gap description. | The cursor moves to 12.5 s. Telemetry continues without video. |
-| Save the default JSON there. | One `no_video` event from 10 to 15 s. No `readings` field. |
-| Move to 18 s and export SRT. | Blue stripe. Session second 18 corresponds to second 3 of MP4 02. |
-| Export again to the same SRT file, then try a new name. | The original stays intact. The new name creates a second file. |
+| At 5 s, switch from **Clean** to **With data**. | Red top stripe. The second adds a white bottom stripe. |
+| In **Events**, press **No video in this interval**. | The cursor goes to the middle of the gap, 12.5 s. Telemetry continues. |
+| Turn **With the readings** off and save the JSON. | One `no_video` event from 10 to 15 s and no `readings` field. |
+| Go to 18 s and save the SRT of **Video 2**. | Blue stripe. Second 18 of the flight is second 3 of that video. |
+| Save again with the same name, then with another. | The first stays intact; the new name makes a second file. |
 
 ### Run the automated check
 
-After `cargo test --workspace --locked`, run `python3 -X utf8 -B scripts/verify_flight_review.py`.
-This needs FFmpeg with libx264 and libx265, plus FFprobe. It generates a temporary flight,
-checks both video tracks, the gap, the private reports and subtitles, and compares decoded
-frames before and after HEVC recovery. It also checks backward seeks in HEVC and fragmented H.264
-against uninterrupted playback and FFprobe timestamps. It removes the temporary files on exit.
-Use `--seconds 300` for ten playback cycles long enough to cross the gap at normal speed.
+After `cargo test --workspace --locked`, run `python3 -X utf8 -B scripts/verify_flight_review.py`. It needs FFmpeg with libx264 and libx265, plus FFprobe. It builds a temporary flight, checks both video tracks, the gap, the private exports and the recovery of the HEVC, and deletes the files. `--seconds 300` runs a longer playback.
 
 ---
 
 # Revisar un vuelo grabado
 
-**Cometa 1.13.4**
+[English](#review-a-recorded-flight) · [Guía de uso](uso.md)
 
-Abre **F4 → Misiones**. Elige un vuelo guardado en **Historial** o usa **Historial → Abrir CSV…**. Entra en **Reproductor**. Si estás grabando, termina la sesión primero. Agrupa el CSV y los vídeos de cada vuelo en una carpeta propia.
+**Vuelos** (**F4**) reúne todos los vuelos de este equipo. Al abrir uno tienes una sola página con vídeo, mapa, gráficas, sucesos y fotos, todos con el mismo reloj.
 
-## Cinco comprobaciones
+## Abrir un vuelo
 
-1. **Cronología** pausa la reproducción. Pulsa una hora para ir al límite de un intervalo o la descripción para inspeccionar el corte. Los huecos de vídeo indican tramos entre clips legibles.
-2. **Reproductor, Mapa y Gráficas** comparten el tiempo transcurrido. Elige el instante en Reproductor o Gráficas. El mapa muestra una marca con la hora y el botón **Centrar** solo cuando hay una posición válida. **Ampliar vídeo** oculta la columna derecha. En pantallas pequeñas, abre **Detalles** para ver la cronología y exportar.
-3. **Diagnóstico** distingue la falta de lecturas de la telemetría con más de un segundo de antigüedad. La edad mide el tiempo desde la última actualización. Un corte de grabación por sí solo no demuestra un fallo de radio ni mide el retardo de la cámara.
-4. **Exportar → Subtítulos SRT** aparece cuando hay vídeo. Abre el SRT junto al MP4 de la pista activa, **Limpia** o **HUD**. Usa el reloj del clip y las lecturas disponibles. Dos registros del CSV pueden redondearse al mismo milisegundo en el SRT. Para completar un valor de ese fotograma, la diferencia con la lectura debe ser como máximo de un microsegundo.
-5. **Exportar → Guardar JSON** registra tiempos relativos y hasta 10 000 incidencias. Puedes incluir altitud, velocidad y batería una vez por segundo si hay datos. El informe no permite reabrir la sesión.
+- Con el registro encendido, cada sesión con un dron real aparece sola en la lista, con altura, batería, posición y enlace, una lectura por segundo más o menos. El simulador no se registra.
+- Filtra con **Todos**, **Vídeo**, **Avistamientos** o **GPS**, o busca por fecha o nombre.
+- **Abrir CSV…** abre una telemetría de cualquier carpeta. Deja sus carpetas `video-*` al lado para ver el vídeo.
+- Mientras se registra un vuelo, **Ver el vuelo hasta ahora** abre lo que haya.
+- El registro se enciende y se apaga en **Registro y recuperación** (los tres puntos).
 
-**Privacidad.** Cometa guarda el JSON y el SRT en el equipo sin enviarlos. Ambos omiten coordenadas, fechas absolutas, identificadores, rutas e imágenes. Revisa nombres y contenidos antes de compartirlos. Los originales pueden revelar tu ubicación.
+Si el mismo CSV está en dos carpetas, salen los dos, cada uno con el nombre de su carpeta.
 
-Si el vuelo solo tiene telemetría, pulsa **Reproducir** para seguir la ruta GPS junto a las lecturas. Toca el recorrido para abrir **Mapa**. Separa dos dedos para examinar una curva y júntalos para volver a ver más recorrido. El gesto también funciona en el Estudio de mapas. Sin posiciones, el reproductor muestra las curvas disponibles. Elige **Gráficas → Ver tabla** para inspeccionar la muestra más cercana. Los cortes de la línea indican que faltan muestras.
+![Página del vuelo de ejemplo en 03:14, con el mapa del recorrido, las lecturas y las gráficas](img/app/flight-es.webp)
 
-Si la sesión termina con vídeo, el reproductor conserva la última imagen y sigue ofreciendo subtítulos para esa pista. Un hueco o un tramo final con solo telemetría se muestra sin imagen. Los tiempos se redondean al milisegundo.
+## Un reloj para todo
 
-![Gráficas con un cursor común para altitud, batería y antigüedad de la telemetría del ejemplo](img/grafito/charts.webp)
+Reproduce con el botón o con **Espacio**. **←** y **→** mueven un segundo; con **Mayús**, diez. Cambia la velocidad entre 0,5× y 4×. Arrastrar la barra, o pulsar una gráfica o un suceso, lleva vídeo, mapa y lecturas a ese momento y pausa.
 
-### Ir a un instante exacto
+Para ir a un instante exacto, pulsa el reloj, escribe segundos (`11`), `00:11,125` o `1:02:03,004` y pulsa **Intro**. Vale coma o punto. **Esc** te deja donde estabas. El tiempo cuenta desde el inicio del vuelo, no de cada vídeo.
 
-En **Reproductor**, pulsa **Ir a** junto a la barra. Escribe segundos (`11`), minutos y segundos (`00:11,125`) u horas, minutos y segundos (`1:02:03,004`). Se admite coma o punto decimal. Confirma con **Intro** o **Ir**. **Escape** o **Cancelar** conserva la posición anterior. Al abrir el reloj se pausa la reproducción.
+**Esc** en la página vuelve a la lista.
 
-Usa el tiempo transcurrido desde el inicio de la sesión. Si el segundo vídeo empieza a los 15 s y escribes `18`, su contador marcará 3 s. Al pulsar la descripción de un corte vas al centro del intervalo. Para comprobar otra lectura dentro del corte, introduce el instante exacto en el reloj.
+## Vídeo y mapa
+
+- Si están las dos versiones, elige **Limpia** o **Con datos**.
+- En un tramo sin vídeo leerás **En este momento no hay vídeo**. Con el dron en el aire no se reproduce vídeo.
+- El mapa dibuja el recorrido y marca el despegue, el dron y las fotos. Tiene **Ver la altura en 3D**, **Centrar en el dron** y **Ver todo el recorrido**.
+- Un vuelo sin GPS no tiene mapa, y uno sin vídeo deja ese sitio al mapa.
+
+## Lecturas, gráficas y huecos
+
+Encima de la barra ves la altura, la velocidad, la batería, los satélites y el retraso (tiempo desde la última telemetría) de ese instante. Debajo, la gráfica de altura y otra de batería, enlace o velocidad; en una ventana pequeña, una sola. **Ver los valores** enseña las lecturas en números, y al pulsar una fila vas a ella. Un vuelo muy largo muestra una lectura de cada varias.
+
+Un corte en una línea o en el recorrido significa que no hay lecturas. Los datos de más de un segundo de antigüedad quedan fuera del recorrido, las gráficas y los máximos. Un hueco por sí solo no demuestra un fallo de radio ni mide el retardo de la cámara.
+
+## Sucesos, fotos y datos
+
+- **Qué pasó:** **Sin vídeo en este intervalo**, **Intervalo sin telemetría**, **Telemetría con más de 1 s de antigüedad** y **El grabador notificó fotogramas descartados**. Pulsa uno para ir allí.
+- **Fotos:** las fotos y avistamientos del vuelo. Al abrir una puedes **Ir a este momento** o **Abrir el archivo**.
+- **Datos:** duración, distancia, altura y velocidad máximas, batería mínima y qué tramo cubre cada vídeo. **Hora estimada** significa que el vídeo se colocó con el reloj del archivo; **Incompleto**, que le falta una parte.
+
+## Llevarse el vuelo
+
+Pulsa **Llevarse el vuelo**.
+
+| Qué | Qué lleva |
+|---|---|
+| **Informe PDF y recorrido GeoJSON** | Fecha y **posiciones**. Pulsa **Crear el informe**; se guarda en `reports/`, en la carpeta de vuelos. También se crea solo al terminar una sesión registrada. El PDF sale en el idioma de la aplicación (en ruso y chino, en inglés). El GeoJSON guarda primero la longitud. |
+| **Resumen JSON** | Tiempos relativos, hasta 10 000 sucesos y, **Con las lecturas**, altura, velocidad y batería una vez por segundo. Sin posiciones, fecha ni nombres. No se puede volver a abrir como vuelo. |
+| **Subtítulos SRT** | Altura, velocidad, batería y retraso sobre un vídeo, **Limpia** o **Con datos**, con el reloj de ese vídeo. Sin posiciones. |
+| **Los archivos** | Los vídeos originales y su carpeta. |
 
 ### Guardar un JSON o SRT nuevo
 
-**Reproductor → Exportar** siempre crea un archivo nuevo. Si el sistema devuelve un nombre sin extensión, Cometa añade `.json` o `.srt`. Los archivos existentes se conservan aunque el sistema añada la extensión o confirmes **Reemplazar**. Si el nombre ya existe, vuelve a pulsar **Exportar** y elige otro nombre. El PDF y el GeoJSON se guardan en una carpeta de informes separada.
+**Guardar como…** y los botones de SRT crean siempre un archivo nuevo. Cometa no sobrescribe ninguno, aunque el diálogo te pregunte si quieres reemplazarlo: elige otro nombre. Añade `.json` o `.srt` si falta.
 
-Cancelar deja el destino intacto. Si cambias de vuelo con el diálogo de guardado abierto, ciérralo antes de exportar el nuevo vuelo. Cometa descarta la elección anterior aunque pulses Guardar. Al salir, Cometa recoge la elección ya confirmada del vuelo actual y espera a que terminen las escrituras iniciadas. Si el diálogo sigue abierto, se cierra sin guardar.
+Si lees **Los datos del vuelo han cambiado. Vuelve a abrir la sesión.**, espera a que termine la copia o la grabación y abre el vuelo otra vez. No se ha creado ningún archivo.
 
-**Si han cambiado los datos del vuelo**, espera a que termine la copia o grabación, actualiza el historial y vuelve a abrir el vuelo. Si usas un CSV externo, ábrelo de nuevo. Revisa la cronología antes de repetir la exportación. Cometa compara el contenido del CSV o diario y de la telemetría de los vídeos (`timeline.jsonl`) con los datos que cargó. Para el JSON revisa todos los clips asociados. Para el SRT revisa el clip seleccionado. Si falla la comprobación, no crea el archivo.
+Revisa lo que compartas: los vídeos, las fotos, el PDF y el GeoJSON pueden revelar dónde estabas. Si la carpeta se sincroniza con la nube, lo que guardes en ella se sube.
 
-La carpeta que elijas podría sincronizarse con otro dispositivo. El SRT incluye telemetría.
+## Recuperar un vídeo interrumpido
 
-### Recuperar una conversión interrumpida
+Para una grabación original `.hevc` que se cortó:
 
-Desconecta el dron y la capturadora. En **F7 → Ajustes → Vídeo → Recuperar MP4**, elige una grabación `.hevc` de Cometa que ya esté cerrada. Se guarda `nombre.recovered.mp4` junto al original. Se conservan el HEVC, el MP4 anterior y los archivos parciales. Si ya hay una copia recuperada y quieres generar otra, duplica primero el HEVC con otro nombre.
+1. Desconecta el dron y la capturadora.
+2. En **Vuelos**, abre **Registro y recuperación** y pulsa **Recuperar un vídeo…**
+3. Elige el `.hevc`. Cometa crea `nombre.recovered.mp4` al lado, a 30 fps, y no toca el original.
 
-La recuperación guarda el flujo original en un MP4 a 30 fps. No repone fotogramas perdidos, reconstruye la telemetría ni repara imágenes dañadas. Un cierre forzado puede dejar un archivo temporal terminado en `.mp4.part`. Reintenta la conversión desde el HEVC original.
+No repone fotogramas perdidos, telemetría ni imágenes dañadas. Si ya hay una copia recuperada, se conserva: copia el HEVC con otro nombre para hacer otra.
 
-### Copias en distintas unidades
+## Grabaciones antiguas
 
-Al abrir una copia de un CSV desde otra carpeta, Historial conserva las dos entradas. El nombre de la carpeta junto a cada copia permite identificar la que contiene las fotos y grabaciones originales. Si ambas carpetas se llaman igual, se distinguen con un número. Dos CSV idénticos en la misma carpeta siguen compartiendo una entrada.
+Un vídeo se une a un vuelo solo si sus identificadores o su hora coinciden con uno. Si podría ser de dos, aparece por separado, y una foto en ese caso queda fuera de ambos. En los CSV antiguos la referencia de altitud es desconocida; los nuevos añaden `osd_age_ms` y `alt_ref` al final. Con capturadora, solo la telemetría CRSF enlazada puede dar una posición; el GPS, la actitud y la batería caducan por separado. Las horas son las de recepción en este equipo: el retraso dentro de la cámara o la capturadora no se mide.
 
-Cada carpeta tiene su propio informe PDF y GeoJSON. Los informes anteriores se conservan. Si mueves el CSV y vuelves a exportar, se crea un informe nuevo. Para mantener el vídeo disponible, conserva las carpetas `video-*` junto al CSV.
-
-Después de copiar o retirar archivos, pulsa **Actualizar** en Historial. Cometa vuelve a comprobar el vuelo seleccionado y conserva el instante de reproducción si sigue disponible. Si una grabación puede pertenecer a dos vuelos, queda por separado. Genera un informe para ver los enlaces de la selección actualizada.
-
-### Grabaciones antiguas y lecturas ausentes
-
-Un vídeo que empieza antes del diario puede pertenecer a ese vuelo. Cometa comprueba los identificadores a lo largo de la grabación. Si aparecen dos distintos, el vídeo queda por separado en Historial. Un valor de sensor no válido conserva el identificador de esa línea. Si Cometa no puede comprobar los identificadores, mantiene el vídeo por separado. Los vídeos antiguos sin pista de datos o sin identificadores requieren una coincidencia horaria única.
-
-Si cambian los archivos de una grabación independiente mientras consultas el Historial, Cometa puede pedirte que actualices la lista. Pulsa **Actualizar** y vuelve a elegir la grabación. Así, al cambiar de tarjeta, el vídeo nuevo no hereda la fecha del anterior.
-
-Si el vídeo empieza justo antes que su CSV, el reloj comienza en el primer fotograma reproducible. Si el CSV comienza a los 0,200 s, Gráficas muestra la primera lectura en ese instante y deja vacío el intervalo anterior. En un MP4 independiente, el mapa y las gráficas conservan la última lectura si su hora coincide con la del último fotograma. Si no se puede comprobar, se muestra un hueco.
-
-En una grabación independiente, Mapa y Gráficas dejan un corte cuando Cometa puede confirmar que falta la lectura de un fotograma. Con vídeo de frecuencia variable, dos imágenes pueden estar muy separadas. Un índice incompleto puede impedir que se detecten todos los huecos.
-
-Las muestras de más de un segundo de antigüedad quedan fuera de la ruta, los valores y los extremos de las gráficas. Se puede consultar su antigüedad. Cuando dos sesiones coinciden en la hora de una foto o un avistamiento, el archivo se conserva en su carpeta y se omite en ambas. Puede ocurrir con un CSV y un diario del mismo vuelo sin un identificador común.
-
-En las nuevas grabaciones del Neo, Cometa comprueba tanto la edad del último paquete como la de los datos del dron. Los nuevos CSV añaden `osd_age_ms` y `alt_ref` al final. Los antiguos conservan su formato y leen la altitud con referencia desconocida. Una imagen que llega con más de un segundo de retraso conserva su hora y queda sin lecturas actuales. Con capturadora externa, solo la telemetría CRSF puede aportar una posición. El GPS, la actitud y la batería caducan por separado.
-
-Cometa registra la hora de recepción de cada paquete HDMI en el equipo. El retraso interno de la cámara o la capturadora queda fuera de esa medición. El diario y ambos MP4 comparten un reloj. Si cambia la hora del sistema durante la grabación, las pistas mantienen su sincronización. Cuando el visor se retrasa, se omiten las lecturas que llegaron más de 33 ms después de la imagen. Ese margen corresponde a un ciclo a 30 Hz. Si falta una lectura, el fotograma sigue vinculado a su vuelo.
-
-Un avistamiento automático conserva la hora, la posición y la altura de la imagen elegida, incluso cuando otra mejor la sustituye. Los enlaces a PDF y GeoJSON aparecen tras exportar el vuelo guardado seleccionado. Ambos archivos pueden incluir ubicaciones precisas.
-
-**Si falla el guardado**, cierra el visor que tenga abierto el PDF o las fotos y vuelve a intentarlo. Cometa prepara juntos el informe y el recorrido. Hace lo mismo con cada foto, su miniatura y su ficha. Si la aplicación se cierra durante una sustitución, vuelve a **Misiones → Historial**. Cometa verifica los archivos pendientes de la carpeta de vuelos configurada. Conserva una sustitución completa, termina un primer guardado o restaura el grupo anterior. Si detecta cambios que impiden la recuperación, conserva la carpeta completa, incluidos los archivos ocultos. Al abrir un CSV externo, los archivos que lo acompañan quedan intactos.
+Si Cometa se cierra mientras sustituye un informe o la ficha de una foto, vuelve a entrar en **Vuelos**: termina o restaura lo pendiente. Si no puede, conserva la carpeta entera, con los archivos ocultos.
 
 ## ¿Por qué puede haber saltos si el grabador MP4 marca cero descartes?
 
-En **Cronología**, **Sin descartes MP4 notificados** indica que el grabador MP4 no notificó pérdidas de pares de fotogramas de las pistas Limpia y HUD. La pérdida de paquetes o un corte de decodificación sí pueden dejar huecos. Cuando está activada, la grabación del flujo HEVC original se guarda por separado.
+El recuento del MP4 solo cubre los fotogramas que tiró el grabador. Los paquetes perdidos o una decodificación interrumpida también dejan huecos. Con vídeo por red, una grabación en pareja recupera hasta siete imágenes recientes que la pantalla se saltó (24 MiB como máximo); en `timeline.jsonl` llevan `recovered_without_snapshot` y ni lecturas ni detecciones.
 
-La grabación doble de vídeo por red puede conservar hasta siete imágenes recientes que el visor se saltó. El búfer reserva hasta 24 MiB contando la imagen actual. Si esta por sí sola supera el límite, solo se conserva esa imagen. El contador de sustituciones del visor puede subir incluso con los dos MP4 completos. Las imágenes recuperadas entre refrescos o al parar conservan su hora. El HUD muestra únicamente la fuente y el tiempo. En `timeline.jsonl` llevan `recovered_without_snapshot` a true y carecen de lecturas y detecciones atribuidas. En la cola del codificador caben ocho imágenes pequeñas o cuatro de más de 3 MiB. Si alguna de las dos colas se llena, aún se pueden perder pares.
+Los contadores de pérdidas de una sesión de vídeo por red están en el texto de diagnóstico. Antes de desconectar, abre **Ajustes › Registro** (**F3**), pulsa **Copiar** o **Guardar** y busca la línea `hevc_session`:
 
-**Durante una sesión de vídeo por red**, abre **F7 → Ajustes → Vídeo → Vídeo y grabación**. **Descartes HEVC en esta sesión** aparece al recibir paquetes de vídeo. La demo y las capturadoras externas carecen de estos contadores. Antes de desconectar, usa **F3 → Registro → COPIAR** o **GUARDAR** para conservar la línea `hevc_session`.
+| Campo | Qué cuenta |
+|---|---|
+| `original_rec_drops` | Bloques HEVC perdidos al llenarse la cola de escritura del archivo original. |
+| `queue_drops` | Bloques descartados al llenarse la cola del decodificador. |
+| `skipped_until_irap` | Imágenes omitidas esperando una referencia. |
+| `replaced_before_ui` | Imágenes decodificadas sustituidas antes de que la pantalla las leyera. |
+| `corrupt` | Imágenes dañadas. |
+| `frames_gpu` | Imágenes traídas desde la GPU. |
 
-| En pantalla | Campo del diagnóstico | Qué cuenta |
-|---|---|---|
-| Grabación original | `original_rec_drops` | Bloques HEVC descartados al llenarse la cola de escritura del archivo original. |
-| Cola de vídeo | `queue_drops` | Bloques descartados al llenarse la cola del decodificador. |
-| En espera de referencia | `skipped_until_irap` | Imágenes omitidas mientras el decodificador esperaba una nueva referencia. |
-| Sustituidos antes de mostrar | `replaced_before_ui` | Imágenes decodificadas que otras más recientes sustituyeron antes de que el visor las leyera. |
-
-Los contadores acumulan datos de toda la sesión. Evita sumarlos porque un bloque puede contener varias imágenes. La misma línea incluye `corrupt` para las imágenes dañadas y `frames_gpu` para las imágenes transferidas desde la GPU y convertidas a RGB.
-
-**Tras la grabación**, el campo `review.dropped_pairs` del JSON suma el mínimo conocido de pares MP4 descartados en los clips con contador. El valor `null` indica que ningún clip aportó el dato. Cada evento `recorder_drop` marca el fotograma guardado que notificó un aumento. Se desconoce lo ocurrido tras la última fila guardada.
+Son totales de la sesión. No los sumes: un bloque puede contener varias imágenes. En el resumen JSON, `review.dropped_pairs` es el mínimo conocido de descartes del MP4; `null` indica que ningún vídeo tenía contador.
 
 ## Prueba sin hardware
 
-Descarga [oaks.csv](examples/oaks.csv?raw=true) y ábrelo en **F4 → Historial → Abrir CSV…**. Esta sesión simulada solo contiene telemetría. Selecciona **03:14** en Gráficas. Deberías ver **26,8 m**, **74 %** de batería y **74 ms** de antigüedad de telemetría. Pulsa Mapa → Centrar y vuelve a Gráficas en el mismo instante.
+Descarga [oaks.csv](examples/oaks.csv?raw=true), elige **Abrir CSV…** y ve a `03:14`: 26,8 m, 74 % de batería, 74 ms de retraso. Es un vuelo simulado, solo con telemetría.
 
-Ejecuta el [generador de vídeo de ejemplo](../scripts/replay-fixture.py) desde la raíz del repositorio. Requiere Python 3, FFmpeg con `libx264` y una carpeta nueva. En Windows usa `py -3` en lugar de `python3`. En Mac, el generador necesita una instalación aparte de FFmpeg con `libx264`. La copia incluida en `Cometa.app` reproduce los ejemplos pero carece de ese codificador.
+Para un ejemplo con vídeo, ejecuta el [generador](../scripts/replay-fixture.py) desde la raíz del repositorio. Necesita Python 3, FFmpeg con `libx264` (la copia incluida en `Cometa.app` no tiene ese codificador) y una carpeta nueva. En Windows usa `py -3`.
 
 ```sh
 python3 scripts/replay-fixture.py review-demo
 ```
 
-Abre `review-demo/test flight.csv`. La sesión dura 25 segundos y carece de GPS.
+Abre `review-demo/test flight.csv`. Dura 25 segundos y no tiene GPS.
 
 | Acción | Resultado esperado |
 |---|---|
-| En el segundo 5, cambia de Limpia a HUD. | Franja roja arriba. HUD añade una franja blanca abajo. |
-| En Cronología, pulsa la descripción del corte de vídeo. | El cursor salta a 12,5 s. Sigue habiendo telemetría sin vídeo. |
-| Guarda el JSON sin marcar la casilla de lecturas. | Un evento `no_video` entre 10 y 15 s. No aparece el campo `readings`. |
-| Ve al segundo 18 y exporta el SRT. | Franja azul. El segundo 18 de la sesión es el segundo 3 del MP4 02. |
-| Vuelve a exportar al mismo SRT y luego prueba con otro nombre. | El original queda intacto. Con el nombre nuevo se crea un segundo archivo. |
+| En el segundo 5, cambia de **Limpia** a **Con datos**. | Franja roja arriba. La segunda añade una franja blanca abajo. |
+| En **Qué pasó**, pulsa **Sin vídeo en este intervalo**. | El cursor va al centro del corte, 12,5 s. La telemetría sigue. |
+| Apaga **Con las lecturas** y guarda el JSON. | Un evento `no_video` entre 10 y 15 s, sin el campo `readings`. |
+| Ve al segundo 18 y guarda el SRT de **Vídeo 2**. | Franja azul. El segundo 18 del vuelo es el segundo 3 de ese vídeo. |
+| Guarda otra vez con el mismo nombre y luego con otro. | El primero queda intacto; con el nombre nuevo se crea un segundo archivo. |
 
 ### Ejecutar la prueba automática
 
-Después de `cargo test --workspace --locked`, ejecuta `python3 -X utf8 -B scripts/verify_flight_review.py`.
-Necesitas FFmpeg con libx264 y libx265, además de FFprobe. La prueba genera un vuelo temporal,
-comprueba ambas pistas de vídeo, el corte, la privacidad de los informes y los subtítulos,
-y compara los fotogramas antes y después de recuperar el HEVC. También comprueba los saltos hacia atrás
-en HEVC y H.264 fragmentado contra la reproducción continua y las marcas de FFprobe.
-Al terminar borra los archivos de prueba.
-Usa `--seconds 300` para recorrer el corte a velocidad normal en diez ciclos de reproducción.
+Después de `cargo test --workspace --locked`, ejecuta `python3 -X utf8 -B scripts/verify_flight_review.py`. Necesita FFmpeg con libx264 y libx265, además de FFprobe. Genera un vuelo temporal, comprueba las dos pistas de vídeo, el corte, la privacidad de lo exportado y la recuperación del HEVC, y borra los archivos. `--seconds 300` alarga la reproducción.

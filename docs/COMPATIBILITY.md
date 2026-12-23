@@ -2,35 +2,35 @@
 
 [English README](../README.md) · [Castellano](DRIVERS.md#estado-de-un-vistazo)
 
-Cometa uses separate drivers for different flight controllers and links. Hardware, firmware and the selected connection affect which features are available. See the [Mac guide](macos.md#check-the-connection-on-the-ground) for the checks still pending on macOS.
+Choose your aircraft under **Type of drone** on the **Connection** page. What works depends on the hardware, the firmware and the link. See the [Mac guide](macos.md) for the checks still pending on macOS.
 
-The hardware checks below describe previous ground tests. Cometa 1.13.4 includes simulator exercises for Autopilot and a dummy broadcast rehearsal. Those exercises do not control an aircraft or open a socket. A consented RTMP publish, if you arm it, stays on `127.0.0.1` and is not cleared for flight. This version still needs hardware checks with a physical gamepad and the Legion Go touchscreen, including two-finger map zoom.
+The hardware checks below are earlier ground tests. **The current interface has not been flown.** MAVLink, streaming and the USB bench have only been tried against simulated equipment, and the interface has not been checked with a physical controller, a touchscreen, a Legion Go or a real Windows machine.
 
 ## Compatible and hardware-tested
 
 | Aircraft | Connection | Checked with hardware |
 |---|---|---|
-| **DJI Neo (first generation)** | Bluetooth pairing with Wi-Fi and UDP for the session | Ground checks cover the connection, live HEVC video, telemetry, photos and recording. Cometa's airborne failsafes still need validation. |
+| **DJI Neo (first generation)** | Bluetooth pairing, then Wi-Fi and UDP | Ground checks of the connection, live HEVC video, telemetry, photos and recording. Airborne failsafes still need validation. |
 
-Validation covers the first-generation model and the functions listed above. See the [preflight and safety guide](en/first-session.md) for test limits. A DJI **RC-N3** controller paired to the Neo takes over the aircraft link; Cometa connects to the drone over Bluetooth and its own Wi-Fi access point, so it cannot see a Neo linked to the RC-N3. Disconnect the RC-N3 and power-cycle the drone before connecting with Cometa.
+Validation covers only this model and these functions. See [first session and safety](en/first-session.md). A Neo linked to a DJI **RC-N3** controller cannot be reached by Cometa: disconnect the RC-N3 and power-cycle the drone.
 
 ## Compatibility in development
 
 | Ecosystem | Intended link | State |
 |---|---|---|
-| **Betaflight FPV**, including BETAFPV models running Betaflight | MSP over serial USB | **F1 → Betaflight** opens the [read-only USB bench](en/bench.md). The flight driver is tested in simulation only. |
-| **MAVLink**, targeting ArduPilot and PX4, including a DroneBridge profile | UDP | **F1 → MAVLink** offers experimental telemetry and mission upload. Leaving SAFE needs a DroneBridge preset (`udpout:<ip>:14550`) or SITL, live vehicle telemetry, the outbound whitelist and 0.25 s of neutral sticks. A lost link returns to SAFE. Tests use a simulated vehicle. The geofence upload is not in 1.13.4. Not validated in flight. |
+| **Betaflight**, including BETAFPV models that run it | MSP over USB | **Connection › Betaflight** opens the [read-only USB bench](en/bench.md). Flying over MSP is not available; that driver is only tested in simulation. |
+| **MAVLink** (ArduPilot, PX4, DroneBridge) | UDP | Experimental telemetry, control and mission upload. Control needs a DroneBridge address (`udpout:<ip>:14550`) or SITL (`udpin:…`) and live vehicle telemetry. Tested with a simulated vehicle only. The geofence is not uploaded. Not validated in flight. |
 
-BETAFPV is a manufacturer and Betaflight is flight-controller firmware. The [BETAFPV Air65 Racing firmware page](https://support.betafpv.com/hc/en-us/articles/32980449219865-CLI-and-Firmware-for-Air65-Racing) is one example of a model using Betaflight. Cometa has yet to validate this aircraft or other individual Betaflight models.
+BETAFPV is a manufacturer and Betaflight is flight-controller firmware. The [Air65 Racing](https://support.betafpv.com/hc/en-us/articles/32980449219865-CLI-and-Firmware-for-Air65-Racing) is one example of a model using it. Cometa has not validated that aircraft or other individual Betaflight models.
 
 ## Experimental links and video inputs
 
-The [field guide](field-preview.md#two-independent-connections) describes a dedicated **Meteor75 Pro P1** profile for the P1 HD VRX Standard, an HDMI capture device and an independent CRSF radio interface. The **Equipment** picker and **Lab** check device names, telemetry, controller input and frame timing separately. The radio chain (Micro TX 1 W over Direct USB, ExpressLRS 4.x, Meteor75 Pro P1) was bench-tested with props off on 2026-12-18; the full chain is not validated in flight. The following table distinguishes preview features from the current release.
+The [field guide](field-preview.md) describes a **Meteor75 Pro P1** setup with the P1 HD VRX, an HDMI capture card and a separate CRSF radio. All of it is under **Connection › BETAFPV**.
 
-| Input | What's available |
+| Input | What is available |
 |---|---|
-| **ExpressLRS / CRSF** | Bench-tested with props off on 2026-12-18 (link, telemetry, arming); not validated in flight. Since 0.8.0, the radio always starts in safe mode. Changing control state requires explicit confirmation. There is no automatic takeoff, landing or RTH. |
-| **External UVC capture** | Sources exposed by the operating system can feed the HUD, Vision and photos. Since 0.8.0, dual MP4 recording uses the displayed frames. Individual adapters and end-to-end delay remain unverified. |
-| **Demo mode** | Choose **Fly in simulator** on the home screen without an aircraft. Press **F9** to exit. |
+| **ExpressLRS / CRSF** | Bench-tested with props off on 2026-12-18 with a Micro TX 1 W, ExpressLRS 4.x and a Meteor75 Pro P1 (link, telemetry, arming). Not validated in flight. Control is off until you confirm it. There is no automatic take-off, landing or return home. |
+| **HDMI capture card** | Picture in the cockpit, photos, Vision and recording. Individual adapters and end-to-end delay are unverified. Fly with the goggles, not with this picture. |
+| **Simulator** | **Connection › Simulator › Fly**, or **F9**. No aircraft needed. |
 
 [Driver internals in Spanish](DRIVERS.md) · [Simulated tests](SITL.md) · [Installation](en/install.md)

@@ -1,50 +1,65 @@
-# Zonas UAS de ENAIRE
+# Zonas de vuelo de ENAIRE
 
-**Cometa 1.13.4.** La capa es una caché local de las zonas geográficas publicadas. Cometa no es el visor oficial de ENAIRE y no autoriza el vuelo. [English](#english).
+[English](#english)
 
-## Cuatro estados
+Cometa guarda una copia local de las zonas geográficas para drones que publica ENAIRE. **No es el visor oficial de ENAIRE ni autoriza ningún vuelo.** Mira siempre [ENAIRE Drones](https://drones.enaire.es/) y la normativa vigente.
 
-La evaluación solo usa estos cuatro estados, traducidos en los siete idiomas:
+## Descargar y ver las zonas
 
-| En la interfaz | Qué significa |
+1. En **Ajustes › Espacio aéreo**, pulsa **Descargar las zonas** (después, **Actualizar**). La pantalla dice de cuándo son; con más de 30 días conviene actualizarlas.
+2. Activa **Mostrar las zonas en el mapa** y elige **Zonas aeronáuticas**, **Zonas urbanas** y **Zonas de infraestructuras**.
+3. En [Mapas](mapas.md), toca un punto para ver sus zonas, sus alturas y, en **Qué pide y a quién**, el aviso y el contacto. La cabina muestra además el estado junto al viento.
+
+**Abrir** en **Visor oficial** lleva a ENAIRE Drones en el navegador.
+
+## Qué dice Cometa
+
+| Texto | Qué significa |
 |---|---|
-| **Sin comprobar** / Not checked | No hay capa, falta una tesela o no se pudo evaluar. |
-| **Revisar** / Review | Hay que mirar la zona antes de decidir. |
-| **Zona publicada** / Published zone | El tramo toca una zona de la capa cargada. |
-| **Capa incompleta** / Incomplete layer | La capa no basta para evaluar ese tramo. |
+| **Zona sin comprobar** / **Sin comprobar** | No hay datos, no hay posición o falta el relieve para comparar alturas |
+| **Revisa la zona** | Hay que mirarlo antes de decidir |
+| **Zona publicada** | La posición o la ruta entra en una zona de los datos descargados |
+| **Capa incompleta** | Los datos no bastan para evaluarlo |
+| **Sin zonas en estos datos** | En ese punto del mapa no figura ninguna |
 
-Ninguno significa «fuera», «libre» o «seguro». No hay un quinto estado verde. Un horario que no se puede leer se trata como zona activa. La propiedad intelectual de una zona no se pinta en rojo ni bloquea el mapa.
+Ninguno significa libre, fuera ni seguro, y no hay un estado verde. Un horario que no se puede leer se trata como zona activa. El borde de una zona cuenta como dentro.
 
-Abre siempre el [visor oficial de ENAIRE](https://drones.enaire.es/) y la normativa vigente. La tarjeta de la zona y la ficha sobre el vídeo (arriba a la derecha, con la imagen en directo) repiten el estado; no sustituyen esa consulta. El texto largo del aviso sale al pasar el cursor.
+Para comparar alturas sobre el terreno con alturas sobre el mar hace falta el relieve del sitio, que se guarda en [Mapas › Descargar](mapas.md#descargar). Tiene una incertidumbre vertical de unos 16 m.
 
-## Geometría y relieve
+## Al subir una ruta
 
-Se conserva el anillo original, aparte del anillo simplificado que se pinta. Entran `Polygon`, `MultiPolygon`, colecciones y agujeros. El borde cuenta como dentro. El ZIP se comprueba por tamaño y CRC-32, y el host de la capa es el de ENAIRE.
+El resumen previo a **Subir al dron** muestra el estado de las zonas y la antigüedad de los datos, y siempre pide confirmación. Los pasos están en [Mapas](mapas.md#subir-al-dron). Cometa no carga las zonas en el vehículo como geovalla: la evaluación se hace solo en tu equipo.
 
-El relieve opcional es Terrarium (EGM96, no el elipsoide WGS84), de zoom 9 a 12, unos 19 m por píxel en el zoom 12, con una incertidumbre vertical de unos 16 m. Si el recuadro todavía no está en la caché, la interfaz avisa: «El recuadro de terreno sale hacia AWS.» Sin tesela, el estado sigue siendo **Sin comprobar**. El perfil es orientativo.
-
-## Subir una misión
-
-Los cuatro estados piden una confirmación explícita. No hay un atajo. La misma puerta vale en la interfaz y en el driver: sesión MAVLink viva, vehículo desarmado, en STANDBY y en tierra. La subida no arma, no despega y no cambia el modo de vuelo.
-
-Un sello junta los puntos, la capa, el relieve y el datum. Si mueves un punto, el sello deja de valer y hay que volver a evaluar. `MAV_FRAME_GLOBAL_RELATIVE_ALT` no se compara con una altura AMSL sin datum.
-
-## Valla
-
-La valla MAVLink (`mission_type` 1) no entra en la 1.13.4. Este binario no puede escribir ese campo, y no hay una relectura en SITL de ArduPilot y PX4 que la justifique. No uses la evaluación local como si el vehículo hubiera recibido una geocerca.
-
-Los polígonos de ENAIRE no se exportan al GeoJSON ni al informe.
+Los polígonos de ENAIRE no se copian a las exportaciones de vuelos ni al informe.
 
 ## English
 
-The layer is a local cache of published geographical zones. Cometa is not the official ENAIRE viewer and does not clear a flight. Open [drones.enaire.es](https://drones.enaire.es/) and the current rules.
+Cometa keeps a local copy of the drone geographical zones that ENAIRE publishes. **It is not the official ENAIRE viewer and it does not clear any flight.** Always check [ENAIRE Drones](https://drones.enaire.es/) and the current rules.
 
-Assessment has four states, in all seven interface languages: **Not checked**, **Review**, **Published zone** and **Incomplete layer**. None of them means clear, outside or safe. There is no green fifth state. An unreadable schedule is treated as active. A cabin chip repeats the state.
+## Download and see the zones
 
-The original ring is stored separately from the simplified ring used for drawing. Polygons, multipolygons, collections and holes are kept. The border counts as inside. The ZIP is checked for size and CRC-32.
+1. In **Settings › Airspace**, press **Download the zones** (later, **Update**). The screen says how old they are; after 30 days, update them.
+2. Turn on **Show zones on the map** and choose **Aeronautical zones**, **Urban zones** and **Infrastructure zones**.
+3. In [Maps](mapas.md#english), tap a point to see its zones, their heights and, under **What it requires and who to ask**, the notice and contact. The cockpit also shows the state next to the wind.
 
-Optional terrain is Mapzen Terrarium on EGM96, zoom 9–12, about 19 m per pixel at zoom 12, with about 16 m of vertical uncertainty. If the box is not cached, the interface says the terrain box is sent to AWS. A missing tile stays **Not checked**. The profile is indicative.
+**Open** under **Official viewer** opens ENAIRE Drones in your browser.
 
-All four states require an explicit confirmation before a mission upload. The same gate applies in the UI and the driver: a live MAVLink session, disarmed, STANDBY, and on the ground. The upload does not arm, take off or change the flight mode. A seal covers the points, the layer, the terrain and the datum. Moving a point breaks the seal. Relative-altitude frames are not compared with AMSL without a datum.
+## What Cometa says
 
-The MAVLink geofence (`mission_type` 1) is out of 1.13.4. This build cannot encode that field, and there is no ArduPilot/PX4 SITL read-back to justify a partial upload. Do not treat the local assessment as a fence on the vehicle. ENAIRE polygons are not written to GeoJSON or the flight report.
+| Text | Meaning |
+|---|---|
+| **Area not checked** / **Not checked** | No data, no position, or no relief to compare heights |
+| **Check the area** | Look into it before you decide |
+| **Published zone** | The position or the route enters a zone in the downloaded data |
+| **Incomplete layer** | The data are not enough to assess it |
+| **No zones in this data** | None is listed at that point of the map |
+
+None of them means clear, outside or safe, and there is no green state. A schedule that cannot be read is treated as active. The edge of a zone counts as inside.
+
+Comparing heights above ground with heights above sea level needs the relief of the place, saved in [Maps › Download](mapas.md#download). It has about 16 m of vertical uncertainty.
+
+## When uploading a route
+
+The summary before **Upload to drone** shows the zone state and the age of the data, and always asks you to confirm. The steps are in [Maps](mapas.md#upload-to-the-drone). Cometa does not load the zones onto the vehicle as a geofence: the assessment happens on your computer only.
+
+ENAIRE polygons are not copied into flight exports or the report.

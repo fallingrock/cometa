@@ -1,22 +1,14 @@
 # Cometa documentation
 
-[Back to Cometa](../../README.md) · [Guías en castellano](../../README.es.md#documentación)
+- [Install](install.md): download, verify, update and keep your data.
+- [Using Cometa](use.md): connection, cockpit, settings, keys, controller, recording and data.
+- [Before you fly](first-session.md): checks and limits.
+- [USB bench](bench.md): Betaflight without flying.
+- [macOS](../macos.md): installation, permissions, hardware and builds.
+- [Drone compatibility](../COMPATIBILITY.md): what works and what has been tested.
 
-## Get started
+Guides in both languages: [field guide](../field-preview.md), [flight review](../flight-review.md), [maps](../mapas.md), [Autopilot](../autopilot.md), [vision](../vision.md) (a summary), [models](../MODELOS.md), [streaming](../EMISION.md), [voice](../VOZ.md), [ADS-B](../ADSB.md), [ENAIRE](../ENAIRE.md) and [logs](../LOGS.md). The other topic guides in [docs](..) are in Spanish.
 
-- [Install and update](install.md) covers Windows Setup, portable Windows and the [notarized Mac app](../macos.md).
-- [Drone compatibility](../COMPATIBILITY.md) lists hardware-tested and experimental connections.
-- [First session and safety](first-session.md) explains demo mode, safe startup and the scope of the failsafe bench.
-- [Using Cometa 1.13.4](use.md) covers the flight deck, controls, recordings, experimental Vision and troubleshooting. Some screenshots show the Spanish interface.
-- [Logs](../LOGS.md), [models and licenses](../MODELOS.md), [ADS-B](../ADSB.md), [ENAIRE zones](../ENAIRE.md) and [loopback broadcast](../EMISION.md) describe the 1.13.4 limits. Local voice on F12 works on the ground and in the demo with an optional model outside the installer; it stays disabled in flight. [Voice](../VOZ.md).
-- [Try the simulator](use.md#try-the-simulator) explains the Autopilot example and local broadcast rehearsal.
-- [Field guide](../field-preview.md) covers the model store, offline maps, the HUD and dual recording.
-- [Review a recorded flight](../flight-review.md) explains the timeline, subtitle export, JSON summaries and HEVC recovery.
-- [USB bench](bench.md) is the physical checklist for a Betaflight board over USB: enumeration, state, axes, configuration, blackbox download and re-enumeration, all read-only.
+For help, open a [GitHub issue](https://github.com/josete734/cometa/issues). Read [security](../../SECURITY.md) before sharing logs.
 
-## Development
-
-- [Contributing](../../CONTRIBUTING.md) explains the Rust workspace and local checks.
-- [Architecture](../arquitectura.md), [driver internals](../DRIVERS.md) and [simulated tests](../SITL.md) describe the application and its protocols in Spanish.
-- [Model registry](../MODELO-REGISTRO.md) and [Vision reference](../vision.md) document model signatures, licenses and saved detections in Spanish.
-- [Release history](../../CHANGELOG.md) and [third-party notices](../../THIRD-PARTY.md) track versions and licenses.
+Runtime resources in [examples](../examples) and [model notices](../model-notices.txt) are retained for the application and its packages.

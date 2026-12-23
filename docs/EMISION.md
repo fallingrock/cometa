@@ -1,35 +1,93 @@
 # Emisión
 
-**Cometa 1.13.4.** Hay dos caminos, y no se parecen. [English](#english).
+[English](#english)
 
-## Ensayo en el simulador
+Cometa puede enviar su imagen en vivo por RTMP a **un programa de este mismo equipo**, por ejemplo OBS. Publicarla en YouTube o Twitch lo hace ese programa, no Cometa. Se abre en **Ajustes › Emisión** o con **Mayús+E**.
 
-**Ajustes → Emisión** o **Mayús+E** sigue siendo un ensayo local. Con un destino de prueba en `.example` no se abre un socket, no se contacta un servidor y no sale vídeo. REC es la grabación local y no depende de ese ensayo. La guía de ese formulario está en [Autopilot y emisión de prueba](grafito-salida.md).
+![Ajustes, Emisión: vista previa, destino, clave, tamaño y calidad](img/app/stream-es.webp)
 
-## Publicación real
+## Antes de empezar
 
-La única publicación que abre un socket es RTMP hacia **`127.0.0.1`**, y solo con tu consentimiento. La URL no puede llevar usuario, clave, consulta ni otro host. RTMPS, WHIP y SRT se rechazan, también en loopback. Un destino público no se abre.
+- Hace falta imagen de un dron o una capturadora, y estar en tierra. **En vuelo no se emite**; si despegas, la emisión se para.
+- Un BETAFPV que está transmitiendo por ELRS cuenta como en vuelo, aunque esté en la mesa.
+- Con el simulador abierto no se emite: es un ensayo (ver más abajo).
 
-La clave permanece en memoria. No va en la línea de comandos, ni en el registro, ni en `settings.json`. Si un ajuste antiguo todavía guardaba una clave o un `key=` en una URL, Cometa la quita al arrancar y no la vuelve a escribir.
+## Emitir a OBS
 
-El publicador tiene estados: en reposo, preparando, emitiendo, corte, reintentando, error y terminado. Hay métricas y reintentos. El vídeo se ajusta en el hilo del codificador al tamaño de la emisión, conservando la proporción y con bandas negras si hace falta; las marcas de tiempo siguen el reloj, de modo que los fotogramas saltados dejan un hueco y no aceleran la imagen. Las métricas cuentan los fotogramas descartados (`dropped`, `dropped_invalid`) y el motivo del último (`invalid_frame`, `queue_full` o `queue_busy`). El HUD sobre esa salida es opcional y está apagado por defecto. La grabación no se inicia ni se detiene con la emisión. El proceso no comparte hilo con la captura, la visión ni el mando.
+Cometa se conecta a `127.0.0.1` y el programa tiene que estar esperando. Estos pasos usan la «Fuente multimedia» de OBS, que puede escuchar; no se han probado con OBS en esta versión.
 
-## Qué no está autorizado
+1. Inventa una clave de 4 a 128 letras, números o signos, sin espacios ni tildes, por ejemplo `cometa1234`.
+2. En OBS, añade una «Fuente multimedia» y desmarca «Archivo local».
+3. En «Entrada», escribe `rtmp://127.0.0.1:1935/live/cometa1234` (la dirección, una barra y la clave). En «Formato de entrada», `flv`. En «Opciones de FFmpeg», `listen=1`. Acepta.
+4. En Cometa, deja la **Dirección del programa que recibe** en `rtmp://127.0.0.1:1935/live` y escribe la **Clave de emisión**.
+5. Elige **Tamaño de la imagen** (1080p, 720p o 480p, a 30 imágenes por segundo) y **Calidad** (6, 4, 2,5 o 1,5 Mb/s). Si quieres, activa **Datos del vuelo sobre la imagen**.
+6. Pulsa **Comprobar** y, después, **Empezar a emitir**.
 
-No hay RTMPS público, WHIP, SRT ni YouTube en esta versión. No uses la emisión en vuelo: no hay una medición p95 en la Legion Go con vídeo, visión y emisión a la vez. El arnés de la interfaz puede escribir `pipeline-p95.json` en el equipo donde lo ejecutes y deja `approved_on_legion` en falso hasta que alguien revise una pasada real. Esta nota no inventa esa cifra.
+Cometa muestra **En directo**, el tiempo, lo que envía, las imágenes por segundo y las perdidas. Para terminar, **Parar la emisión** y confirma. **Salir de la pantalla de Emisión también la para.**
 
-Mac no incluye TLS 1.3 ni libsrt en el FFmpeg empaquetado. No se ha recompilado para abrir esos protocolos.
+Otros programas que reciban RTMP en el propio equipo sirven igual: la clave es el nombre del flujo que se publica.
+
+## Ensayar en el simulador
+
+Con el simulador abierto, **Empezar el ensayo** recorre los mismos pasos sin abrir ninguna conexión y sin necesitar clave. Puedes **Simular un corte**, **Reanudar** y **Ver la cabina** mientras sigue.
+
+## Si no conecta
+
+- «No se pudo conectar con el programa que recibe»: ábrelo antes, comprueba la dirección, el puerto y la clave, y pulsa **Comprobar** otra vez. La clave hay que volver a escribirla.
+- **Sin conexión**: se ha cortado y Cometa reintenta. Tras varios intentos, desiste.
+- **No se está enviando**: este equipo no tiene con qué codificar el vídeo.
+- **Imágenes perdidas**: el equipo o el programa que recibe van justos. Baja el tamaño o la calidad.
+
+## Límites
+
+- Solo `rtmp://127.0.0.1`. No se admiten `localhost`, otras direcciones, RTMPS, WHIP ni SRT, ni usuario o clave dentro de la dirección.
+- Sin sonido.
+- La clave se queda en memoria: no va en los ajustes, en el registro ni en la línea de órdenes, y se borra al empezar o al salir de la pantalla.
+- La grabación es aparte: emitir no la inicia ni la para.
+- En esta versión solo se ha probado con equipos simulados. No hay medidas de rendimiento emitiendo a la vez que se usa la visión en una Legion Go.
 
 ## English
 
-**Settings → Broadcast** or **Shift+E** is still a local rehearsal. A dummy `.example` address opens no socket and sends no video. Local recording stays on its own control. See the [rehearsal guide](grafito-salida.md).
+Cometa can send its live picture over RTMP to **a program on this same computer**, such as OBS. Publishing to YouTube or Twitch is done by that program, not by Cometa. Open it in **Settings › Streaming** or with **Shift+E**.
 
-The only publish that opens a socket is RTMP to **`127.0.0.1`**, and only after you consent. The URL cannot carry a user, a key, a query or any other host. RTMPS, WHIP and SRT are refused, including on loopback. A public destination is not opened.
+![Settings, Streaming: preview, destination, key, size and quality](img/app/stream-en.webp)
 
-The stream key stays in memory. It is not placed on the command line, in the log or in `settings.json`. A legacy settings file that still holds a key is scrubbed at startup and the key is not written back.
+## Before you start
 
-Phases are idle, preparing, emitting, cut, retrying, error and finished, with metrics and retries. The encoder thread fits the video to the output size keeping its aspect ratio, with black bars where needed; timestamps follow the clock, so skipped frames leave a gap instead of speeding the picture up. Metrics count dropped frames (`dropped`, `dropped_invalid`) and the latest reason (`invalid_frame`, `queue_full` or `queue_busy`). An optional HUD on that output is off by default. Recording is not started or stopped by the publisher. The publisher does not share a thread with capture, vision or the sticks.
+- You need a picture from a drone or a capture device, on the ground. **No streaming in flight**; if you take off, the stream stops.
+- A BETAFPV that is transmitting over ELRS counts as in flight, even on the table.
+- With the simulator open nothing is streamed: it is a rehearsal (see below).
 
-Public RTMPS, WHIP, SRT and YouTube are not in this version. Do not use publish in flight. There is no Legion Go p95 measurement with video, vision and publish together. The UI harness can write `pipeline-p95.json` on the machine where you run it and leaves `approved_on_legion` false until a real run is reviewed. This note does not invent that number.
+## Stream to OBS
 
-The packaged Mac FFmpeg build does not include TLS 1.3 or libsrt, and it has not been rebuilt to enable those protocols.
+Cometa connects to `127.0.0.1` and the program has to be waiting. These steps use the OBS “Media Source”, which can listen; they have not been tested with OBS in this version.
+
+1. Make up a key of 4 to 128 characters without spaces, for example `cometa1234`.
+2. In OBS, add a “Media Source” and untick “Local File”.
+3. In “Input” type `rtmp://127.0.0.1:1935/live/cometa1234` (the address, a slash and the key). In “Input Format”, `flv`. In “FFmpeg Options”, `listen=1`. Accept.
+4. In Cometa, leave **Address of the receiving program** as `rtmp://127.0.0.1:1935/live` and type the **Stream key**.
+5. Choose **Picture size** (1080p, 720p or 480p, at 30 frames per second) and **Quality** (6, 4, 2.5 or 1.5 Mb/s). Turn on **Flight data on the picture** if you like.
+6. Press **Check**, then **Start streaming**.
+
+Cometa shows **Live**, the time, what it sends, frames per second and frames lost. To end, **Stop streaming** and confirm. **Leaving the Streaming screen also stops it.**
+
+Other programs that receive RTMP on the same computer work the same way: the key is the name of the published stream.
+
+## Rehearse in the simulator
+
+With the simulator open, **Start the rehearsal** goes through the same steps without opening any connection and without needing a key. You can **Simulate a dropout**, **Resume** and **View cockpit** while it goes on.
+
+## If it does not connect
+
+- “Could not connect” message: open the program first, check address, port and key, and press **Check** again. You have to type the key again.
+- **Not connected**: the link dropped and Cometa retries. After several attempts it gives up.
+- **Nothing is being sent**: this computer has nothing to encode the video with.
+- **Frames lost**: the computer or the receiving program cannot keep up. Lower the size or the quality.
+
+## Limits
+
+- Only `rtmp://127.0.0.1`. `localhost`, other addresses, RTMPS, WHIP and SRT are not accepted, nor is a user or key inside the address.
+- No sound.
+- The key stays in memory: it is not written to the settings, the log or the command line, and it is erased when you start or leave the screen.
+- Recording is separate: streaming neither starts nor stops it.
+- In this version it has only been tested with simulated equipment. There are no performance figures for streaming while vision runs on a Legion Go.

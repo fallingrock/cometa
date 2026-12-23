@@ -1,4 +1,4 @@
-/* Keep the landing page's type, colours and controls. */
+/* On top of cometa.css. */
 html { scroll-padding-top: 1.25rem; }
 .cover, .reading {
   display: grid;
@@ -10,20 +10,9 @@ html { scroll-padding-top: 1.25rem; }
   align-items: center;
   padding-block: clamp(2rem, 5vw, 4.5rem);
 }
-.edition {
-  color: var(--tested);
-  font: .85rem var(--mono);
-}
-h1 {
-  margin-top: .8rem;
-  font-size: clamp(2.5rem, 4.6vw, 4rem);
-  line-height: 1.03;
-  letter-spacing: -.046em;
-  text-wrap: balance;
-}
-.lead { font-size: clamp(1rem, 1.55vw, 1.2rem); margin-top: 1.2rem; }
+.lead { margin-top: 1.2rem; }
 figure > a { display: block; cursor: zoom-in; }
-figure img { width: 100%; border: 1px solid var(--rule); border-radius: .35rem; }
+figure img { width: 100%; border: 1px solid var(--rule); }
 figure a:hover img { border-color: var(--accent); }
 .reading {
   grid-template-columns: minmax(16rem, 25%) minmax(0, 48rem);
@@ -38,7 +27,7 @@ figure a:hover img { border-color: var(--accent); }
   padding: 2rem .5rem 1rem;
   overflow: auto;
 }
-.contents h2 { font-size: 1.4rem; letter-spacing: -.035em; }
+.contents h2 { font-size: 1.75rem; }
 .contents label, output {
   color: var(--muted);
   font-size: .9rem;
@@ -50,11 +39,10 @@ input {
   min-height: 44px;
   padding: .5rem .75rem;
   margin-top: .35rem;
-  font: 1rem Inter, system-ui, sans-serif;
+  font: inherit;
   background: var(--panel);
   color: var(--ink);
   border: 1px solid var(--edge);
-  border-radius: .25rem;
 }
 input::placeholder { color: var(--muted); }
 input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -75,38 +63,21 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 kbd {
   display: inline-block;
   background: var(--panel);
-  color: var(--accent);
   border: 1px solid var(--rule);
-  border-radius: .25rem;
   padding: .12em .45em;
   font: .84em/1.35 var(--mono);
   letter-spacing: normal;
   vertical-align: .05em;
 }
-article { color: var(--muted); line-height: 1.65; font-size: 1.06rem; overflow-wrap: anywhere; }
 article section { padding-block: 2.2rem 1.35rem; }
 article section + section { border-top: 1px solid var(--rule); }
-article h2 {
-  font-size: clamp(1.75rem, 3.4vw, 2.6rem);
-  line-height: 1.1;
-  letter-spacing: -.036em;
-  margin-bottom: 1.25rem;
-  text-wrap: balance;
-}
-h2 kbd { font-size: 1rem; vertical-align: middle; }
-article h3 { font-size: 1.35rem; line-height: 1.25; letter-spacing: -.02em; margin: 1.65rem 0 .75rem; }
-article :is(h2, h3, strong, dt) { color: var(--ink); }
+h2 kbd { font-size: 1rem; font-weight: 400; vertical-align: middle; }
 article :target h2 { color: var(--accent); }
 .contents a[aria-current] { color: var(--accent); font-weight: 700; }
-article :is(ul, ol) { padding-left: 1.6em; }
-article li { margin-block: .7em; padding-left: .25em; }
-article li::marker { color: var(--accent); font-family: var(--mono); font-size: .9em; }
 article dt { margin-block: 1.25rem .4rem; font-weight: 700; }
-article :is(p, dl) { margin-block: .9rem; }
+article dl { margin-block: .9rem; }
 article figure { margin-block: 1.65rem; }
-article a { color: var(--accent); text-underline-offset: .2em; }
-article a:hover { color: var(--ink); }
-.note { border-left: 2px solid var(--pending); padding: .25rem 0 .25rem 1rem; }
+.note { border-left: 2px solid var(--flare); padding: .25rem 0 .25rem 1rem; }
 .return { display: inline-flex; align-items: center; min-height: 44px; font-size: .9rem; }
 
 @media (max-width: 880px) {
@@ -122,7 +93,6 @@ article a:hover { color: var(--ink); }
   .contents ul { grid-template-columns: 1fr; }
   .cover .button { width: 100%; }
   article { font-size: 1rem; }
-  article h3 { font-size: 1.2rem; }
 }
 @media print {
   :root {
@@ -133,8 +103,6 @@ article a:hover { color: var(--ink); }
     --muted: #252525;
     --rule: #777;
     --accent: #191919;
-    --tested: #252525;
-    --pending: #555;
   }
   .skip, .site-header, .site-footer, .contents, .return, .actions, .cover figure,
   a[type="image/gif"] { display: none; }

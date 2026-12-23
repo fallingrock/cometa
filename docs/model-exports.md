@@ -1,8 +1,8 @@
 # Optional wildlife models for Cometa
 
-Open **Vision → Model store** and choose **Download** next to MegaDetector V6 MIT or RF-DETR Medium. These two conversions run locally. Neither app installer contains weights. The app pins both files by size and SHA-256. It never loads Python checkpoints. A later model pack needs a matching catalogue update.
+Open **Vision › Models**, pick MegaDetector V6 MIT or RF-DETR Medium and press **Download**. These two conversions run locally. No installer contains weights. The app pins both files by size and SHA-256. It never loads Python checkpoints. A later model pack needs a matching catalogue update.
 
-En **Visión → Tienda de modelos**, pulsa **Descargar** junto al modelo elegido. Cometa ha convertido estos dos modelos a ONNX para que puedas usarlos sin instalar Python. Las descargas son individuales. El código de la aplicación comprueba el tamaño y SHA-256 de cada archivo. Conserva tus archivos anteriores si quieres volver a probar una exportación propia.
+En **Visión › Modelos**, elige MegaDetector V6 MIT o RF-DETR Medium y pulsa **Descargar**. Cometa los ha convertido a ONNX para que no tengas que instalar Python. Cada archivo se comprueba por tamaño y SHA-256.
 
 | [Model pack](https://github.com/josete734/cometa/releases/tag/models-2026.12.2) | Bytes | SHA-256 |
 | --- | ---: | --- |

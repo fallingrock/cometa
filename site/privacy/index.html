@@ -12,7 +12,7 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header frame">
-    <a class="brand" href="../"><img src="../cometa.svg" width="142" height="39" alt="Cometa"></a>
+    <a class="brand" href="../"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 1.5 22.5 12 12 22.5 1.5 12Z" fill="#ff5a2a"/><path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" fill="#000"/></svg>Cometa</a>
     <nav aria-label="Main navigation">
       <a href="../manual/">Manual</a>
       <a href="https://app.cometapp.org/">Cloud panel</a>
@@ -22,7 +22,7 @@
   <main id="main" class="frame">
     <article>
       <h1>Cometa Cloud privacy policy</h1>
-      <p class="media-caption">Last updated: 18 December 2026 · Applies to <a href="https://app.cometapp.org/">app.cometapp.org</a> and the cloud sync option in the Cometa desktop app.</p>
+      <p class="media-caption">Last updated: 23 December 2026 · Applies to <a href="https://app.cometapp.org/">app.cometapp.org</a> and the cloud sync option in the Cometa desktop app.</p>
 
       <h2>What Cometa Cloud is</h2>
       <p>Cometa Cloud is an optional, private, read-only panel for the flights you choose to upload from the Cometa desktop app. It does not control a drone, record video, or change flight settings. The local panel and your local flight folder work without Cometa Cloud.</p>
@@ -31,22 +31,22 @@
       <ul>
         <li><strong>Account:</strong> the name, email address, avatar URL and provider account identifier returned by GitHub or Google when you sign in, plus the date you created the account. If you sign in with both providers using the same verified email address, both identities are linked to the same account.</li>
         <li><strong>Flights and media you sync:</strong> the flight summaries, telemetry details, route, charts, CSV/PDF/GeoJSON files, videos, photos and sightings that the desktop app uploads according to your sync options.</li>
-        <li><strong>Live cabin status:</strong> while the app is open and sync is enabled, the latest battery, link, wind, stage and ENAIRE status overwrite the previous value. It is not kept as a history.</li>
+        <li><strong>Live cabin status:</strong> only if you turn on <strong>Live card</strong>, which has its own switch and starts off. While the app is open it sends the stage, connection method, battery, link, wind and airspace notice, not your position. Each update overwrites the previous one; it is not kept as a history.</li>
         <li><strong>Devices and sessions:</strong> the name of each linked computer, timestamps and hashed access tokens. Raw session and device tokens are never stored on the server.</li>
         <li><strong>Technical logs and abuse counters:</strong> Cloudflare, our hosting provider, processes standard request metadata needed to deliver and protect the service. We keep short-lived rate-limit counters keyed by a SHA-256 hash of your IP address for sign-in and device-linking endpoints; they expire automatically.</li>
       </ul>
 
       <h2>How we use it</h2>
-      <p>We use this data only to operate Cometa Cloud: authenticate your account, show your flights in the read-only panel from any browser, sync your devices and display the live cabin card. We do not sell data, show advertising or use your flights to train models. Each account can read only its own files.</p>
+      <p>We use this data only to operate Cometa Cloud: authenticate your account, show your flights in the read-only panel from any browser, sync your devices and display the live cabin card if you turn it on. We do not sell data, show advertising or use your flights to train models. Each account can read only its own files.</p>
 
       <h2>Where it is stored</h2>
       <p>The service runs on Cloudflare Workers, D1 and R2. The database is created in the European Union and media objects are stored in Cloudflare's Western Europe location. Cloudflare processes the data on our behalf under its terms. Sign-in with GitHub or Google is subject to their own privacy policies.</p>
 
       <h2>Cookies</h2>
-      <p>We use one strictly necessary session cookie (<code>cometa_session</code>) to keep you signed in to the browser panel for up to 30 days. We do not use analytics or advertising cookies. The desktop app stores a private device token in its local configuration folder; you can unlink it anytime from <strong>Settings → System → Cloud panel</strong>.</p>
+      <p>We use a strictly necessary session cookie (<code>cometa_session</code>) to keep you signed in to the browser panel for up to 30 days. Signing in also sets a temporary cookie, valid for 10 minutes, that protects the sign-in. We do not use analytics or advertising cookies. The desktop app stores a private device token in its local configuration folder; you can unlink it anytime from <strong>Settings › Web panel and cloud</strong>.</p>
 
       <h2>Retention and deletion</h2>
-      <p>We keep your account, flights and media until you delete them. You can delete your account and all its stored objects from the cloud panel with <strong>Eliminar cuenta</strong>, by calling <code>DELETE /api/account</code> while signed in, or by emailing us from the address linked to your account. Deleting a flight from your local folder does not currently remove the uploaded copy from the cloud; remove the account or contact us to wipe all synced data. Sessions expire after 30 days; device tokens expire after one year unless revoked earlier. Live cabin status is overwritten on each update.</p>
+      <p>We keep your account, flights and media until you delete them. You can delete your account and all its stored objects from the cloud panel with <strong>Delete account</strong>, by calling <code>DELETE /api/account</code> while signed in, or by emailing us from the address linked to your account. Deleting a flight from your local folder does not currently remove the uploaded copy from the cloud; remove the account or contact us to wipe all synced data. Sessions expire after 30 days; device tokens expire after one year unless revoked earlier. Live cabin status is overwritten on each update.</p>
 
       <h2>Your rights</h2>
       <p>You can access and download your flights from the panel, request a copy of your account data, correct it, or ask us to delete it by contacting <a href="mailto:josea.castillodiez@gmail.com">josea.castillodiez@gmail.com</a>. You may also lodge a complaint with your data protection authority.</p>
@@ -56,7 +56,7 @@
     </article>
   </main>
   <footer class="frame site-footer">
-    <a class="brand" href="../"><img src="../cometa.svg" width="142" height="39" alt="Cometa"></a>
+    <a class="brand" href="../"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 1.5 22.5 12 12 22.5 1.5 12Z" fill="#ff5a2a"/><path d="M12 7.5 16.5 12 12 16.5 7.5 12Z" fill="#000"/></svg>Cometa</a>
     <div><a href="../">Home</a> <a href="../terms/">Terms</a> <a href="https://app.cometapp.org/">Cloud panel</a> <a href="../es/">Español</a></div>
   </footer>
 </body>

@@ -1,16 +1,16 @@
 # Pruebas de integración sin dron
 
+[Drivers](DRIVERS.md) · [Primer vuelo](primer-vuelo.md)
+
 ## Alcance
 
-**F1 → Betaflight** abre el banco USB de solo lectura. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Ninguno de estos dos paneles habilita el pilotaje manual.
+El vehículo simulado de las pruebas de MAVLink intercambia mensajes por UDP local. Comprueban la telemetría, las respuestas a órdenes, la transferencia de misiones en tierra y el cierre de sesión. Con el seguro puesto, el simulador recibe mensajes de presencia, pero ni ejes de mando ni peticiones de armado. Otra prueba comprueba que las peticiones de armado respetan las comprobaciones del autopiloto.
 
-El vehículo simulado de las pruebas de MAVLink intercambia mensajes por UDP local. Las pruebas verifican la telemetría, las respuestas a órdenes, la transferencia de misiones en tierra y el cierre de sesión. En modo SEGURO el simulador debe recibir mensajes de presencia sin recibir ejes de mando ni peticiones de armado. Una prueba independiente comprueba que las peticiones de armado del controlador respeten las comprobaciones del autopiloto.
+El primer mensaje de presencia válido fija dirección IP, puerto, sistema y componente para esa sesión. El componente 68 de DroneBridge no cuenta como vehículo. Los mensajes salientes pasan por una lista blanca. La geocerca no se sube. Las pruebas mezclan emisores locales y respuestas ajenas, simulan una pérdida y comprueban el cierre durante una transferencia. Tras perder la presencia se descartan las muestras y las operaciones pendientes y la sesión vuelve al seguro. Con `udpout`, la estación anuncia su puerto local al destino.
 
-En Cometa 1.13.4, el primer mensaje de presencia válido de un vehículo fija dirección IP, puerto, sistema y componente para esa sesión UDP. El componente 68 de DroneBridge no cuenta como vehículo. Los mensajes salientes pasan por una lista blanca. Sin entrada fiable la sesión vuelve a SEGURO. La valla (`mission_type` 1) no se codifica. Las pruebas mezclan emisores locales, telemetría y respuestas ajenas, simulan una pérdida y comprueban el cierre durante una transferencia. Tras perder la baliza se descartan las muestras y las operaciones pendientes. La sesión mantiene la identidad elegida y vuelve a modo seguro. En `udpout` se usa una baliza de la estación para anunciar el puerto local al destino configurado.
+Este filtro no autentica al emisor. Una respuesta sin identificador de transacción puede ser ambigua si se repite la misma operación. Una transferencia aceptada no demuestra que el vehículo haya ejecutado la misión.
 
-Este filtro no autentica al emisor. Una respuesta clásica sin identificador de transacción puede ser ambigua si se repite la misma operación. Una transferencia aceptada tampoco demuestra que el vehículo haya ejecutado la misión.
-
-Estas pruebas no validan ArduPilot SITL, PX4 ni un autopiloto físico. El banco de CRSF se ejecuta en macOS, Linux y Windows. Consulta los [drivers y límites de cada conexión](DRIVERS.md).
+Nada de esto valida ArduPilot SITL, PX4 ni un autopiloto físico. Las pruebas de CRSF usan un módulo simulado y las del banco USB, una placa simulada y capturas.
 
 ## Ejecución local
 
@@ -20,10 +20,6 @@ cargo test -p cometa-core betaflight
 cargo test -p cometa-core --test integration crsf_sim::
 ```
 
-Para el banco de failsafes del motor del DJI Neo (sin dron, sin Wi-Fi, sin ventana; no tiene relación con MAVLink):
+Los failsafes del motor del DJI Neo tienen su propio banco (`cometa --firefight`), explicado en [primer-vuelo.md](primer-vuelo.md#comprobar-los-failsafes-sin-dron).
 
-```
-cometa --firefight
-```
-
-Corre 5 casos (enlace, batería, mando, vídeo, geocerca) contra el motor real y sale con código 0 si todos pasan, 1 si alguno falla.
+Para probar la conexión a mano con un simulador SITL: **Conexión › MAVLink › Simulador SITL** (`udpin:0.0.0.0:14550`).

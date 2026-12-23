@@ -17,11 +17,7 @@ copy(join(repo, "site"), ".");
 copy(join(repo, "docs", "img"), "img");
 copy(join(repo, "docs", "examples", "oaks.csv"), "examples/oaks.csv");
 copy(join(repo, "crates", "cometa", "assets", "icon.png"), "icon.png");
-copy(join(repo, "crates", "cometa", "assets", "grafito", "Cometa.svg"), "cometa.svg");
 for (const file of [
-  "Inter-Regular.ttf",
-  "Inter-Bold.ttf",
-  "OFL-Inter.txt",
   "Geist-Regular.ttf",
   "Geist-Bold.ttf",
   "GeistMono-Regular.ttf",
@@ -29,5 +25,4 @@ for (const file of [
 ]) {
   copy(join(repo, "crates", "cometa", "assets", "fonts", file), join("fonts", file));
 }
-copy(join(repo, "docs", "img"), "img");
 console.log(`public site ready in ${out}`);

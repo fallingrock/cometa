@@ -1,6 +1,6 @@
 # Registro de modelos
 
-**Cometa 1.13.4** ofrece **12 fichas** en **F2 → Tienda de modelos**. Hay 11 familias con descarga y un total de **21 variantes**. BAMBI requiere una importación local. La detección comienza apagada. Para elegir una variante y probarla, consulta la [guía de Visión](vision.md).
+Cometa ofrece **12 fichas** en **Visión › Modelos**: 11 familias con descarga, con **21 variantes** en total, y BAMBI, que se importa. Cómo elegir y probar un modelo, en la [guía de Visión](vision.md).
 
 ## Catálogo y procedencia
 
@@ -12,11 +12,11 @@ La [lista de descargas](../crates/core/src/detect/library/weights.rs) define las
 |---|---:|---:|---|
 | Hugging Face | 9 | 19 | Al pulsar **Descargar** o **Buscar actualización**, se consulta la revisión actual del repositorio y se fija esa revisión para la transferencia. |
 | [Paquete de Cometa en GitHub](https://github.com/josete734/cometa/releases/tag/models-2026.12.2) | 2 | 2 | El ejecutable fija la versión, el tamaño y el SHA-256 de cada conversión ONNX. |
-| **ONNX local** | 1 | 0 | BAMBI solo acepta el archivo térmico de referencia mediante **Importar ONNX**. |
+| Archivo local | 1 | 0 | BAMBI solo acepta el archivo térmico de referencia, con **Importar un modelo ONNX**. |
 
 ### Vídeo y foto
 
-La columna de entrada indica el lado del tensor cuadrado en píxeles. En los detectores, el umbral del manifiesto se utiliza en la prueba de la tienda. En directo se aplica el umbral global de Visión.
+La columna de entrada indica el lado del tensor cuadrado en píxeles. En los detectores, el umbral del manifiesto se usa al probar en la ficha. En directo manda **Confianza mínima**.
 
 | Familia y origen | `id` | Entrada | Resultado | Variantes |
 |---|---|---:|---|---:|
@@ -35,9 +35,9 @@ La columna de entrada indica el lado del tensor cuadrado en píxeles. En los det
 
 Los dos detectores de humo devuelven una única clase. FireSmockDetect usa un umbral de prueba de 0,68. Los demás detectores de la tabla usan 0,25. Cometa convierte las etiquetas locales al vocabulario del modo activo antes del seguimiento. Las etiquetas personalizadas de UWyo se conservan en **Vigilancia**.
 
-European Birds ofrece INT8 (33 842 006 bytes) y FP32 (111 512 129 bytes). El ejemplo de Aves es [`great-tit.jpg`](../crates/cometa/assets/demo/great-tit.jpg), un carbonero común. Los clasificadores de foto trabajan a petición con un recorte central de la imagen y devuelven hasta tres sugerencias.
+European Birds ofrece INT8 (33 842 006 bytes) y FP32 (111 512 129 bytes). La imagen de ejemplo de las aves es [`great-tit.jpg`](../crates/cometa/assets/demo/great-tit.jpg), un carbonero común. Los clasificadores de foto trabajan a petición con un recorte central de la imagen y devuelven hasta tres sugerencias.
 
-**Thermal Fire y BAMBI** se prueban con imágenes térmicas propias. La interfaz no ofrece un ejemplo RGB para estos detectores. Comprobar que el motor admite un tensor sintético solo verifica que el modelo se ejecuta.
+**Thermal Fire y BAMBI** se prueban con imágenes térmicas propias. No traen imagen de ejemplo, así que no se puede medir su velocidad desde la ficha.
 
 ### Variantes de YOLO26
 
@@ -53,7 +53,7 @@ Cada combinación de tamaño y precisión corresponde a un archivo. Las cifras s
 
 N FP16 conserva el [archivo de flotek](https://huggingface.co/flotek/yolo26n-onnx) con salida de seis columnas. Los otros nueve proceden de ONNX Community. Los archivos `onnx/model.onnx` y `onnx/model_fp16.onnx` reciben RGB de 640 × 640 y devuelven `logits` de 300 × 80 y `pred_boxes` de 300 × 4 por imagen. La precisión de los pesos no cambia el tipo float32 de la entrada y las salidas.
 
-En **Vigilancia**, Cometa conserva las clases COCO de persona (0), vehículo (1–8) y animal (14–23). La prueba de una imagen con bisontes permite revisar el decodificador y la posición de las cajas. No mide la precisión en vuelo.
+En **Vigilancia**, Cometa conserva las clases COCO de persona (0), vehículo (1–8) y animal (14–23).
 
 ### Conversiones de Cometa en GitHub
 
@@ -68,7 +68,7 @@ Las dos conversiones reciben un tensor `float32` de forma `[1, 3, 640, 640]` en 
 
 ### Importaciones y compatibilidad con versiones anteriores
 
-**Importar ONNX** compara el SHA-256 con los valores del manifiesto integrado y con tres referencias adicionales de `weights.rs`. Esas referencias son las dos conversiones anteriores y la variante FP32 de Aves. La importación desde una ficha también exige que coincida el identificador de familia. Un nombre de archivo idéntico no basta.
+**Importar un modelo ONNX** compara el SHA-256 con los valores del manifiesto integrado y con tres referencias adicionales de `weights.rs`. Esas referencias son las dos conversiones anteriores y la variante FP32 de Aves. La importación desde una ficha también exige que coincida el identificador de familia. Un nombre de archivo idéntico no basta.
 
 | Referencia local | SHA-256 |
 |---|---|
@@ -77,17 +77,17 @@ Las dos conversiones reciben un tensor `float32` de forma `[1, 3, 640, 640]` en 
 | MegaDetector V6 MIT · exportación antigua | `fa3c9d7613e13a0b8554281a9b8af185876aa08609cffede6d74741e410965fa` |
 | RF-DETR Medium · exportación antigua | `10cfbb117acd69dc2c2d0456836d3208f7c80e3931e2aed58e5674ed1c9f3f86` |
 
-El manifiesto conserva los dos hashes antiguos para que las instalaciones previas funcionen sin conexión. La tienda guarda las nuevas conversiones con un nombre que incluye la variante y un prefijo del hash. Puede conservarse así una copia anterior importada antes de que hubiera descargador. Para comparar un archivo del paquete de GitHub, usa la tabla de **conversiones**.
+El manifiesto conserva los dos hashes antiguos para que las instalaciones previas funcionen sin conexión. Cometa guarda las nuevas conversiones con un nombre que incluye la variante y un prefijo del hash. Puede conservarse así una copia anterior importada antes de que hubiera descargador. Para comparar un archivo del paquete de GitHub, usa la tabla de **conversiones**.
 
 ## Cómo busca Cometa los modelos
 
 1. Cometa busca `models/manifest.json` o el archivo elegido con `COMETA_MANIFEST`. Si falta, usa el incluido en el ejecutable. Si hay un error de lectura o formato, usa el integrado y muestra un aviso. Las fichas descargables siempre utilizan las definiciones del ejecutable.
 2. En la carpeta de modelos, `<id>.weights.json` indica qué variante está activa y registra la clave, la revisión, el tamaño y el SHA-256 de las descargas. Los pesos de Hugging Face se obtienen mediante la revisión exacta que se consultó al pulsar. Para las conversiones de GitHub, una versión nueva requiere actualizar las referencias en Cometa.
 3. La transferencia utiliza un archivo temporal. Cometa verifica el tamaño y el SHA-256 antes de instalarlo. Si el hash difiere del modelo base del manifiesto, se comprueba además la ejecución con ONNX Runtime. Si falla la descarga o la comprobación, se conserva la copia anterior.
-4. Una segunda variante queda inactiva mientras haya una seleccionada y disponible. **Usar este peso** comprueba el archivo antes del cambio. **Peso activo** identifica la selección de la familia. **Usar en directo** activa la detección en el modo compatible.
-5. El inventario rápido de **Instalados** evita calcular de nuevo todos los hashes. **Verificar archivos** comprueba en segundo plano los pesos activos e inactivos y detecta descargas registradas cuyo archivo falta. Si aparece **Integridad incorrecta**, abre **Reparar** y pulsa **Volver a descargar** para la variante afectada. Para BAMBI se necesita la copia térmica local.
+4. Una segunda variante queda sin usar mientras haya otra elegida y disponible. **Usar esta variante** comprueba el archivo antes de cambiar.
+5. **Comprobar el archivo** vuelve a verificar ese modelo, también sus variantes sin usar. Si falla, pulsa **Descargar de nuevo**.
 
-**Verificado** indica que el archivo coincide con la referencia. Para comprobar la ejecución, consulta el proveedor y la mediana de tres mediciones en [Visión](vision.md). En Windows Cometa intenta DirectML cuando está disponible y puede recurrir a la CPU. En macOS usa la CPU.
+En Windows Cometa intenta DirectML cuando está disponible y puede recurrir a la CPU. La ficha dice qué motor ha usado.
 
 ## Añade tu modelo
 
@@ -144,10 +144,6 @@ El código de Cometa se distribuye bajo GPL-3.0-only. Cada modelo conserva sus p
 - MegaDetector V6 MIT y DroneMegaDetector indican MIT. Para el archivo de origen de MegaDetector de Zenodo, los [avisos de las conversiones](model-notices.txt) identifican además CC BY 4.0 y sus autores.
 - DeepForest y European Birds indican MIT. French Trees indica CC BY-NC 4.0.
 
-## Limitaciones conocidas
-
-Los ejemplos comprueban ejecución y etiquetas en imágenes concretas. Su resultado no establece una tasa de aciertos en vuelo. La detección es experimental. En el JSON de cada avistamiento automático, `model` enumera los detectores activos separados por `+`. La lista identifica la sesión de análisis, sin atribuir cada caja a un modelo concreto. Las marcas manuales llevan `Manual`.
-
 ## Variables de entorno
 
 | Variable | Uso |
@@ -156,5 +152,3 @@ Los ejemplos comprueban ejecución y etiquetas en imágenes concretas. Su result
 | `COMETA_MANIFEST` | Ruta alternativa del manifiesto. |
 | `ORT_DYLIB_PATH` | Ruta de la biblioteca de ONNX Runtime. |
 | `COMETA_MODEL`, `ALLY_NEO_MODEL`, `COMETA_MODEL_MDV6_MIT_YOLOV9_C`, `COMETA_MODEL_RFDETR_MEDIUM` | Rutas compatibles con la API anterior `FaunaModel`. |
-
-Consulta también la [guía de Visión](vision.md) y el [README](../README.md).

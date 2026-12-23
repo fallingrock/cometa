@@ -2,29 +2,36 @@
 
 [Documentation](README.md) · [Castellano](../primer-vuelo.md)
 
-## Try the flight deck
+## Practice without a drone
 
-Choose **Fly in simulator** on the home screen or press **F9**. On a Mac keyboard you may need **Fn** as well. The demo starts in a stable hover and works offline. Use the sticks or **WASD** and the arrow keys to explore. Press **B** to land.
+Press **F9**, or choose **Simulator** in **Connection** and press **Fly**. The simulator starts with safe mode off and works offline. Use it to rehearse take-off, landing, the geofence, battery landing and **Return home**. It does not test real video or how your aircraft behaves. The cockpit, keys and controller are explained in the [user guide](use.md).
 
-The simulator combines PNOA aerial imagery with terrain data from IGN and renders trees in 3D. The scenery is included with Cometa. Try **F7 → Practice** to change the camera angle or graphics quality. The demo uses your battery, geofence and return-to-home settings. Settings changes made during practice last only for that session, except for your language choice.
+## What has been tested
 
-Open the menu with **M**, try the input panel with **F5** and review the log with **F3**. Press **F8** to switch between cockpit and viewer. **F11** toggles the application window between full screen and windowed mode. **Esc** opens **Pause**, where you can restart, open **Simulator examples** or exit. **F9** also exits the demo. A DJI **RC-N3** linked to a Neo hides the aircraft from Cometa; unlink it and power-cycle the drone.
+Only the first-generation DJI Neo has been used with real hardware for video and telemetry, always on the ground. **No free flight has been validated with Cometa**, no failsafe (what Cometa or the drone does when something fails) has been checked in the air, and **Land now** has not been flight-tested. ELRS was bench-tested with props off on 2026-12-18. MAVLink has only been tested against a simulated vehicle. See [drone compatibility](../COMPATIBILITY.md).
 
-The [Autopilot example and broadcast rehearsal](use.md#try-the-simulator) use simulated data only. The physical controller and Legion Go touch interface have yet to be retested with this version of Cometa.
+## Before you fly
 
-## Check the connection on the ground
+Follow the drone rules that apply where you are; Cometa does not check them. Keep the aircraft in sight, away from people, traffic, buildings and cables. Keep the manufacturer's controller or app as your fallback. Cometa is distributed under GPL-3.0 **without warranty**. A Neo linked to a DJI **RC-N3** cannot be reached by Cometa: unlink it and restart the drone.
 
-Use the [compatibility guide](../COMPATIBILITY.md) to check your model, the connection method and the test coverage. On a hardware-tested connection, start with the aircraft on the ground and the app in **SAFE** (**SEGURO** in the Spanish interface), the video-only mode. Check that the video is live, telemetry is fresh and the controller reports centered sticks and released buttons. Verify the battery, GPS and home point. Check the manufacturer's flight requirements and the local flying area before you fly.
+With the aircraft on the ground:
 
-The first-generation hardware-tested driver starts live sessions in **SAFE** and neutralizes stick input there. After the controller reconnects or control is enabled, the engine waits for centered sticks and released buttons before accepting input. The experimental ELRS driver also starts in **SAFE** and asks for confirmation before enabling control. Gain, expo and dead zone apply at once. Stick mode and axis inversions apply when control is enabled again. Battery landing, geofence and GPS takeoff do not act on ELRS. ELRS was bench-tested with props off on 2026-12-18 (Micro TX 1 W and Meteor75 Pro P1); it is not validated in flight. With propellers removed, check that after arming and centering both sticks, **Start climb** enables manual throttle at minimum. Center holds the current throttle percentage. Altitude remains manual. Full down locks minimum throttle until you center both sticks and press **Start climb** again.
+1. Every connection starts in **Safe mode**: video and telemetry only, no sticks are sent. The first button on the left of the cockpit switches to **Controls active**.
+2. Check that the video is live, telemetry is fresh and the two stick crosses at the bottom left follow your hands.
+3. Check the battery, the GPS satellites and the home point.
+4. Review **Settings › Safety**. The **First flight** profile in **Settings › Flight** limits speed to 35 %, lands at 20 % battery and sets a 30 m geofence with descent.
+5. Know your keys: **T** take off, **L** land, hold **F** for 1 s to **Land now**, **Home** (on a Mac without that key, **fn+←**) to return home, from the cockpit only.
 
-## Understand the test coverage
+![Safety settings with the GPS, geofence and battery limits](../img/app/safety-en.webp)
 
-Ground tests cover the connection, video and telemetry on the aircraft listed as hardware-tested. Airborne failsafes and forced landing remain unvalidated. Keep the manufacturer's documented flight and recovery procedures available.
+With a controller and a good GPS fix, **Take off**, **T** and, on the DJI Neo, the **Y** button start the take-off without asking. **Take off without GPS** asks every time, and there is no return home and no distance limit.
 
-For a simulated check without a drone, quit Cometa first.
+Automatic descents hold minimum throttle; they are not a return. Raising the throttle cancels them. Outside the geofence Cometa only writes to the log unless **Descend if it leaves** is on.
 
-- **Windows** · In PowerShell, from the app folder, run `Start-Process -FilePath .\cometa.exe -ArgumentList '--firefight' -Wait -RedirectStandardOutput "$env:TEMP\cometa-firefight.txt"` and read the output in `$env:TEMP\cometa-firefight.txt`.
-- **Mac** · In Terminal, run `/Applications/Cometa.app/Contents/MacOS/Cometa --firefight`. Use `~/Applications/` instead of `/Applications/` if installed for your account only.
+## ELRS
 
-The check simulates link loss, low battery, gamepad loss, video and geofence scenarios. The [detailed safety reference](../primer-vuelo.md) describes the exact triggers, actions and driver-specific limits.
+Press **Enable control** with the throttle fully down and everything else centred. After the flight controller confirms arming in Acro, Angle, Horizon or Air (only Angle if you turned on **Progressive response in ANGLE**), centre both sticks and press **Start climb**. The centre holds the throttle level, not the height. Fully down locks it at minimum; the **Min throttle** button only works with the stick already there. **Min throttle does not disarm**. **LB + RB for 0.3 s disarms, even in flight: the drone falls.** If the controller is lost, Cometa disarms without asking. There is no automatic take-off, landing or return, and the geofence, battery landing and GPS checks do not act.
+
+Do the first ELRS checks with the propellers off.
+
+The [detailed safety reference](../primer-vuelo.md) (Spanish) lists every trigger, limit and the simulated failsafe check (`--firefight`).

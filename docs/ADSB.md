@@ -1,45 +1,69 @@
 # Tráfico ADS-B
 
-**Cometa 1.13.4.** El tráfico aéreo es opt-in, informativo y está apagado por defecto. No es una autorización, no sustituye al piloto y no se pinta como zona verde ni como cielo libre. [English](#english).
+[English](#english)
 
-## De dónde sale
+El tráfico aéreo muestra los aviones que emiten ADS-B cerca de ti. Está apagado hasta que lo actives. Es información: no sustituye a mirar, no es un servicio de separación ni una autorización de vuelo.
 
-En **F7 → Zonas UAS** puedes apuntar a un receptor local tipo readsb (`aircraft.json`). Solo se acepta `http` hacia loopback o la red local, sin redirecciones, sin usuario ni clave en la URL. El periodo previsto es 1 s, el tiempo de espera 1 s, y los topes son 2 MB y 2.000 aeronaves. Si no hay receptor, el estado es «receptor ausente». Tras 20 s sin datos nuevos se quitan los aviones del mapa y el estado pasa a «receptor rechazado». La demo no abre un socket.
+## Activarlo
 
-La nube es otro interruptor. Solo `https://api.adsb.lol` en el puerto 443, y solo si lo activas. La clave se lee del fichero `traffic.key` en la carpeta de datos; no está en el programa, en los ajustes ni en la URL. Se rechazan OpenSky, adsb.fi, airplanes.live, HTTP hacia la nube, otro puerto y direcciones de metadatos de enlace local. Revisa las condiciones de uso y la licencia ODbL del proveedor antes de activarla.
+En **Ajustes › Espacio aéreo**, sección **Otros aviones**:
+
+1. Activa **Mostrar otros aviones**.
+2. Si tienes un receptor tipo readsb en tu red, escribe en **Dirección de tu receptor** la de su `aircraft.json`, por ejemplo `http://192.168.1.4/data/aircraft.json`. Solo se admite `http` hacia este equipo o tu red local, sin usuario ni claves en la dirección.
+3. Sin receptor, puedes activar **Sin receptor, usar la nube de adsb.lol** y pegar tu **Clave de la nube**. Necesita tu posición (**Tu posición**, en la misma pantalla) y la envía redondeada, a 1 km. La clave se guarda en el archivo `traffic.key`, fuera de los ajustes; **Borrar la clave** la quita. Solo se admite `https://api.adsb.lol`; otros servicios (OpenSky, adsb.fi, airplanes.live) se rechazan. Lee antes las condiciones y la licencia ODbL del proveedor.
+
+Debajo del interruptor se lee el estado: **Sin receptor: escribe su dirección o usa la nube**, **Esperando al receptor**, **El receptor no responde**, **El receptor ha dejado de enviar**, **Falta la clave de la nube**, **Falta una posición: elige cómo obtenerla arriba**, **Esa dirección no se admite** o cuántos aviones se reciben. En el simulador los aviones son simulados y no se usa la red.
 
 ## Cómo se lee
 
-Alturas barométricas y geométricas se convierten de pies a metros, y la velocidad respecto al suelo de nudos a m/s. Sin QNH no se compara la altura barométrica con AMSL. Sin ondulación del geoide no se compara el elipsoide con el nivel del mar. Cometa todavía no obtiene QNH ni geoide, así que en la práctica la separación vertical no se conoce: se avisa solo por distancia horizontal (500 m «cerca», 1.500 m «atención») con el texto «altura desconocida». Se callan las aeronaves claramente lejos en vertical: más de 1.000 m por encima o por debajo de la altura propia si se conoce, o por encima de 5.500 m si no (se supone el dron cerca de un suelo entre −500 y 4.500 m). Espera avisos de más: un avión que pase varios miles de metros más arriba, pero por debajo de ese límite, también pita. Con QNH o geoide, la banda usa la separación vertical (300 m y 120 m).
+Los aviones salen en los mapas (capa **Tráfico aéreo**) y en el minimapa de la cabina, 40 como máximo; el contador da el total.
 
-Tierra, MLAT y TIS-B se muestran y no pitan. Un salto de posición por encima de 2 km/s se descarta; no se descarta por la velocidad declarada. La posición de más de 60 s no entra. El cursor de una repetición no pita.
+Cometa no conoce la presión local ni la ondulación del geoide, así que normalmente no puede comparar la altura del avión con la tuya: dice **altura desconocida** y avisa solo por distancia horizontal (a 500 m y a 1500 m). Calla los que están claramente lejos en vertical: más de 1000 m por encima o por debajo si conoce tu altura, o por encima de 5500 m si no. Espera avisos de más: un avión que pase varios miles de metros arriba también puede pitar.
 
-El mapa muestra como mucho 40 símbolos. El contador conserva el total. El aviso es una frase fija: no es un permiso de vuelo.
+Los aviones en tierra y los de origen MLAT o TIS-B se muestran sin pitar. Se descartan las posiciones de más de 60 s y los saltos imposibles. Si no llegan datos nuevos en 20 s, desaparecen del mapa.
 
 ## El pitido
 
-Hay un solo pitido de tráfico, como mucho cada 15 s, para todos los blancos. Suena por debajo del aviso de enlace perdido: si el enlace ha caído, el tráfico no suena. No es el mismo tono que la pérdida de enlace.
+Suena como mucho uno cada 15 s para todos los aviones, con un tono distinto al de enlace perdido. Si has perdido el enlace con el dron, el tráfico no suena. Sigue el interruptor y el volumen de los avisos.
 
 ## Qué no guarda
 
-El tráfico no se escribe en el CSV, el PDF, el GeoJSON ni en F3. El registro no guarda la URL ni la clave.
+El tráfico no se escribe en los vuelos, los informes ni el registro, y el registro no guarda la dirección ni la clave.
 
 ## Qué falta por probar
 
-Las pruebas de esta versión usan datos de ejemplo y un receptor simulado. No hay un vuelo con receptor ADS-B real ni una medición que autorice a usarlo como separación. Mira fuera y usa los servicios oficiales de tráfico.
+Solo se ha probado con datos de ejemplo y receptores simulados. No hay ningún vuelo con un receptor ADS-B real. Mira fuera y usa los servicios oficiales de tráfico.
 
 ## English
 
-ADS-B is off until you opt in. It is information for the pilot. It is not a clearance, and Cometa never paints it green or “safe”.
+Air traffic shows the aircraft near you that broadcast ADS-B. It is off until you turn it on. It is information: it does not replace looking, it is not a separation service and it does not clear a flight.
 
-**F7 → UAS zones** can poll a local readsb-style `aircraft.json`. Only plain `http` to loopback or the LAN is accepted, with no redirects and no user or key in the URL. The planned poll is 1 s, the timeout is 1 s, and the caps are 2 MB and 2,000 aircraft. With no receiver the status is “absent”. After 20 s without new data the aircraft are removed and the status turns to “rejected”. The demo opens no socket.
+## Turn it on
 
-Cloud feed is a separate switch: `https://api.adsb.lol` on port 443 only, and only when you enable it. The key is read from the `traffic.key` file in the data folder; it is not in the binary, the settings or the URL. OpenSky, adsb.fi, airplanes.live, plain HTTP to the cloud, any other port, and link-local metadata addresses are rejected. Read the provider’s terms and ODbL notice before turning it on.
+In **Settings › Airspace**, section **Other aircraft**:
 
-Barometric and geometric altitudes convert from feet, and ground speed from knots. Without QNH, barometric altitude is not compared with AMSL. Without a geoid undulation, ellipsoid height is not compared with mean sea level. Cometa has no QNH or geoid source yet, so in practice the vertical separation is unknown: the warning uses horizontal distance only (500 m “near”, 1,500 m “attention”) and says the height is unknown. Aircraft clearly far away vertically stay silent: more than 1,000 m above or below the drone height when it is known, or above 5,500 m otherwise (the drone is assumed close to ground between −500 and 4,500 m). Expect extra warnings: an aircraft a few thousand metres up, below that limit, also beeps. With QNH or geoid, the bands use vertical separation (300 m and 120 m). Ground, MLAT and TIS-B are shown and silent. A position jump above 2 km/s is dropped. Positions older than 60 s are dropped. A replay cursor does not beep.
+1. Turn on **Show other aircraft**.
+2. If you have a readsb-style receiver on your network, type the address of its `aircraft.json` in **Address of your receiver**, for example `http://192.168.1.4/data/aircraft.json`. Only `http` to this computer or your local network is accepted, with no user or keys in the address.
+3. Without a receiver, you can turn on **Without a receiver, use the adsb.lol cloud** and paste your **Cloud key**. It needs your position (**Your position**, on the same screen) and sends it rounded to 1 km. The key is kept in the `traffic.key` file, outside the settings; **Delete the key** removes it. Only `https://api.adsb.lol` is accepted; other services (OpenSky, adsb.fi, airplanes.live) are refused. Read the provider’s terms and ODbL licence first.
 
-The map draws at most 40 symbols and the counter keeps the total. One traffic beep is shared by every target, at most every 15 s, and it ranks below link loss: a lost link silences it. The tone is not the link-loss tone.
+The status is shown under the switch: **No receiver: enter its address or use the cloud**, **Waiting for the receiver**, **The receiver is not answering**, **The receiver stopped sending**, **The cloud key is missing**, **That address is not allowed** or how many aircraft are received. In the simulator the aircraft are simulated and the network is not used.
 
-Traffic is not written to CSV, PDF, GeoJSON or F3. The log does not store the URL or the key.
+## Reading it
 
-Tests use fixtures and a simulated receiver. There is no flight with a physical ADS-B receiver, and this display is not a separation service. Look outside and use official traffic services.
+Aircraft show on the maps (**Air traffic** layer) and on the cockpit minimap, 40 at most; the counter gives the total.
+
+Cometa does not know the local pressure or the geoid undulation, so it usually cannot compare the aircraft’s height with yours: it says **height unknown** and warns by horizontal distance only (at 500 m and 1500 m). It stays silent for those clearly far away vertically: more than 1000 m above or below if it knows your height, or above 5500 m otherwise. Expect extra warnings: an aircraft a few thousand metres up may also beep.
+
+Aircraft on the ground and MLAT or TIS-B ones are shown without beeping. Positions older than 60 s and impossible jumps are dropped. With no new data for 20 s, they leave the map.
+
+## The beep
+
+At most one every 15 s for all aircraft, with a different tone from the lost-link one. If you have lost the link to the drone, traffic stays silent. It follows the alert sound switch and volume.
+
+## What is not saved
+
+Traffic is not written to flights, reports or the log, and the log stores neither the address nor the key.
+
+## What is untested
+
+It has only been tested with example data and simulated receivers. There is no flight with a real ADS-B receiver. Look outside and use official traffic services.
