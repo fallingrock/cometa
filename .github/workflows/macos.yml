@@ -29,7 +29,7 @@ jobs:
           grep ' libx264 ' "$RUNNER_TEMP/encoders"
           grep libx265 "$RUNNER_TEMP/encoders"
       - name: Test the workspace including HEVC recovery
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
       - name: Review a synthetic flight and recover HEVC video
         run: python3 -X utf8 -B scripts/verify_flight_review.py
       - name: Test without video dependencies
