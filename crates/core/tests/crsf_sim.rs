@@ -237,7 +237,7 @@ fn module_only_frames_keep_the_session_without_proving_a_link() {
     let s = shared.snapshot.lock().unwrap().clone();
     assert_eq!(s.stage, Stage::Connecting, "{}", s.status_text);
     assert!(
-        s.status_text.contains("módulo conectado"),
+        s.status_text.starts_with("La radio responde"),
         "{}",
         s.status_text
     );
@@ -378,7 +378,7 @@ fn a_refused_control_request_says_why_and_stays_safe() {
     }
     stop.store(true, Ordering::SeqCst);
     let _ = h.join();
-    assert!(refusal.starts_with("No armado"), "{refusal:?}");
+    assert!(refusal.starts_with("No se ha armado"), "{refusal:?}");
     assert!(shared.controls.lock().unwrap().dry, "sigue en SEGURO");
     assert!(shared.snapshot.lock().unwrap().dry);
 }

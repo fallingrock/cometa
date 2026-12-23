@@ -1,13 +1,17 @@
 //! The system clipboard, through the tool each system brings.
 
 use std::io::Write;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
+
+fn tool(program: &str, args: &[&str]) -> Command {
+    let mut command = cometa_core::proc::command(program);
+    // Opened from the Finder, Cometa has no locale and `pbcopy` breaks the accents.
+    command.args(args).env("LC_ALL", "en_US.UTF-8");
+    command
+}
 
 fn pipe(program: &str, args: &[&str], text: &[u8]) -> bool {
-    let mut child = match cometa_core::proc::command(program)
-        .args(args)
-        // Opened from the Finder, Cometa has no locale and `pbcopy` breaks the accents.
-        .env("LC_ALL", "en_US.UTF-8")
+    let mut child = match tool(program, args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -63,16 +67,15 @@ mod tests {
     /// On a board of its own: the user's clipboard is not touched.
     #[cfg(target_os = "macos")]
     #[test]
-    fn accents_survive_a_copy_without_a_locale() {
+    fn accents_survive_a_copy() {
         let text = "Montaña · 45° «é» 高度";
         let board = ["-pboard", "ruler"];
         assert!(pipe("pbcopy", &board, text.as_bytes()));
-        let pasted = std::process::Command::new("pbpaste")
-            .args(board)
-            .env("LC_ALL", "en_US.UTF-8")
-            .output()
-            .unwrap();
+        let pasted = tool("pbpaste", &board).output().unwrap();
         assert!(pipe("pbcopy", &board, b""));
         assert_eq!(String::from_utf8_lossy(&pasted.stdout), text);
+        // The terminal of the tests has a locale of its own; the Finder brings none.
+        let brings = tool("pbcopy", &board);
+        assert!(brings.get_envs().any(|(name, _)| name == "LC_ALL"));
     }
 }
