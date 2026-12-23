@@ -515,6 +515,16 @@ impl HevcDecoder {
         } else {
             0
         };
+        // La GPU entrega NV12 y, en x86, la conversión directa solo existe desde planos.
+        let planes;
+        let frame = if frame.format() == ffmpeg::format::Pixel::NV12 && (dw, dh) == (sw, sh) {
+            planes = to_planes(frame)
+                .map_err(|e| self.record_error(&format!("swscale: {e:?}")))
+                .ok()?;
+            &planes
+        } else {
+            frame
+        };
         let fmt: ffmpeg::ffi::AVPixelFormat = frame.format().into();
         let key: ScalerKey = (sw, sh, fmt as i32, dw, dh, fast, cs_override, src_range);
         let need_new = match &self.scaler {
@@ -525,6 +535,10 @@ impl HevcDecoder {
             use ffmpeg::software::scaling::{flag::Flags, Context};
             let flags = if fast {
                 Flags::FAST_BILINEAR
+            } else if (dw, dh) == (sw, sh) {
+                // Sin escalar hay una conversión directa, 40 veces más rápida y a 49 dB de
+                // la exacta. ACCURATE_RND la desactiva.
+                Flags::BICUBIC | Flags::FULL_CHR_H_INT
             } else {
                 // Sin FULL_CHR_H_INT|ACCURATE_RND, al reducir ~0,5x swscale oscurece
                 // ~2 niveles y emborrona la croma (verificado en el original).
@@ -714,6 +728,15 @@ impl Decoder for HevcDecoder {
 
 /// FFmpeg reopens the staging file by name. Never use the final MP4 as
 /// a reservation or reuse a partial recording from an earlier process.
+#[cfg(feature = "ffmpeg")]
+fn to_planes(nv12: &ffmpeg::frame::Video) -> Result<ffmpeg::frame::Video, ffmpeg::Error> {
+    use ffmpeg::software::scaling::{flag::Flags, Context};
+    let (w, h, planar) = (nv12.width(), nv12.height(), ffmpeg::format::Pixel::YUV420P);
+    let mut out = ffmpeg::frame::Video::empty();
+    Context::get(nv12.format(), w, h, planar, w, h, Flags::POINT)?.run(nv12, &mut out)?;
+    Ok(out)
+}
+
 #[cfg(feature = "ffmpeg")]
 fn stage_remux(
     dst: PathBuf,

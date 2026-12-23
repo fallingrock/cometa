@@ -356,7 +356,9 @@ fn run(opts: AppOptions, host: Host, inbox: &Receiver<Msg>) {
         match inbox.recv_timeout(due.saturating_duration_since(Instant::now())) {
             Ok(message) => desk.receive(&mut app, message),
             Err(RecvTimeoutError::Timeout) => {
-                due = Instant::now() + TURN;
+                // From the last due time and not from now: the system wakes this thread late,
+                // and the delays would add up to a much slower rate.
+                due = (due + TURN).max(Instant::now());
                 desk.turn(&mut app);
             }
             Err(RecvTimeoutError::Disconnected) => break,

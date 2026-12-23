@@ -185,6 +185,8 @@ pub struct Link {
     sent: VecDeque<Retained>,
     sock: Option<UdpSocket>,
     rx_queue: VecDeque<Vec<u8>>,
+    /// The session reads hundreds of times a second: clearing 64 KB each time shows.
+    rx_buf: Box<[u8]>,
 
     pub rx_window: Option<(u16, u16)>,
     pub tx_packets: u64,
@@ -254,6 +256,7 @@ impl Link {
             sent: VecDeque::new(),
             sock: None,
             rx_queue: VecDeque::new(),
+            rx_buf: vec![0; 65535].into(),
             rx_window: None,
             tx_packets: 0,
             rx_packets: 0,
@@ -500,12 +503,12 @@ impl Link {
         let Some(sock) = self.sock.as_ref() else {
             return 0;
         };
-        let mut buf = [0u8; 65535];
+        let buf = &mut self.rx_buf;
         let mut received: Vec<Vec<u8>> = Vec::new();
         let mut resets = 0u64;
         let mut errors = 0u64;
         for _ in 0..budget {
-            match sock.recv_from(&mut buf) {
+            match sock.recv_from(buf) {
                 Ok((n, from)) => {
                     if from.ip() == self.addr.ip() {
                         received.push(buf[..n].to_vec());
