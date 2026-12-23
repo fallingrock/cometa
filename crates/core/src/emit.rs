@@ -1142,6 +1142,7 @@ fn fit_frame(frame: Frame, w: u32, h: u32) -> Vec<u8> {
 
 /// Presentation time of the next encoded frame: the wall clock since the
 /// session started, never repeating or going back, so gaps stay gaps.
+#[cfg(any(feature = "ffmpeg", test))]
 fn next_pts(last: &mut i64, elapsed: Duration) -> i64 {
     *last = (elapsed.as_millis() as i64).max(*last + 1);
     *last
