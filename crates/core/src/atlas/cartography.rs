@@ -523,6 +523,13 @@ mod tests {
             ("Орёл", "Orël · Oryol oblast, RU"),
             ("北京", "Beijing · Beijing, CN"),
             ("alemania", "Alemania · Germany"),
+            // Names that only the rows left out of the list had.
+            ("tabernes blanques", "Tavernes Blanques · València, ES"),
+            ("puebla de brollon", "A Pobra do Brollon · Lugo, ES"),
+            (
+                "la villa de don fadrique",
+                "Villa de Don Fadrique · Toledo, ES",
+            ),
         ] {
             let found = search(asked);
             assert_eq!(found.first().map(|f| f.0.as_str()), Some(first), "{asked}");

@@ -76,26 +76,40 @@ def line(row):
     if len(namesakes[name, where]) > 1 and inner not in ("", name):
         where = f"{inner}, {where}"
     # «Donostia / San Sebastián» answers to both.
-    names = dict.fromkeys(map(fold, [name, row[2], *name.split(" / "), *known[row[0]]]))
+    names = dict.fromkeys(fold(n) for same in [row, *twins[row[0]]]
+                          for n in [spoken(same), same[2], *spoken(same).split(" / "), *known[same[0]]])
     km = 40 if people >= 1_000_000 else 24 if people >= 100_000 else 10 if people >= 10_000 else 5
     return "\t".join(["|".join(names), name, where, f"{float(row[4]):.3f}",
                       f"{float(row[5]):.3f}", str(km)])
 
 
 spain = [row for row in rows("ES") if row[6] == "P"]
-towns = {(row[12], fold(n)) for row in spain for n in [spoken(row), *row[3].split(",")]}
-halls = {row[12]: spoken(row) for row in rows("ES") if row[7] == "ADM3"}
-# A few town halls have no village of that name: the middle of the municipality will do.
-spain += [row for row in rows("ES") if row[7] == "ADM3" and (row[12], fold(spoken(row))) not in towns]
+towns = {}
+for row in spain:
+    for name in [spoken(row), *row[3].split(",")]:
+        towns.setdefault((row[12], fold(name)), row)
+# The other rows of a place, by the one that stays: it answers to their names too.
+twins = defaultdict(list)
+halls = {}
+for row in rows("ES"):
+    if row[7] == "ADM3":
+        halls[row[12]] = spoken(row)
+        if town := towns.get((row[12], fold(spoken(row)))):
+            twins[town[0]].append(row)
+        else:
+            # No village of that name: the middle of the municipality will do.
+            spain.append(row)
 world = [row for row in rows("cities5000") if row[8] != "ES"]
 everyone, namesakes = [], defaultdict(list)
 for row in sorted(world + spain, key=lambda row: (-int(row[14] or 0), not row[7].startswith("PPLA"))):
     others = namesakes[spoken(row), region(row)]
     # The same place, twice in GeoNames.
-    if not any(near(row, other) for other in others):
+    if same := next((other for other in others if near(row, other)), None):
+        twins[same[0]] += [row, *twins.pop(row[0], [])]
+    else:
         others.append(row)
         everyone.append(row)
-known = {row[0]: [] for row in everyone}
+known = {row[0]: [] for town in everyone for row in [town, *twins[town[0]]]}
 with zipfile.ZipFile(folder / "alternateNamesV2.zip").open("alternateNamesV2.txt") as names:
     for raw in names:
         _, place, language, name, *_ = raw.decode().rstrip("\n").split("\t")
