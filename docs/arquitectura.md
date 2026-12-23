@@ -19,7 +19,8 @@ docs/                 documentación
 ```
 
 - **`crates/core`** no depende de la UI. Contiene los protocolos (BLE, Wi-Fi, SWUDP, DUML), el motor de sesión del DJI Neo, vídeo, detección, ajustes y los demás drivers.
-- **`crates/cometa`** es la aplicación: ventana, HUD, menús, controlador de conexión y CLI. Ficheros: `app`, `chat`, `cli`, `controller`, `deck`, `field`, `forest_cli`, `format`, `hud`, `i18n`, `lab`, `layout`, `main`, `menu`, `minimap`, `mission`, `models`, `offline`, `record`, `report`, `single_instance`, `theme`, `widgets`, además de `atlas_ui`.
+- **`crates/cometa`** es la aplicación: la ventana nativa, el estado y las reglas de cada página, el controlador de conexión y la CLI. No dibuja nada: manda el estado a la página y recibe órdenes.
+- **`ui/`** es lo que se ve. Se compila aparte y el resultado (`crates/cometa/assets/ui`) va en el repositorio y dentro del ejecutable. Cómo está hecha y cómo se cambia, en [interfaz.md](interfaz.md).
 - **Origen del código.** `crates/core` nació como un port a Rust de ally-neo, la app Python anterior (1.7.2), cuyo formato de cable se verificó contra el dron y capturas reales. Aquel código Python ya no se mantiene en el repo: se retiró en la 0.11.2 y sigue disponible en el historial de Git (`git log -- port-base`). Aquí solo quedan los módulos Rust, que han evolucionado por su cuenta, y fixtures propios en `crates/core/tests/fixtures/`.
 - Features de `cometa-core`: `default = ["ffmpeg"]` (FFmpeg vía `ffmpeg-next` 9.1) y `firefight` (banco de failsafes, activado siempre por el workspace). En `cometa`, `core-ffmpeg` reenvía a `cometa-core/ffmpeg`. Sin la feature `ffmpeg` el decodificador es un `NullDecoder`; `scripts/verify.sh` compila ambas variantes.
 - No hay `rust-version` (MSRV) declarado; `rust-toolchain.toml` fija la versión exacta de Rust que usan cargo y el CI.
@@ -38,7 +39,8 @@ docs/                 documentación
 | `drivers/neo_flight_report` | Informe de vuelo `informe-*.md` al parar la sesión |
 | `drivers/crsf`, `crsf` | ELRS/CRSF por puerto serie (sticks por canales, telemetría) |
 | `drivers/betaflight*`, `drivers/mavlink` | Controladoras simuladas en pruebas. La app ofrece banco USB de lectura y telemetría y misiones MAVLink por UDP. |
-| `drivers/capture` | Vídeo externo por capturadora HDMI-USB (ffmpeg) |
+| `drivers/capture` | Vídeo externo por capturadora HDMI-USB (FFmpeg) |
+| `bench` | Banco USB de solo lectura para placas Betaflight: comprobaciones, pruebas guiadas de ejes y de failsafe, caja negra |
 | `drivers/test_driver` | Driver de banca sobre la sesión real con loopback UDP |
 | `driver` | Traits `DroneDriver` / `DriverSession` y `Capabilities` |
 | `session` | Alias de `drivers::neo` (`pub use drivers::neo::*`); el código vive en `drivers/neo.rs` |
@@ -56,7 +58,10 @@ docs/                 documentación
 | `forest` | Análisis forestal offline (subcomando `cometa forest`) |
 | `gamepad`, `sticks` | Mando vía `gilrs` en hilo propio; máscaras de botones y `GamepadReading` |
 | `legion_hid` | Lectura HID de la Legion Go (solo Windows, solo diagnóstico de «MANDO MUDO») |
-| `link_health`, `telemetry`, `replay`, `logbuf` | Calidad del enlace, CSV de telemetría, lectura de ese CSV para Misiones › Gráficas, registro |
+| `link_health`, `telemetry`, `replay`, `logbuf` | Calidad del enlace, CSV de telemetría, lectura de ese CSV para la página Vuelos, registro |
+| `mission_plan` | Plan de vuelo: límites, importación y exportación GPX/KML, comprobación contra el terreno |
+| `enaire`, `traffic`, `weather` | Zonas publicadas por ENAIRE, tráfico ADS-B y tiempo. Informan; no autorizan ni vuelan |
+| `voice`, `emit`, `cloud` | Voz del asistente (Whisper local), emisión por RTMP y copia en la nube |
 | `settings`, `cred`, `cred_usb` | Ajustes y perfiles, rutas de datos y credenciales, lectura de credenciales por USB (Windows) |
 | `update` | Actualizador desde GitHub Releases |
 | `llm` | Cliente del ASISTENTE (solo texto, sin herramientas) |
@@ -67,23 +72,27 @@ docs/                 documentación
 
 | Módulo | Responsabilidad |
 |---|---|
-| `main`, `shell` | Arranque: CLI, instancia única, modos sin ventana. `shell` es la ventana nativa que enseña la página |
-| `bridge` | Puente entre la app y la página: servidor local, rebanadas de estado, órdenes, imágenes y teclado. Ver [interfaz.md](interfaz.md) |
-| `cli` | Parseo manual de argumentos (sin `clap`) |
-| `controller` | Hilo de conexión y acciones: BLE, Wi-Fi, UDP, CRSF, REC, foto, remux |
-| `app` | Estado de la UI, bucle de pintado, teclado y mando, raíles y barra superior |
-| `lab`, `layout` | Descubrimiento pasivo, diagnóstico de entradas y editor del HUD |
-| `models`, `field` | Tienda de modelos con búsqueda de variantes, descarga a petición y verificación de pesos activos e inactivos. La demostración local usa el vídeo incluido en el ejecutable. |
-| `record` | Cola acotada para vídeo limpio, HUD y telemetría JSONL |
-| `mission`, `atlas_ui`, `map_studio`, `report` | Diario, mapas, fotos y exportaciones PDF y GeoJSON. Misiones y el Estudio de mapas reconocen el gesto de pinza para cambiar la escala. |
-| `offline`, `minimap` | `offline`: visor HiDPI con mipmaps, almacenamiento y descarga cancelable de mapas sin conexión (hasta Casa · z15). `minimap`: minimapa HiDPI (hasta 2048 px) del HUD inmersivo y ajustes de «Posición del piloto» |
-| `i18n` | Idioma de la interfaz: el texto se traduce al pintar |
-| `deck` | Distribución de la barra superior, instrumentos de la cabina y curvas de nivel de la pantalla inicial |
-| `menu` | Siete pestañas, las seis categorías de Ajustes y las búsquedas de ajustes y registro |
-| `hud`, `format`, `widgets`, `theme` | HUD sobre el vídeo, textos y reglas de aviso, componentes, tokens de diseño (fuente Geist embebida) |
-| `chat` | Estado del ASISTENTE |
+| `main`, `cli`, `single_instance` | Arranque, argumentos (sin `clap`), modos sin ventana e instancia única |
+| `shell` | La ventana nativa (`tao` y `wry`) y el menú de macOS, en el hilo principal |
+| `bridge` | Lo que une la aplicación y la página: servidor local (`server`), teclado y foco (`input`), rebanadas de estado, órdenes e imágenes (`mod`) y la prueba del contrato (`contract`) |
+| `app` | El estado y el turno de 60 Hz: teclas, mando, permisos y confirmaciones |
+| `app/*` | Una zona por página: `cockpit`, `connect`, `bench`, `maps`, `plan`, `airspace`, `flights`, `film`, `vision`, `models`, `training`, `lesson`, `assistant`, `broadcast`, `panel`, `settings`, `pad`, `system`, `log`, `world`. Cada una dice qué enseña y qué órdenes acepta |
+| `app/control`, `app/alerts`, `app/pip`, `app/trace` | Arbitraje de mandos, sonidos, segunda cámara y resumen del vuelo en curso |
+| `controller` | Hilo de conexión y acciones: BLE, Wi-Fi, UDP, CRSF, grabación, foto y paso a MP4 |
+| `keys`, `pad_wizard` | Teclado de un turno y asistente que aprende un mando desconocido |
+| `banco`, `devices`, `lab` | Banco USB, y puertos y capturadoras del ordenador, buscados fuera del hilo de la aplicación |
+| `mission`, `missions_ui`, `player`, `recovery` | Diario de vuelos, su lista, el reloj común de vídeo, mapa y gráficas, y recuperación de vídeos interrumpidos |
+| `report` | Informe PDF de un vuelo |
+| `map_studio`, `atlas_ui`, `basemap`, `minimap`, `offline` | Plan de vuelo y sus cálculos, hojas guardadas, fondo de los mapas, minimapa y descargas |
+| `enaire`, `traffic`, `weather` | Lo que la aplicación hace con las zonas, el tráfico y el tiempo que lee el núcleo |
+| `models`, `field` | Modelos de visión: qué hay, qué está descargado y verificado, y los ejemplos |
+| `autopilot`, `guide_replay` | De qué puede partir un ejercicio del simulador y su repaso |
+| `chat`, `voice` | Conversación del asistente y voz con F12 |
+| `stream`, `record`, `layout` | Emisión, grabación de vídeo limpio y con datos, y dónde va cada dato sobre la imagen grabada |
+| `web_panel` | Panel web local de solo lectura y enlace con la nube. Tiene su propia página en `assets/web` |
+| `i18n` | Los siete idiomas: un catálogo (`assets/i18n/ui.tsv`) que se traduce al enseñar el texto |
+| `format`, `theme`, `menu`, `clipboard` | Textos y reglas de aviso, tonos, nombres de páginas y portapapeles |
 | `forest_cli` | Subcomando `cometa forest analizar` |
-| `single_instance` | Bloqueo de instancia única |
 
 ## 3. Hilos y flujo de datos
 
@@ -126,17 +135,17 @@ docs/                 documentación
 La UI y el motor no comparten estado mutable salvo dos puntos estrechos:
 
 1. **Snapshot (motor → UI).** `Session` publica una copia inmutable del estado (`publish_snapshot`): etapa (`Idle`, `Connecting`, `Init`, `Engaging`, `Live`, `Error`, `Disconnected`), telemetría, salud del enlace, estadísticas de vídeo, avisos de failsafe, método de conexión. La UI solo lee; los textos y reglas de aviso se derivan de él en `format.rs`.
-2. **Controles y acciones (UI → motor).** Los sticks viajan en una estructura bajo mutex; los comandos puntuales (DESPEGAR, ATERRIZAR, ATERRIZAR YA, RTH, SEGURO, foto, REC) se encolan como acciones que el hilo de sesión procesa en su tick (`process_pending_actions`).
+2. **Controles y acciones (UI → motor).** Los sticks viajan en una estructura bajo mutex; las órdenes puntuales (despegar, aterrizar, aterrizar ya, volver a casa, seguro, foto, grabar) se encolan como acciones que el hilo de sesión procesa en su tick (`process_pending_actions`).
 
 Consecuencias para quien programe:
 
-- La puerta de despegue se evalúa **dos veces**: en la UI (`format.rs`, `preflight_block_with_options`) para dar el motivo al piloto, y en el motor, que revalida batería y GPS. Las dos no son idénticas: la UI exige además punto de casa, mando conectado y enlace no degradado; el motor aplica batería y GPS (umbral y racha configurados, `gps_takeoff_refusal`) pero no mira home ni mando. El botón Y usa `gps_refusal_ignoring_mode`: sin GPS nunca despega, aunque VUELO SIN GPS esté activo. Ante un cambio, revisar ambas.
+- La puerta de despegue se evalúa **dos veces**: en la aplicación (`format::takeoff_gate`), para decir el motivo o preguntar, y en el motor (`takeoff_refusal` en `drivers/neo.rs`), que la repite con los datos de ese instante: seguro, batería, motores, viento, mando o teclado, punto de casa y GPS (umbral y racha de los ajustes). **Sin GPS hay que confirmarlo en cada despegue**, con el botón o con el mando: el permiso vale solo para ese intento, no se guarda en disco y deja de valer si algo cambia mientras se pregunta. Ante un cambio, revisa las dos.
 - Los drivers implementan `DroneDriver` y `DriverSession`. La sesión del Neo sobrescribe los métodos de seguridad, vídeo, registro y perfil de mando. La sesión CRSF también implementa `set_dry` y vuelve a comprobar el mando y las condiciones de enlace antes de aceptar una activación de control.
-- El controlador crea la sesión del Neo directamente (`launch_session`); `NeoDriver` y `TestDriver` existen pero la app no pasa por ellos. Solo `CrsfDriver` se instancia desde la app.
+- El controlador crea la sesión del Neo directamente (`launch_session`); `CrsfDriver` y `MavlinkDriver` se instancian desde la app; `NeoDriver`, `BetaflightDriver` y `TestDriver` existen, pero la app no vuela con ellos.
 
 ## 5. Flujo de conexión: BLE → Wi-Fi → UDP/DUML → vídeo
 
-Camino principal del DJI Neo (botón «CONECTAR POR BLUETOOTH»):
+Camino principal del DJI Neo (Conexión › DJI Neo › Conectar):
 
 1. **BLE** (`ble::pair_and_get_wifi`). Servicio GATT `0000fff0-…`, notificaciones en `0xFFF4`, escritura en `0xFFF5` (sin respuesta, un mínimo de 80 ms entre escrituras). Se empareja (comandos `0x07/0x45`; si el dron pide pulsar su botón 2–3 s, la UI lo muestra), se leen BSSID, SSID y clave del AP (`0x07/0x0C`, `0x07/0x07`, `0x07/0x0E`) y se desconecta siempre para no dejar el Neo retenido. En Windows va por WinRT propio porque `btleplug` fija un MTU de 20 y trocea el frame de emparejamiento de 54 B en tres escrituras que el Neo descarta.
 2. **Wi-Fi** (`wifi::connect_wifi`). Unión al AP oculto. Antes de dar por buena una IP 192.168.2.x valida SSID y BSSID asociados contra las credenciales emparejadas (si falta el BSSID, pide reemparejar). En Windows crea un perfil `nonBroadcast` con `netsh`, pausa los perfiles de conexión automática y los restaura siempre al cerrar (si la app muere, `paused_profiles.json` permite restaurarlos al siguiente arranque). En macOS guarda y restaura la red anterior al cerrar y asocia con CoreWLAN pasando la clave en memoria, sin argv.
@@ -151,17 +160,17 @@ Camino principal del DJI Neo (botón «CONECTAR POR BLUETOOTH»):
 
 Variantes:
 
-- **Conexión manual** («WI-FI + UDP» con SSID y clave, o «SOLO UDP»), y `--no-wifi` para gestionar la red a mano.
+- **Conectar a mano** (red y clave, o «Ya estoy en su red»), y `--no-wifi` para gestionar la red uno mismo.
 - **Reintento en frío** (hasta 2 veces, con 2 s de espera) si el dron arranca en modo SDR sin vídeo ni telemetría. El motor intenta negociar la conmutación Wi-Fi WLM paso a paso (`0x07/0x93`, `0x51/0x1C`, `0x51/0x41`, `0x51/02→08→06`). **Experimental:** no se ha probado con el dron real.
 - **ELRS/CRSF** no usa BLE ni Wi-Fi: `ConnectKind::Crsf` abre el puerto serie y crea un `CrsfDriver`. Sin reintento en frío.
-- **F1 → Betaflight** abre el banco USB de solo lectura, sin pilotaje. **F1 → MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Con un perfil DroneBridge o SITL y telemetría de vehículo se puede quitar SEGURO: tras 0,25 s de neutro los sticks pilotan por `MANUAL_CONTROL`, y el despegue y el aterrizaje son órdenes explícitas. Sin ese perfil se queda en SEGURO. No está validado en vuelo.
+- **Conexión › Betaflight** es el banco USB de solo lectura, sin pilotaje. **Conexión › MAVLink** ofrece telemetría y misiones por UDP en fase experimental. Con un perfil DroneBridge o SITL y telemetría de vehículo se puede quitar el seguro: tras 0,25 s de neutro los sticks pilotan por `MANUAL_CONTROL`, y el despegue y el aterrizaje son órdenes explícitas. Sin ese perfil, el seguro se queda puesto. No está validado en vuelo.
 
 ## 6. Ruta de decodificación
 
 1. **Reensamblado** (`video.rs`). Cada paquete de vídeo lleva número de frame cíclico, índice de parte (u16 LE) y hasta 1452 B de datos. Un frame es completo cuando sus partes son contiguas, y la decodificación solo empieza en el primer VPS. Si la cola de decodificación (8 trozos) se llena, se descarta entera, se cuenta en `queue_drops` y se pide un keyframe (`0x18/0x47`).
 2. **Decodificación** (`decode.rs`, hilo `cometa-hevc`). FFmpeg usa `flags=+low_delay`, `err_detect=explode` y `thread_type=slice`. Se eliminan los SEI 39/40. Si falta una referencia o se descarta un cuadro incompleto, el decodificador vacía las referencias y espera una imagen de acceso aleatorio. La sesión solicita imágenes clave con límite de frecuencia. El diagnóstico conserva los descartes acumulados de la cola y la evaluación del enlace olvida esa saturación tras dos segundos sin nuevos descartes. En Windows empieza por CPU. A partir de una imagen IDR o CRA con VPS, SPS y PPS completos, un hilo independiente prueba D3D11VA sobre las mismas unidades. La cola de prueba admite hasta 24 unidades y 8 MiB en espera. Si no alcanza el directo, deja de aceptar datos a los 3 s. Una discontinuidad invalida la prueba. El hilo entrega el contexto solo cuando ha transferido las imágenes pendientes. El decodificador activo conserva las referencias, la matriz y el rango de color. Los fotogramas de prueba nunca llegan al visor ni a los contadores. La opción `--sw-decode` o la presencia de `COMETA_FORCE_SW` fuerzan software. En macOS y Linux siempre es software.
-3. **Conversión.** Solo el frame más reciente de cada ráfaga se convierte a RGB24 (se decodifica todo para mantener las referencias) y se escala con `swscale` al tamaño de la ventana (escala máxima 2x; «Render rápido» usa bilineal).
-4. **Pintado.** La UI recoge el frame del slot; el HUD se dibuja encima.
+3. **Conversión.** Solo el frame más reciente de cada ráfaga se convierte a RGB24 (se decodifica todo para mantener las referencias) y se escala con `swscale` al tamaño de la ventana (escala máxima 2x; «Dibujado rápido» usa bilineal).
+4. **Pintado.** El puente manda a la página el último frame del slot, en RGB y como mucho a 1920×1080, y ella lo pinta con WebGL. Si va lenta se saltan imágenes, no se acumulan. Los datos se dibujan encima.
 5. **Detección.** `cometa-detect` toma el mismo frame vigente y publica cajas; no bloquea el vídeo.
 6. **Grabación.** REC escribe el flujo HEVC crudo (`vuelo-*.hevc`) en un hilo aparte; al parar se remuxa a `.mp4` sin recodificar, con fps fijo de 30, y el `.hevc` se conserva. Si hay vuelo en curso, el remux se difiere hasta aterrizar.
 
@@ -173,19 +182,19 @@ El comportamiento que protege el vuelo está en el **motor de sesión** (`crates
 
 | Failsafe | Dónde | Detalle |
 |---|---|---|
-| SEGURO (solo vídeo) | `neo.rs`, `compute_controls` | Siempre activo al arrancar (`dry = !demo`); sticks sustituidos por neutro; despegue y RTH rechazados; aterrizar solo si el OSD indica motores en marcha; no suprime descensos automáticos con motores en el OSD |
+| Seguro puesto (solo vídeo) | `neo.rs`, `compute_controls` | Siempre activo al arrancar (`dry = !demo`); sticks sustituidos por neutro; despegue y vuelta a casa rechazados; aterrizar solo si el OSD indica motores en marcha; no suprime descensos automáticos con motores en el OSD |
 | Interbloqueo de neutral | `neo.rs` | Tras armar o reconectar el mando, sticks y botones bloqueados hasta 0,25 s en neutro |
-| Enlace perdido | `neo.rs` | A los 4 s sin datos, sticks a neutro; a los 8 s, con motores en el OSD y sin aterrizaje ya armado (también en SEGURO), descenso por throttle mínimo hasta 2 s de OSD con motores parados |
+| Enlace perdido | `neo.rs` | A los 4 s sin datos, sticks a neutro; a los 8 s, con motores en el OSD y sin aterrizaje ya armado (también con el seguro puesto), descenso por throttle mínimo hasta 2 s de OSD con motores parados |
 | Batería | `neo.rs` | Con `soc ≤ batt_land_soc` (12 % por defecto) aterrizaje automático; rechaza despegar |
 | Geocerca | `neo.rs` | Por defecto solo registra; con el interruptor activo, desciende al superar un 20 % del límite |
 | Pérdida de mando | `neo.rs`, aviso en `app.rs` | Sticks a neutro sin cambiar de fuente; Mando/Teclado se eligen explícitamente en tierra |
-| ATERRIZAR YA | `neo.rs` | Mantener 1 s (botón, tecla `F` o Vista del mando); envía FORCE_LANDING + CONFIRM_LANDING y desciende |
+| Aterrizar ya | `neo.rs` | Mantener 1 s (botón, tecla `F` o Vista del mando); envía FORCE_LANDING + CONFIRM_LANDING y desciende |
 | Puerta de despegue | `format.rs` (UI) y `neo.rs` (motor) | Ver sección 4 |
-| Bloqueo de actualización | `app/update_prompt.rs`, `menu.rs`, `app.rs` | El aviso inicial y los botones de Ajustes comprueban enlaces, grabación, vídeo, banco USB y demo antes de instalar o reiniciar. |
+| Bloqueo de actualización | `app/update_prompt.rs`, `app/system.rs` | La línea de la barra lateral y los botones de Ajustes comprueban enlaces, grabación, vídeo, banco USB y demo antes de instalar o reiniciar. |
 
-El descenso automático es un stick de throttle mínimo sostenido, no un comando de aterrizaje del dron; armado, el piloto puede cancelarlo subiendo gas. SEGURO no lo cancela ni envía sticks, y un OSD ausente tampoco lo cancela; solo terminan 2 s de OSD positivo con motores parados. La altitud lleva referencia (`AltitudeReference`) y el CSV nuevo añade `alt_ref`. Ni el descenso por pérdida de enlace ni ATERRIZAR YA se han validado en vuelo: solo en el banco `--firefight` y en tests de loopback.
+El descenso automático es un stick de throttle mínimo sostenido, no un comando de aterrizaje del dron; armado, el piloto puede cancelarlo subiendo gas. El seguro no lo cancela ni envía sticks, y un OSD ausente tampoco lo cancela; solo terminan 2 s de OSD positivo con motores parados. La altitud lleva referencia (`AltitudeReference`) y el CSV nuevo añade `alt_ref`. Ni el descenso por pérdida de enlace ni «Aterrizar ya» se han validado en vuelo: solo en el banco `--firefight` y en tests de loopback.
 
-El banco `cometa --firefight` ejecuta 5 casos (ENLACE, BATERÍA, MANDO, VÍDEO, GEOCERCA) contra el motor real con un enlace cerrado y un mando falso; sale con código 0 si todo pasa. Los mismos casos corren en `cargo test` (`drivers/neo_firefight.rs`, bajo `cfg(test)` o con la feature `firefight`). El banner de `--firefight` (`neo_firefight.rs`) y los comentarios de cabecera de `drivers/neo.rs` y `drivers/mod.rs` todavía mencionan `session.rs`; el motor es `drivers/neo.rs`.
+El banco `cometa --firefight` ejecuta 5 casos (ENLACE, BATERÍA, MANDO, VÍDEO, GEOCERCA) contra el motor real con un enlace cerrado y un mando falso; sale con código 0 si todo pasa. Los mismos casos corren en `cargo test` (`drivers/neo_firefight.rs`, bajo `cfg(test)` o con la feature `firefight`).
 
 ## 8. Resumen de protocolo
 
@@ -216,7 +225,9 @@ Ejecuta `cargo test --workspace --locked` para comprobar los dos paquetes. El n�
 | `crates/core/tests/crsf_sim.rs` | Módulo CRSF simulado con un par de sockets en Unix y TCP local en Windows |
 | `crates/core/tests/forest_almoster.rs` | Análisis forestal de extremo a extremo (1) |
 | `crates/cometa/tests/cli_e2e.rs` | CLI, acceso al perfil, cierre del proceso de prueba y exclusión de la clave Wi-Fi del registro. La contención del bloqueo se prueba con dos procesos en Unix y con un mutex de prueba en Windows. |
-| `crates/cometa/tests/design_tokens.rs`, `ui_density.rs` | Tokens de diseño y densidad de la UI (5 y 2) |
+| `crates/cometa/tests/i18n_coverage.rs`, `log_english.rs`, `docs_coherence.rs` | Los siete idiomas sin huecos ni filas muertas, el registro en inglés y la documentación al día |
+| `ui/test/` | La página: textos, clases, contraste, navegación con mando y la forma de los datos que manda Rust |
+| `pnpm --dir ui screens` | Cada pantalla en siete idiomas y cuatro tamaños: nada cortado, tapado ni sin nombre |
 | `cometa --firefight` | Banco de failsafes (5 casos), también dentro de `cargo test` |
 
 Límites conocidos: no hay tests contra hardware real de ELRS, Betaflight ni MAVLink (solo mocks en proceso); el flujo de arranque en frío y los failsafes de vuelo no están validados en vuelo.
@@ -226,10 +237,10 @@ En Mac, `scripts/verify.sh` ejecuta formato, clippy, pruebas con dependencias bl
 ## 10. Cómo se construyen las releases
 
 1. La CI de `main`, de las ramas `release/**` y de las propuestas de cambio prueba Windows y macOS. El flujo de Mac compila desde el código fuente, crea la aplicación local para Apple Silicon y comprueba la firma local, la versión y sus bibliotecas.
-2. Una etiqueta `vX.Y.Z` llama al mismo [flujo de Windows](../.github/workflows/build-artifact.yml) que el ensayo manual. Descarga FFmpeg y ONNX Runtime fijados por SHA-256. El ZIP portátil incluye las bibliotecas, sus licencias y el mismo ejecutable que se ofrece por separado. El diagnóstico se ejecuta en una carpeta nueva con un PATH limitado. Los modelos se descargan desde F2.
+2. Una etiqueta `vX.Y.Z` llama al mismo [flujo de Windows](../.github/workflows/build-artifact.yml) que el ensayo manual. Descarga FFmpeg y ONNX Runtime fijados por SHA-256. El ZIP portátil incluye las bibliotecas, sus licencias y el mismo ejecutable que se ofrece por separado. El diagnóstico se ejecuta en una carpeta nueva con un PATH limitado. Los modelos se descargan desde Visión › Modelos.
 3. En [el flujo de publicación](../.github/workflows/release.yml), otro trabajo comprueba que la etiqueta y Cargo coinciden, firma las tres sumas de Windows con Ed25519 y verifica las firmas. Solo el último trabajo tiene permiso de escritura. Crea un borrador de nueve archivos con las notas del registro de cambios.
 4. Antes de promover el borrador se descargan y comprueban los archivos finales, el arranque en limpio y la actualización sobre las bibliotecas de la versión anterior. Consulta el [procedimiento de entrega](../CONTRIBUTING.md#proceso-de-release).
 
-El actualizador integrado (`update.rs`) consulta `releases/latest`, verifica la firma Ed25519 de la suma, el nombre y la versión, descarga `cometa.exe` y comprueba su SHA-256 antes de sustituirlo. Conserva el anterior en `.old` hasta el siguiente inicio. En Windows, el aviso inicial y los botones de instalación y reinicio en Ajustes comprueban si hay grabación, vídeo, banco USB, una conexión en curso o una simulación activa. Las bibliotecas se distribuyen en el ZIP completo.
+El actualizador integrado (`update.rs`) consulta `releases/latest`, verifica la firma Ed25519 de la suma, el nombre y la versión, descarga `cometa.exe` y comprueba su SHA-256 antes de sustituirlo. Conserva el anterior en `.old` hasta el siguiente inicio. En Windows, la línea de la barra lateral y los botones de instalación y reinicio en Ajustes comprueban si hay grabación, vídeo, banco USB, una conexión en curso o una simulación activa. Las bibliotecas se distribuyen en el ZIP completo.
 
 Windows ejecuta la versión publicada como aplicación gráfica. Redirige la salida de `--version` y `--selftest` para leer el diagnóstico. En Mac con Apple Silicon se distribuye [Cometa.app](macos.md#instalación-en-mac) en un ZIP. Un Mac de distribución firma el paquete con Developer ID, lo envía a Apple por Xcode y valida la aplicación extraída. El certificado y la clave privada se gestionan en el llavero del Mac.
