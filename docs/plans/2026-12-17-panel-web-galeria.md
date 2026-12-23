@@ -2,7 +2,7 @@
 
 17 de diciembre de 2026. Vía paralela al [plan de vuelo (rev. 8)](2026-12-17-autopilot-plan-definitivo.md). El navegador no vuela.
 
-La forma sale de `cometa-final.figcraft` (página **20 · Panel web y móvil**) y del kit de las páginas **14 · Sistema de diseño** y **15 · Identidad**, en `docs/mockups/` del workspace de trabajo (fuera de este repositorio). Lo cerró el hilo [Verify Figcraft Access](t3-thread://v2/ec4c304d-1a15-40af-98f3-71fd02556474/42f6725c-8290-4124-b491-1ce3f40a4025) el 17 de diciembre, con `verify_f4.py` y `verify_borders.py` en verde. Los informes de esa pasada están en `research_notes/menus-final-2026-12-17/` (también en el workspace).
+La forma sale de `cometa-final.figcraft` (página **20 · Panel web y móvil**) y del kit de las páginas **14 · Sistema de diseño** y **15 · Identidad**, en `docs/mockups/` del workspace de trabajo (fuera de este repositorio). Lo cerró el hilo Verify Figcraft Access el 17 de diciembre, con `verify_f4.py` y `verify_borders.py` en verde. Los informes de esa pasada están en `research_notes/menus-final-2026-12-17/` (también en el workspace).
 
 ## Lo que ya está dibujado
 

@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/josete734/cometa/security/advisories/new
     about: Report it privately. See SECURITY.md.
   - name: Troubleshooting
-    url: https://github.com/josete734/cometa/blob/main/docs/en/use.md#troubleshooting
+    url: https://cometapp.org/manual/#help
     about: Check the guides for installation, controller and video problems.

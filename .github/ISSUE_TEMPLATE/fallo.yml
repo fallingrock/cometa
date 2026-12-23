@@ -11,7 +11,7 @@ body:
     attributes:
       label: Version
       description: Open F7 → System → About. If the app won't open, give the version from the download page.
-      placeholder: "1.8.0"
+      placeholder: "2.0.0"
     validations:
       required: true
   - type: dropdown
@@ -46,7 +46,7 @@ body:
         - ELRS / CRSF
         - Betaflight USB
         - MAVLink
-        - ESP32 / DroneBridge / ESP-NOW
+        - ESP32 / DroneBridge
         - USB / HDMI video capture
         - Other
     validations:

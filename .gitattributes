@@ -1,4 +1,3 @@
-port-base/** linguist-documentation
 site/**    linguist-documentation=true
 scripts/** linguist-detectable=false
 docs/**    linguist-documentation=true

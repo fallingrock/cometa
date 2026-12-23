@@ -2,7 +2,7 @@
 
 **Estado del incidente comunicado** · Abierto. Se reprodujeron fallos que pueden explicar parte de los síntomas. La captura no identifica el modelo, la compilación, la plataforma, la causa del sonido ni el primer punto de divergencia. Los ensayos se hicieron con eventos de interfaz, un receptor UDP en la misma máquina y audio de prueba. No se conectó ninguna aeronave.
 
-[Volver al plan](README.md#p0-control-manual-por-teclado) · [Registro en el manual](../uso.md#registro-f3)
+[Volver al plan](README.md#p0-control-manual-por-teclado) · [Registro en el manual](../uso.md#teclas-y-registro)
 
 ## Qué cambió
 

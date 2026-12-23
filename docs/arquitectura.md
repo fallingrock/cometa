@@ -22,7 +22,7 @@ docs/                 documentación
 - **`crates/cometa`** es la aplicación: la ventana nativa, el estado y las reglas de cada página, el controlador de conexión y la CLI. No dibuja nada: manda el estado a la página y recibe órdenes.
 - **`ui/`** es lo que se ve. Se compila aparte y el resultado (`crates/cometa/assets/ui`) va en el repositorio y dentro del ejecutable. Cómo está hecha y cómo se cambia, en [interfaz.md](interfaz.md).
 - **Origen del código.** `crates/core` nació como un port a Rust de ally-neo, la app Python anterior (1.7.2), cuyo formato de cable se verificó contra el dron y capturas reales. Aquel código Python ya no se mantiene en el repo: se retiró en la 0.11.2 y sigue disponible en el historial de Git (`git log -- port-base`). Aquí solo quedan los módulos Rust, que han evolucionado por su cuenta, y fixtures propios en `crates/core/tests/fixtures/`.
-- Features de `cometa-core`: `default = ["ffmpeg"]` (FFmpeg vía `ffmpeg-next` 9.1) y `firefight` (banco de failsafes, activado siempre por el workspace). En `cometa`, `core-ffmpeg` reenvía a `cometa-core/ffmpeg`. Sin la feature `ffmpeg` el decodificador es un `NullDecoder`; `scripts/verify.sh` compila ambas variantes.
+- Features de `cometa-core`: `default = ["ffmpeg"]` (FFmpeg vía `ffmpeg-next` 9.1) y `firefight` (banco de failsafes, activado siempre por el workspace). Sin la feature `ffmpeg` el decodificador es un `NullDecoder`; `scripts/verify.sh` compila ambas variantes.
 - No hay `rust-version` (MSRV) declarado; `rust-toolchain.toml` fija la versión exacta de Rust que usan cargo y el CI.
 
 ## 2. Mapa de módulos
@@ -218,7 +218,7 @@ Ejecuta `cargo test --workspace --locked` para comprobar los dos paquetes. El n�
 
 | Ubicación | Contenido |
 |---|---|
-| Tests unitarios en `src/` | Concentrados en `drivers/neo.rs` (35), `wifi.rs` (26), `flight.rs` (15), `detect.rs` (16), `swudp.rs`, `ble.rs`, `encounters.rs`, `decode.rs`, `crsf.rs`, `drivers/betaflight_mock.rs` (11) y `format.rs` en `cometa` |
+| Tests unitarios en `src/` | Concentrados en `drivers/neo.rs`, `wifi.rs`, `flight.rs`, `detect.rs`, `swudp.rs`, `ble.rs`, `encounters.rs`, `decode.rs`, `crsf.rs`, `drivers/betaflight_mock.rs` y `format.rs` en `cometa` |
 | `crates/core/tests/e2e_loopback.rs` | Sesión del Neo completa contra un dron simulado por UDP local (4) |
 | `crates/core/tests/real_captures.rs` | Tramas reales capturadas, desde `tests/fixtures` (15) |
 | `crates/core/tests/video_reassembly.rs` | Reensamblado de vídeo (11) |

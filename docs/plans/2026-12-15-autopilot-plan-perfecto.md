@@ -7,7 +7,7 @@
 > [`autopilot-revision-hostil.md`](autopilot-revision-hostil.md), la guía de campo
 > [`autopilot-montaje.md`](autopilot-montaje.md) y el mapa de
 > [`autopilot-implementacion.md`](autopilot-implementacion.md).
-> Mockup de Ajustes: [`cometa-diseno/Autopilot/index.html`](../../../cometa-diseno/Autopilot/index.html).
+> Mockup de Ajustes: `cometa-diseno/Autopilot/index.html`.
 > Investigación de base: [`2026-12-15-autopilot.md`](2026-12-15-autopilot.md).
 
 ---
@@ -486,7 +486,7 @@ Compuertas para `Listo` (todas visibles; cualquier fallo muestra motivo):
 ## 7. Ajustes de Autopilot (mockup y modelo de datos)
 
 Mockup interactivo en **Grafito** (HTML offline, 1280×800 y 960×600):
-[`cometa-diseno/Autopilot/index.html`](../../../cometa-diseno/Autopilot/index.html)
+`cometa-diseno/Autopilot/index.html`
 (abre en navegador; ver `Guia.md` y `Sistema/README.md`).
 
 Pestañas y campos (valores por defecto; el mockup usa los mismos):
@@ -622,7 +622,7 @@ dos mandos a la vez; geocerca/RTH nativos en vuelo real.
 - Montaje paso a paso: [`autopilot-montaje.md`](autopilot-montaje.md)
 - Revisión hostil completa: [`autopilot-revision-hostil.md`](autopilot-revision-hostil.md)
 - Mapa de implementación (Fases 0–2): [`autopilot-implementacion.md`](autopilot-implementacion.md)
-- Mockup de Ajustes (Grafito, offline): [`cometa-diseno/Autopilot/index.html`](../../../cometa-diseno/Autopilot/index.html)
+- Mockup de Ajustes (Grafito, offline): `cometa-diseno/Autopilot/index.html`
 - Plan rev. 3 (base): [`2026-12-15-autopilot-final.md`](2026-12-15-autopilot-final.md)
 - Investigación y fuentes: [`2026-12-15-autopilot.md`](2026-12-15-autopilot.md) y
   [`autopilot-revision-hostil.md`](autopilot-revision-hostil.md) §Fuentes.

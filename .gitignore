@@ -22,6 +22,7 @@ cloud/*/public/
 cloud/*/dist/
 cloud/*/.dev.vars
 cloud/*/.dev.vars.*
+!cloud/*/.dev.vars.example
 cloud/*/.deploy.env
 cloud/*/test-results/
 
@@ -30,4 +31,3 @@ cloud/*/test-results/
 /models/*.onnx.data
 /models/*.part
 cometa-rs/models/
-modelenv/

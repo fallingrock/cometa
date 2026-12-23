@@ -346,7 +346,7 @@ cargo run --release --locked -p cometa -- --demo
    se lanzan a mano.
 5. Criterio de salida en SITL: `Hover` estable, `Goto` 100 m, `Return` y `Land` con
    descenso controlado; fallos de enlace/batería/geocerca/modo → salida de `Activo`
-   sin pelear. Recuerda que [docs/SITL.md](SITL.md:7-9) avisa de que las pruebas
+   sin pelear. Recuerda que [docs/SITL.md](../SITL.md) avisa de que las pruebas
    locales actuales **no** validan SITL ni hardware: esa validación es la Fase 6.
 
 ### 4.3 PX4 SITL

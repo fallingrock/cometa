@@ -31,7 +31,7 @@ Cometa se distribuye bajo **GPL-3.0-only** (ver `LICENSE`). Usa este software y 
 - **OpenStreetMap**. Datos © [colaboradores de OpenStreetMap](https://www.openstreetmap.org/copyright), [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Las zonas guardadas se extraen, cuando las pides, de las [compilaciones diarias de Protomaps](https://maps.protomaps.com/builds/).
 - **Relieve**: teselas Terrarium de Mapzen en AWS. Europa usa datos de Copernicus financiados por la Unión Europea (capas EU-DEM); también SRTM, cortesía del U.S. Geological Survey. [Atribuciones completas](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
 - **Fotos aéreas y topográfico**: servicios del IGN/CNIG, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) a través de scne.es. La capa de cubiertas de Cataluña es [ICGC, Cobertes del sòl 2024](https://www.icgc.cat/es/Geoinformacion-y-mapas/Servicios-en-linea-Geoservicios/WMS-Cubiertas-del-suelo), CC BY 4.0.
-- **Natural Earth** (dominio público): el mapa del mundo y los países del buscador, incluidos en el ejecutable.
+- **Natural Earth** (dominio público): el mapa del mundo y los países del buscador, incluidos en el ejecutable. Lo regenera `scripts/build-overview.py`.
 - **GeoNames**: los pueblos y ciudades del buscador, © [GeoNames](https://www.geonames.org/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Selección de los datos del 23 de diciembre de 2026, incluida en el ejecutable (`crates/core/assets/towns.tsv.gz`). La regenera `scripts/build-towns.py`.
 
 ## Simulador

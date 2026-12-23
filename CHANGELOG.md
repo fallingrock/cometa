@@ -198,16 +198,12 @@ La cabina, los menús, los mapas y el simulador se han dibujado de nuevo para pa
 
 ### Grafito 2
 
-[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.13.1/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.13.1/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.13.1/Cometa-macOS-arm64.zip)
-
 - **Offline maps.** If the Protomaps index is unreachable, Cometa checks a recent daily archive directly. It validates the format and size before offering a regional download.
 - **Flight.** The viewer reserves separate space for notices, battery, weather and flight data. Return to home shows why it is unavailable before the pilot tries it.
 - **Model store.** Filter by task and compare examples and file sizes before choosing what to install.
 - **Missions.** The practice map uses the full workspace while editing. Arrows mark the direction of each sweep.
 
 ### Grafito 2 en español
-
-**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.13.1/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.13.1/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.13.1/Cometa-macOS-arm64.zip)
 
 - **Mapas sin conexión.** Si el índice de Protomaps no responde, Cometa consulta directamente un archivo diario reciente. Antes de ofrecer la descarga regional comprueba el formato y el tamaño.
 - **Vuelo.** El visor separa avisos, batería, tiempo y telemetría. El botón de retorno indica por qué está bloqueado.
@@ -224,16 +220,12 @@ Candidata interna de Grafito 2. La 1.13.1 incluye los cambios de vuelo, tienda y
 
 ### Flight tools, smoke alerts and cloud sync
 
-[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-macOS-arm64.zip)
-
 - **Vision.** A question mark flags unconfirmed smoke. A plus sign marks a persistent track. Overlapping boxes on a single plume now share a vote. On the bundled clip, false smoke alerts across three separate model runs fell from seven to zero on a Legion Go and from six to zero on a Mac. The same clip was used to tune the filter. Review the image before acting on an alert.
 - **Flying and planning.** Updated flight controls, simulator lessons, map tools and mission editing. History can match several search terms and filter flights by their contents.
 - **Model store.** Installed weights from the previous pack remain recognizable. The store identifies changed exports and offers an update.
 - **Optional cloud panel.** Pause and resume file uploads, compare more flights, and check each device’s last completed sync. An empty folder on one device preserves the flights uploaded by others.
 
 ### Vuelo, avisos de humo y sincronización
-
-**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v1.12.0/Cometa-macOS-arm64.zip)
 
 - **Visión.** Una interrogación indica humo sin confirmar y el signo más identifica una pista persistente. Las cajas solapadas sobre una misma columna comparten voto. En el vídeo incluido, los falsos avisos de humo de tres modelos probados por separado bajaron de siete a cero en la Legion Go y de seis a cero en el Mac. Se usó el mismo vídeo para ajustar el filtro. Revisa la imagen antes de actuar.
 - **Vuelo y planificación.** Mejoras en los controles de vuelo, las lecciones del simulador, los mapas y la edición de misiones. El historial permite combinar términos de búsqueda y filtrar los vuelos por contenido.
