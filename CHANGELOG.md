@@ -55,6 +55,7 @@ The cockpit, the menus, the maps and the simulator have been drawn again for sma
 - **Cloud.** An interrupted sync goes on where it stopped and large videos can be retried.
 - **Traffic.** ADS-B measures from the drone, warns by distance when it does not know your height and forgets aircraft that stopped reporting.
 - **Files.** GPX keeps waits and photos. An orthophoto in an unknown coordinate system is no longer placed on the map. A damaged battery log is copied before it is replaced.
+- **Copy.** A text with accents, such as the diagnostics or a place, is pasted as it was, on a Mac and on Windows.
 - **Windows.** No black console window appears. The update replaces the program in a single operation.
 - **Messages.** Errors say what to do. The technical cause goes to the log.
 
@@ -113,6 +114,7 @@ La cabina, los menús, los mapas y el simulador se han dibujado de nuevo para pa
 - **Nube.** Una copia interrumpida sigue por donde iba y los vídeos grandes se pueden reintentar.
 - **Tráfico.** ADS-B mide desde el dron, avisa por distancia cuando no conoce tu altura y olvida los aviones que dejan de emitir.
 - **Archivos.** GPX conserva esperas y fotos. Una ortofoto con un sistema de coordenadas desconocido ya no se coloca en el mapa. Un diario de baterías dañado se copia antes de sustituirlo.
+- **Copiar.** Un texto con acentos, como el diagnóstico o un lugar, se pega tal cual, en Mac y en Windows.
 - **Windows.** Ya no aparece una consola negra. La actualización cambia el programa en una sola operación.
 - **Mensajes.** Los errores dicen qué hacer. La causa técnica va al registro.
 
