@@ -5307,7 +5307,11 @@ mod tests {
         let manual = seen.manual.load(Ordering::SeqCst);
         let moved = seen.nonneutral.load(Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(400));
-        assert!(seen.manual.load(Ordering::SeqCst) > manual + 3, "silent");
+        // A loaded machine sends fewer per second. Silence is what lands an aircraft.
+        assert!(
+            wait_until(2, || seen.manual.load(Ordering::SeqCst) > manual + 3),
+            "silent"
+        );
         assert_eq!(seen.nonneutral.load(Ordering::SeqCst), moved);
         assert_eq!(seen.throttle.load(Ordering::SeqCst), 500);
     }

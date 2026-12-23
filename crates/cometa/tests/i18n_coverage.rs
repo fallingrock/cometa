@@ -29,7 +29,9 @@ fn sources(folder: &str, kinds: &[&str]) -> Vec<(String, String)> {
                 .any(|kind| path.extension() == Some(kind.as_ref()))
             {
                 let name = path.file_name().unwrap().to_string_lossy().into_owned();
-                out.push((name, std::fs::read_to_string(&path).unwrap()));
+                // Git writes CRLF on Windows.
+                let text = std::fs::read_to_string(&path).unwrap();
+                out.push((name, text.replace("\r\n", "\n")));
             }
         }
     }
