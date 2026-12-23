@@ -32,7 +32,6 @@ pub const TYPE_LINK_STATS: u8 = 0x14;
 pub const TYPE_CHANNELS: u8 = 0x16;
 pub const TYPE_ATTITUDE: u8 = 0x1E;
 pub const TYPE_FLIGHT_MODE: u8 = 0x21;
-pub const TYPE_DEVICE_PING: u8 = 0x28;
 /// Tramas que solo emite el propio módulo (no el dron): información del
 /// dispositivo, estado de ELRS y sincronismo de mezclador (cada 200 ms).
 pub const TYPE_DEVICE_INFO: u8 = 0x29;

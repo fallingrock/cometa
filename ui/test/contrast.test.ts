@@ -22,7 +22,7 @@ const contrast = (a: string, b: string) => {
 const SURFACES = ['night', 'plate', 'plate-2', 'plate-3']
 
 describe('contrast', () => {
-  it.each(['paper', 'paper-2', 'paper-3', 'flare-hi', 'mint', 'ice', 'amber', 'red'])(
+  it.each(['paper', 'paper-2', 'paper-3', 'mint', 'ice', 'amber', 'red'])(
     '%s reads on every surface',
     (ink) => {
       for (const surface of SURFACES)

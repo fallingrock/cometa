@@ -157,14 +157,6 @@ pub fn stat_rx_window(datagram: &[u8]) -> Option<(u16, u16)> {
     ))
 }
 
-/// Extremo de la ventana de vídeo de bajada del dron desde un STAT type-1.
-pub fn stat_video_cursor(datagram: &[u8]) -> Option<u16> {
-    if datagram.len() < 0x0C || datagram[6] != T_STAT {
-        return None;
-    }
-    Some(u16::from_le_bytes([datagram[0x0A], datagram[0x0B]]))
-}
-
 struct Retained {
     seq: u16,
     packet: Vec<u8>,
@@ -951,7 +943,6 @@ mod tests {
         payload[18..20].copy_from_slice(&0x3018u16.to_le_bytes());
         let mut datagram = udp_header(34, 0x1234, 0x0040, T_STAT).to_vec();
         datagram.extend_from_slice(&payload);
-        assert_eq!(stat_video_cursor(&datagram), Some(0x0120));
         assert_eq!(stat_rx_window(&datagram), Some((0x3000, 0x3018)));
     }
 

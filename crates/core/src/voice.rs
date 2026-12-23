@@ -31,7 +31,6 @@ pub const MAX_RESULT_BYTES: usize = 4 * 1024;
 pub const MODEL_REL: &str = "whisper/ggml-base-q5_1.bin";
 pub const MODEL_BYTES: u64 = 59_707_625;
 pub const MODEL_SHA256: &str = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898";
-const GGML_MAGIC: &[u8] = b"ggml";
 
 /// Sin medición p95 en este entorno. Ver el comentario del módulo.
 pub const VOICE_IN_FLIGHT_MEASURED: bool = false;
@@ -120,20 +119,6 @@ pub fn model_path(configured: &str) -> PathBuf {
     }
 }
 
-/// Identidad publicada del modelo, sin leer el disco.
-pub fn model_identity_ok(len: u64, magic: &[u8], sha256_hex: &str) -> Result<(), ModelError> {
-    if len != MODEL_BYTES {
-        return Err(ModelError::Size);
-    }
-    if magic != GGML_MAGIC {
-        return Err(ModelError::Magic);
-    }
-    if !sha256_hex.eq_ignore_ascii_case(MODEL_SHA256) {
-        return Err(ModelError::Digest);
-    }
-    Ok(())
-}
-
 /// Tamaño y magic. No calcula el hash: eso ocurre justo antes de cargar.
 pub fn model_header_ok(path: &Path) -> Result<(), ModelError> {
     let meta = std::fs::metadata(path).map_err(|err| {
@@ -202,27 +187,6 @@ pub fn is_silence(pcm: &[f32]) -> bool {
     }
     let rms = (sum / pcm.len() as f64).sqrt();
     peak < 0.02 && rms < 0.008
-}
-
-pub trait Transcriber {
-    fn transcribe(&mut self, pcm: &[f32], language: Option<&str>) -> Result<String, String>;
-}
-
-/// El silencio no llega al modelo. Un resultado vacío tampoco se inventa.
-pub fn transcribe_if_speech<T: Transcriber>(
-    pcm: &[f32],
-    language: Option<&str>,
-    model: &mut T,
-) -> Result<Option<String>, String> {
-    if is_silence(pcm) {
-        return Ok(None);
-    }
-    let text = model.transcribe(pcm, language)?;
-    if text.trim().is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(text))
-    }
 }
 
 /// Mezcla a mono. `channels == 0` no añade muestras.
@@ -913,69 +877,6 @@ fn tool_matches(tool: Tool, norm: &str) -> bool {
     phrases.iter().any(|phrase| has_phrase(norm, phrase))
 }
 
-/// WAV PCM 16-bit o float 32, mono, 16 kHz. El resto se rechaza: los fixtures
-/// de prueba se generan en memoria y no se guardan en el repositorio.
-pub fn wav_to_pcm(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
-    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-        return Err("wav");
-    }
-    let mut offset = 12;
-    let mut format = None;
-    let mut channels = None;
-    let mut rate = None;
-    let mut bits = None;
-    let mut data = None;
-    while offset + 8 <= bytes.len() {
-        let id = &bytes[offset..offset + 4];
-        let size =
-            u32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap_or([0; 4])) as usize;
-        let start = offset + 8;
-        let end = start.saturating_add(size).min(bytes.len());
-        if id == b"fmt " && end >= start + 16 {
-            format = Some(u16::from_le_bytes([bytes[start], bytes[start + 1]]));
-            channels = Some(u16::from_le_bytes([bytes[start + 2], bytes[start + 3]]));
-            rate = Some(u32::from_le_bytes([
-                bytes[start + 4],
-                bytes[start + 5],
-                bytes[start + 6],
-                bytes[start + 7],
-            ]));
-            bits = Some(u16::from_le_bytes([bytes[start + 14], bytes[start + 15]]));
-        } else if id == b"data" {
-            data = Some(&bytes[start..end]);
-        }
-        offset = end + (size & 1);
-    }
-    if channels != Some(1) || rate != Some(SAMPLE_RATE) {
-        return Err("wav");
-    }
-    let data = data.ok_or("wav")?;
-    match (format, bits) {
-        (Some(1), Some(16)) => {
-            if data.len() % 2 != 0 {
-                return Err("wav");
-            }
-            let mut pcm = Vec::with_capacity(data.len() / 2);
-            for chunk in data.as_chunks::<2>().0 {
-                let sample = i16::from_le_bytes(*chunk);
-                pcm.push(sample as f32 / 32768.0);
-            }
-            Ok(pcm)
-        }
-        (Some(3), Some(32)) => {
-            if data.len() % 4 != 0 {
-                return Err("wav");
-            }
-            let mut pcm = Vec::with_capacity(data.len() / 4);
-            for chunk in data.as_chunks::<4>().0 {
-                pcm.push(f32::from_le_bytes(*chunk));
-            }
-            Ok(pcm)
-        }
-        _ => Err("wav"),
-    }
-}
-
 pub fn technical_log(event: &str) -> String {
     let event: String = event
         .chars()
@@ -991,12 +892,12 @@ pub fn technical_log(event: &str) -> String {
     format!("voice_event={event}")
 }
 
-/// Transcribe PCM ya verificado. El llamador debe haber descartado el silencio:
-/// esta función vuelve a comprobarlo y no carga el modelo si no hay voz.
 fn is_cancelled(cancel: Option<&AtomicBool>) -> bool {
     cancel.is_some_and(|flag| flag.load(Ordering::SeqCst))
 }
 
+/// Transcribe PCM ya verificado. El llamador debe haber descartado el silencio:
+/// esta función vuelve a comprobarlo y no carga el modelo si no hay voz.
 pub fn transcribe_pcm_with_cancel(
     path: &Path,
     pcm: &[f32],
@@ -1101,24 +1002,6 @@ mod tests {
     }
 
     #[test]
-    fn model_identity_accepts_only_the_pinned_file() {
-        assert!(model_identity_ok(MODEL_BYTES, b"ggml", MODEL_SHA256).is_ok());
-        assert_eq!(
-            model_identity_ok(1, b"ggml", MODEL_SHA256),
-            Err(ModelError::Size)
-        );
-        assert_eq!(
-            model_identity_ok(MODEL_BYTES, b"xxxx", MODEL_SHA256),
-            Err(ModelError::Magic)
-        );
-        assert_eq!(
-            model_identity_ok(MODEL_BYTES, b"ggml", "abc"),
-            Err(ModelError::Digest)
-        );
-        assert_eq!(MODEL_SHA256.len(), 64);
-    }
-
-    #[test]
     fn missing_or_short_file_is_not_loaded() {
         let missing =
             std::env::temp_dir().join(format!("cometa-voice-missing-{}", std::process::id()));
@@ -1129,81 +1012,11 @@ mod tests {
         std::fs::remove_file(&path).ok();
     }
 
-    struct Count(u32);
-    impl Transcriber for Count {
-        fn transcribe(&mut self, pcm: &[f32], _: Option<&str>) -> Result<String, String> {
-            self.0 += 1;
-            assert!(!pcm.is_empty());
-            Ok("hola".into())
-        }
-    }
-
     #[test]
-    fn silence_never_calls_the_model_and_a_tone_does() {
-        let mut quiet = Count(0);
-        assert_eq!(
-            transcribe_if_speech(&[0.0; 160], None, &mut quiet).unwrap(),
-            None
-        );
-        assert_eq!(quiet.0, 0);
-        let mut loud = Count(0);
+    fn silence_is_told_from_a_tone() {
+        assert!(is_silence(&[0.0; 160]));
         let tone: Vec<f32> = (0..1600).map(|i| (i as f32 * 0.2).sin()).collect();
         assert!(!is_silence(&tone));
-        assert_eq!(
-            transcribe_if_speech(&tone, Some("es"), &mut loud)
-                .unwrap()
-                .as_deref(),
-            Some("hola")
-        );
-        assert_eq!(loud.0, 1);
-    }
-
-    struct Blank;
-    impl Transcriber for Blank {
-        fn transcribe(&mut self, _: &[f32], _: Option<&str>) -> Result<String, String> {
-            Ok("   ".into())
-        }
-    }
-
-    #[test]
-    fn a_blank_transcript_does_not_invent_words() {
-        let tone = vec![0.2; 800];
-        let mut model = Blank;
-        assert_eq!(transcribe_if_speech(&tone, None, &mut model).unwrap(), None);
-    }
-
-    #[test]
-    fn wav_fixture_is_sixteen_khz_and_lives_only_in_memory() {
-        let pcm = wav_to_pcm(&wav_i16(&[0, 1000, -1000, 0])).unwrap();
-        assert_eq!(pcm.len(), 4);
-        assert!(pcm[0].abs() < 0.0001);
-        assert!(wav_to_pcm(b"nope").is_err());
-        let mut odd = wav_i16(&[0]);
-        odd[24] = 2;
-        odd[25] = 0;
-        assert!(wav_to_pcm(&odd).is_err());
-    }
-
-    fn wav_i16(samples: &[i16]) -> Vec<u8> {
-        let data_len = samples.len() * 2;
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(b"RIFF");
-        bytes.extend_from_slice(&(36 + data_len as u32).to_le_bytes());
-        bytes.extend_from_slice(b"WAVE");
-        bytes.extend_from_slice(b"fmt ");
-        bytes.extend_from_slice(&16_u32.to_le_bytes());
-        bytes.extend_from_slice(&1_u16.to_le_bytes());
-        bytes.extend_from_slice(&1_u16.to_le_bytes());
-        bytes.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
-        bytes.extend_from_slice(&(SAMPLE_RATE * 2).to_le_bytes());
-        bytes.extend_from_slice(&2_u16.to_le_bytes());
-        bytes.extend_from_slice(&16_u16.to_le_bytes());
-        bytes.extend_from_slice(b"data");
-        bytes.extend_from_slice(&(data_len as u32).to_le_bytes());
-        for sample in samples {
-            bytes.extend_from_slice(&sample.to_le_bytes());
-        }
-        bytes
     }
 
     #[test]

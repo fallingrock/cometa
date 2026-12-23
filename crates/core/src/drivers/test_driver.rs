@@ -40,9 +40,6 @@ impl DroneDriver for TestDriver {
     }
 }
 
-/// Sesión de test: el `Session` real del Neo (mismo motor verificado).
-pub type TestSession = Session;
-
 #[cfg(test)]
 mod tests {
     use super::*;

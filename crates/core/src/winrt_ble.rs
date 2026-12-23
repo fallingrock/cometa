@@ -3,7 +3,7 @@
 //! Por qué existe: btleplug hardcodea MTU=20 en Windows y trocea los frames de
 //! 54 B del pairing en 3 writes que el Neo 1 descarta en silencio (CRC de trama
 //! incompleta). bleak (WinRT) negocia MTU 510 y el mismo frame responde al
-//! instante (verificado 8-dic-2026 con bleak_probe.py: respuesta `00 02`
+//! instante (verificado 8-dic-2026 contra el Neo 1 con bleak: respuesta `00 02`
 //! inmediata en fff4 — `00 02` = verificación con botón físico).
 //!
 //! Estructura:

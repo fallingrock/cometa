@@ -342,22 +342,6 @@ pub async fn fetch_mosaic(
     Ok(fetched)
 }
 
-/// Cached sheets overlapping `view`, coarse (largest m/px) first so the UI can
-/// paint low-detail sheets before sharp ones.
-pub fn sheets_intersecting(cache: &[Sheet], view: Area) -> Vec<&Sheet> {
-    let [vw, vs, ve, vn] = view.0;
-    let mut out: Vec<&Sheet> = cache
-        .iter()
-        .filter(|sheet| {
-            let [cx, cy] = sheet.center;
-            let h = sheet.span / 2.;
-            cx - h < ve && vw < cx + h && cy - h < vn && vs < cy + h
-        })
-        .collect();
-    out.sort_by(|a, b| b.resolution_m_per_px().total_cmp(&a.resolution_m_per_px()));
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -532,27 +516,5 @@ mod tests {
         )
         .is_err());
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn sheets_intersecting_sorts_coarse_to_sharp() {
-        let gps = [41.5, 2.1];
-        let coarse = Sheet::new(Layer::Satellite, gps); // 64 km span
-        let sharp = Sheet::with_spec(
-            Layer::Aerial,
-            gps,
-            2_400.,
-            super::super::PX_4K,
-            SheetFormat::Jpeg,
-        );
-        let far = Sheet::with_spec(Layer::Topo, [43.9, 2.1], 12_000., 1280, SheetFormat::Jpeg);
-        let cache = [coarse.clone(), sharp.clone(), far.clone()];
-        let view = gps_area(41.5, 2.1, 3_000.);
-        let hits = sheets_intersecting(&cache, view);
-        assert_eq!(hits.len(), 2); // far sheet does not overlap the view
-        assert_eq!(hits[0].layer, Layer::Satellite); // 50 m/px before 0.44 m/px
-        assert!(hits[0].resolution_m_per_px() > hits[1].resolution_m_per_px());
-        // A view outside every sheet returns nothing.
-        assert!(sheets_intersecting(&cache, gps_area(0., 0., 1_000.)).is_empty());
     }
 }

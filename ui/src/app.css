@@ -47,7 +47,6 @@
   --color-ink: #0b0a08;
   /* The brand and the route. Never a state. */
   --color-flare: #ff5a2a;
-  --color-flare-hi: #ff7b55;
   /* States. */
   --color-mint: #8fe3b0;
   --color-ice: #9ccbff;
@@ -63,7 +62,6 @@
   --font-weight-normal: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
-  --font-weight-bold: 700;
 
   --text-xs: 12px;
   --text-xs--line-height: 16px;
@@ -95,7 +93,6 @@
     }
   }
 
-  --breakpoint-wide: 1120px;
   --container-prose: 640px;
 }
 

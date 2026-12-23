@@ -3,7 +3,7 @@
 //! Nunca corre en segundo plano al abrir el banco: solo cuando el usuario pulsa
 //! «Comprobar última versión». Guarda una caché en disco de 24 h para respetar
 //! el límite de 60 consultas/h sin credenciales de la API de GitHub. Cometa no
-//! flashea nada: enlaza al Betaflight Configurator oficial.
+//! flashea nada: eso se hace en Betaflight Configurator.
 
 use super::proto;
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,6 @@ pub const REF_LATEST_GENERAL: (u8, u8, u8) = (26, 12, 2);
 
 pub const RELEASES_URL: &str =
     "https://api.github.com/repos/betaflight/betaflight/releases?per_page=30";
-pub const CONFIGURATOR_URL: &str = "https://github.com/betaflight/betaflight-configurator/releases";
 /// Vigencia de la caché en disco: 24 horas.
 pub const CACHE_TTL_SECS: u64 = 24 * 60 * 60;
 

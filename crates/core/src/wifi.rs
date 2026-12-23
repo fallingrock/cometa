@@ -1617,17 +1617,6 @@ pub fn wlan_link_resolve(
     }
 }
 
-/// Sonda en un paso (netsh + resolución). El heartbeat de la sesión usa las dos
-/// mitades por separado; esto queda para llamantes que no comparten el Mutex Wi-Fi.
-pub fn wlan_link_probe(
-    managed: &Mutex<Option<WifiConnection>>,
-    session_active: bool,
-    low_latency: &WlanLowLatency,
-) -> Option<WlanLink> {
-    let interfaces = wlan_interfaces()?;
-    wlan_link_resolve(managed, &interfaces, session_active, low_latency)
-}
-
 /// A local probe never changes the current network or claims a drone link.
 #[cfg(target_os = "macos")]
 pub fn wlan_selftest() -> String {
@@ -2095,10 +2084,10 @@ mod tests {
     #[test]
     fn windows_hidden_ssid_xml_is_valid_and_escaped() {
         let xml =
-            build_windows_profile_xml("DJI-NEO-8499", "pass&word<1>", "WPA2PSK", true).unwrap();
-        assert!(xml.contains("<name>DJI-NEO-8499</name>"));
+            build_windows_profile_xml("DJI-NEO-0000", "pass&word<1>", "WPA2PSK", true).unwrap();
+        assert!(xml.contains("<name>DJI-NEO-0000</name>"));
         assert!(xml.contains("<nonBroadcast>true</nonBroadcast>"));
-        let hex: String = "DJI-NEO-8499"
+        let hex: String = "DJI-NEO-0000"
             .as_bytes()
             .iter()
             .map(|b| format!("{b:02X}"))
@@ -2110,7 +2099,7 @@ mod tests {
         assert!(xml.contains("<encryption>AES</encryption>"));
         assert!(xml.contains("<useOneX>false</useOneX>"));
 
-        let wpa3 = build_windows_profile_xml("DJI-NEO-8499", "12345678", "WPA3SAE", true).unwrap();
+        let wpa3 = build_windows_profile_xml("DJI-NEO-0000", "12345678", "WPA3SAE", true).unwrap();
         assert!(wpa3.contains("<authentication>WPA3SAE</authentication>"));
         assert!(build_windows_profile_xml("x", "y", "WEP", true).is_err());
         let visible = build_windows_profile_xml("x", "y", "WPA2PSK", false).unwrap();
@@ -2119,10 +2108,10 @@ mod tests {
 
     #[test]
     fn netsh_parsers_support_english_and_spanish_windows() {
-        let es_profiles = "\nPerfiles en la interfaz Wi-Fi:\n\nPerfiles de directiva de grupo (solo lectura)\n---------------------------------\n    <Ninguno>\n\nPerfiles de usuario\n-------------\n    Perfil de todos los usuarios     : MiCasa_5G\n    Perfil de todos los usuarios     : DJI-NEO-8499\n";
+        let es_profiles = "\nPerfiles en la interfaz Wi-Fi:\n\nPerfiles de directiva de grupo (solo lectura)\n---------------------------------\n    <Ninguno>\n\nPerfiles de usuario\n-------------\n    Perfil de todos los usuarios     : MiCasa_5G\n    Perfil de todos los usuarios     : DJI-NEO-0000\n";
         assert_eq!(
             parse_netsh_profiles(es_profiles),
-            ["MiCasa_5G", "DJI-NEO-8499"]
+            ["MiCasa_5G", "DJI-NEO-0000"]
         );
 
         let en_profiles = "\nProfiles on interface Wi-Fi:\n\nUser profiles\n-------------\n    All User Profile     : HomeWifi\n    All User Profile     : Office_5G\n";
@@ -2224,7 +2213,7 @@ mod tests {
             })),
             None,
         );
-        let state = windows_state("DJI-NEO-8499", "secret123", None);
+        let state = windows_state("DJI-NEO-0000", "secret123", None);
         let result = add_profile(&state, "WPA2PSK");
         set_test_overrides(None, None);
         result.unwrap();
@@ -2327,7 +2316,7 @@ mod tests {
                 }
             })),
         );
-        let mut state = windows_state("DJI-NEO-8499", "secret123", None);
+        let mut state = windows_state("DJI-NEO-0000", "secret123", None);
         let cancel = AtomicBool::new(false);
         let result = windows_connect(&mut state, &cancel);
         let ip = result.unwrap();
@@ -2439,7 +2428,7 @@ mod tests {
         let base = home_netsh_profiles(&calls, 0, &["MiCasa_5G"]);
         let sink = calls.clone();
         let runner: NetshRunner = Arc::new(move |args: &[String], timeout| {
-            if args.first().map(|s| s.as_str()) == Some("connect") && args[1] == "name=DJI-NEO-8499"
+            if args.first().map(|s| s.as_str()) == Some("connect") && args[1] == "name=DJI-NEO-0000"
             {
                 sink.lock().unwrap().push(args.to_vec());
                 return CmdResult {
@@ -2451,7 +2440,7 @@ mod tests {
             base(args, timeout)
         });
         set_test_overrides(Some(runner), Some(Arc::new(|_ip| None)));
-        let mut state = windows_state("DJI-NEO-8499", "secret123", None);
+        let mut state = windows_state("DJI-NEO-0000", "secret123", None);
         state.timeout = Duration::from_secs(28);
         let cancel = AtomicBool::new(false);
         let err = windows_connect(&mut state, &cancel).unwrap_err();
@@ -2461,7 +2450,7 @@ mod tests {
             .unwrap()
             .iter()
             .filter(|c| {
-                c.first().map(|s| s.as_str()) == Some("connect") && c[1] == "name=DJI-NEO-8499"
+                c.first().map(|s| s.as_str()) == Some("connect") && c[1] == "name=DJI-NEO-0000"
             })
             .count();
         assert_eq!(neo_connects, POWER_STATE_MAX_FAILS as usize);
@@ -2811,7 +2800,7 @@ mod tests {
     #[test]
     fn managed_rf_probe_rejoins_only_after_loss_and_backs_off() {
         let _guard = TEST_LOCK.lock().unwrap();
-        let ssid = "DJI-NEO-8499";
+        let ssid = "DJI-NEO-0000";
         let mut state = windows_state(ssid, "secret123", None);
         let interfaces = Arc::new(Mutex::new(format!(
             "SSID : Casa\nSSID : {ssid}\nBSSID : 60:60:1f:aa:bb:cc\nSignal : 78 %"
@@ -2995,28 +2984,19 @@ mod tests {
 
     #[test]
     fn link_probe_votes_low_latency_only_while_the_session_is_live() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        set_test_overrides(Some(Arc::new(|_args, _timeout| ok(""))), None);
         let api = FakeWlanApi::new(wlan_list(&[(g1(), 1)]));
         let ll = WlanLowLatency::with_api(api.clone());
         let wifi = Mutex::new(None);
-        // En macOS la sonda no toca netsh ni wlanapi (como el original).
-        let result = wlan_link_probe(&wifi, true, &ll);
-        if cfg!(windows) {
-            assert!(result.is_some() || true);
-            assert!(!api.calls.lock().unwrap().is_empty());
-        } else {
-            assert!(result.is_none());
-            assert!(api.calls.lock().unwrap().is_empty());
-        }
-        set_test_overrides(None, None);
+        assert_eq!(wlan_link_resolve(&wifi, "", false, &ll), None);
+        assert!(api.calls.lock().unwrap().is_empty());
+        assert_eq!(wlan_link_resolve(&wifi, "", true, &ll), None);
+        assert!(!api.calls.lock().unwrap().is_empty());
     }
 
     #[test]
     fn link_probe_never_holds_the_wifi_lock_across_netsh() {
-        // Antes, `wlan_link_probe` tomaba la guarda del Option y ejecutaba netsh
-        // dentro: un Desconectar en esos 3-6 s esperaba. Ahora la captura de
-        // `show interfaces` va fuera y el lock solo se toca para resolver.
+        // La captura de `show interfaces` (3-6 s de netsh) va fuera y el lock solo
+        // se toca para resolver: un Desconectar en ese hueco no espera.
         let _guard = TEST_LOCK.lock().unwrap();
         let ll = WlanLowLatency::with_api(FakeWlanApi::new(Vec::new()));
         let wifi = Mutex::new(None);
@@ -3130,12 +3110,12 @@ mod tests {
     #[test]
     fn association_validation_requires_ssid_and_bssid() {
         let good = Association {
-            ssid: Some("DJI-NEO-8499".into()),
+            ssid: Some("DJI-NEO-0000".into()),
             bssid: Some("60:60:1F:AA:BB:CC".into()),
         };
-        assert!(verify_association("DJI-NEO-8499", "60:60:1f:aa:bb:cc", Some(&good)).is_ok());
+        assert!(verify_association("DJI-NEO-0000", "60:60:1f:aa:bb:cc", Some(&good)).is_ok());
         assert!(
-            verify_association("DJI-NEO-8499", "60:60:1f:aa:bb:cc", None)
+            verify_association("DJI-NEO-0000", "60:60:1f:aa:bb:cc", None)
                 .unwrap_err()
                 .contains("ningún Wi-Fi")
         );
@@ -3144,35 +3124,35 @@ mod tests {
             bssid: Some("60:60:1f:aa:bb:cc".into()),
         };
         assert!(
-            verify_association("DJI-NEO-8499", "60:60:1f:aa:bb:cc", Some(&home))
+            verify_association("DJI-NEO-0000", "60:60:1f:aa:bb:cc", Some(&home))
                 .unwrap_err()
                 .contains("otro Wi-Fi")
         );
         let wrong_ap = Association {
-            ssid: Some("DJI-NEO-8499".into()),
+            ssid: Some("DJI-NEO-0000".into()),
             bssid: Some("aa:bb:cc:dd:ee:ff".into()),
         };
         assert!(
-            verify_association("DJI-NEO-8499", "60:60:1f:aa:bb:cc", Some(&wrong_ap))
+            verify_association("DJI-NEO-0000", "60:60:1f:aa:bb:cc", Some(&wrong_ap))
                 .unwrap_err()
                 .contains("otro dron")
         );
-        assert!(verify_association("DJI-NEO-8499", "", Some(&good))
+        assert!(verify_association("DJI-NEO-0000", "", Some(&good))
             .unwrap_err()
             .contains("Empareja de nuevo"));
         let parsed = parse_netsh_associations(
-            "    Name : Wi-Fi\n    SSID : Casa\n    BSSID : aa:bb:cc:dd:ee:ff\n    Name : Wi-Fi 2\n    SSID : DJI-NEO-8499\n    BSSID : 60:60:1F:AA:BB:CC\n",
+            "    Name : Wi-Fi\n    SSID : Casa\n    BSSID : aa:bb:cc:dd:ee:ff\n    Name : Wi-Fi 2\n    SSID : DJI-NEO-0000\n    BSSID : 60:60:1F:AA:BB:CC\n",
         );
         assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[1].ssid.as_deref(), Some("DJI-NEO-8499"));
+        assert_eq!(parsed[1].ssid.as_deref(), Some("DJI-NEO-0000"));
         assert_eq!(parsed[1].bssid.as_deref(), Some("60:60:1F:AA:BB:CC"));
         assert_eq!(
             normalize_mac("60-60-1f-aa-bb-cc").as_deref(),
             Some("60:60:1f:aa:bb:cc")
         );
         let airport =
-            parse_airport_info("     SSID: DJI-NEO-8499\n     BSSID: 60:60:1f:aa:bb:cc\n");
-        assert_eq!(airport.ssid.as_deref(), Some("DJI-NEO-8499"));
+            parse_airport_info("     SSID: DJI-NEO-0000\n     BSSID: 60:60:1f:aa:bb:cc\n");
+        assert_eq!(airport.ssid.as_deref(), Some("DJI-NEO-0000"));
         assert_eq!(airport.bssid.as_deref(), Some("60:60:1f:aa:bb:cc"));
     }
 
@@ -3193,7 +3173,7 @@ mod tests {
             Some(runner),
             Some(Arc::new(|_ip| Some("192.168.2.20".into()))),
         );
-        let mut state = windows_state("DJI-NEO-8499", "super-secret-psk", None);
+        let mut state = windows_state("DJI-NEO-0000", "super-secret-psk", None);
         state.timeout = Duration::from_millis(1);
         let cancel = AtomicBool::new(false);
         let err = windows_connect(&mut state, &cancel).unwrap_err();
@@ -3316,7 +3296,7 @@ mod tests {
             })),
             Some(Arc::new(|_ip| Some("192.168.2.20".into()))),
         );
-        let mut state = windows_state("DJI-NEO-8499", "secret123", None);
+        let mut state = windows_state("DJI-NEO-0000", "secret123", None);
         state.expected_mac.clear();
         let cancel = AtomicBool::new(false);
         let err = windows_connect(&mut state, &cancel).unwrap_err();

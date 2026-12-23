@@ -2,7 +2,7 @@
 //! packed into a local `<maps>/dem-<id>.pmtiles` archive. Pure logic here is
 //! file-only; the single network function is isolated at the bottom.
 use super::packs::Area;
-use super::{cartography, Point};
+use super::Point;
 use crate::transfer::Transfer;
 use futures::StreamExt as _;
 use pmtiles::{PmTilesReader, PmTilesWriter, TileCoord, TileType};
@@ -418,53 +418,6 @@ pub struct ProfilePoint {
     pub lat: f64,
     pub lon: f64,
     pub ground_m: Option<f64>,
-}
-
-/// Hillshade RGBA of a map view: light from the NW at 45° altitude.
-/// shortcut: grayscale hillshade only, no adaptive contours — contours need
-/// isoline extraction, add when Map Studio asks for them.
-pub fn render_relief(
-    view: &cartography::View,
-    store: &mut DemStore,
-) -> Result<image::RgbaImage, String> {
-    let (w, h) = (view.width, view.height);
-    if w == 0 || h == 0 || (w as u64) * (h as u64) > 16_777_216 {
-        return Err("Vista demasiado grande para el relieve".into());
-    }
-    let scale = view.span / w as f64; // Web Mercator metres per pixel
-    let mut elev = vec![0.0f32; (w as usize) * (h as usize)];
-    for y in 0..h {
-        for x in 0..w {
-            let mx = view.center[0] + (x as f64 + 0.5 - w as f64 / 2.0) * scale;
-            let my = view.center[1] - (y as f64 + 0.5 - h as f64 / 2.0) * scale;
-            let [lat, lon] = super::unproject([mx, my]);
-            elev[y as usize * w as usize + x as usize] =
-                store.sample_elevation(lat, lon).unwrap_or(f64::NAN) as f32;
-        }
-    }
-    // Ground metres per pixel: Mercator shrinks by cos(lat).
-    let [clat, _] = super::unproject(view.center);
-    let px_ground = scale * clat.to_radians().cos().max(0.01);
-    let mut img = image::RgbaImage::new(w, h);
-    let idx = |elev: &[f32], xx: u32, yy: u32| elev[yy as usize * w as usize + xx as usize];
-    for y in 0..h {
-        for x in 0..w {
-            let (xm, xp) = (x.saturating_sub(1).min(w - 1), (x + 1).min(w - 1));
-            let (ym, yp) = (y.saturating_sub(1).min(h - 1), (y + 1).min(h - 1));
-            let dzdx = (idx(&elev, xp, y) - idx(&elev, xm, y)) as f64 / (2.0 * px_ground);
-            // Image y grows south; north is -y.
-            let dzdy = (idx(&elev, x, ym) - idx(&elev, x, yp)) as f64 / (2.0 * px_ground);
-            if !idx(&elev, x, y).is_finite() || !dzdx.is_finite() || !dzdy.is_finite() {
-                continue; // Transparent, including stencils that cross a gap.
-            }
-            // NW light (azimuth 315°) at 45°: N·L with N = (-dzdx, -dzdy, 1).
-            let norm = (dzdx * dzdx + dzdy * dzdy + 1.0).sqrt();
-            let shade = (0.5 * dzdx - 0.5 * dzdy + std::f64::consts::FRAC_1_SQRT_2) / norm;
-            let v = (shade.clamp(0.0, 1.0) * 255.0) as u8;
-            img.put_pixel(x, y, image::Rgba([v, v, v, 255]));
-        }
-    }
-    Ok(img)
 }
 
 /// Local archive path: `<maps>/dem-<id>.pmtiles`.
@@ -910,16 +863,6 @@ mod tests {
         assert_eq!(store.sample_elevation(lat, lon), Some(0.));
         let (lat, lon) = pixel_latlon(9, 10, 30, 128., 128.);
         assert_eq!(store.sample_elevation(lat, lon), None);
-        let view = cartography::View {
-            center: super::super::project([lat, lon]),
-            span: 200.,
-            width: 8,
-            height: 8,
-        };
-        assert!(render_relief(&view, &mut store)
-            .unwrap()
-            .pixels()
-            .all(|p| p[3] == 0));
         drop(store);
         std::fs::remove_dir_all(dir).ok();
     }
@@ -1050,30 +993,11 @@ mod tests {
     }
 
     #[test]
-    fn pack_rejects_foreign_files_and_relief_is_deterministic() {
+    fn pack_rejects_foreign_files() {
         let dir = temp("reject");
         let junk = dir.join("junk.pmtiles");
         std::fs::write(&junk, b"not a pmtiles").unwrap();
         assert!(DemStore::open(&junk).is_err());
-        // Flat tile renders a uniform 45° NW-lit shade; a ramp varies.
-        let (x, y) = tile_of(41.38, 2.17, 12);
-        let path = pack_path(&dir, "flat");
-        write_pack(&path, &[(12, x, y, flat_tile(100.0))]).unwrap();
-        let mut store = DemStore::open(&path).unwrap();
-        // View anchored at the tile centre so every sample stays packed.
-        let (clat, clon) = pixel_latlon(12, x, y, 128.0, 128.0);
-        let center = super::super::project([clat, clon]);
-        let view = cartography::View {
-            center,
-            span: 1_000.,
-            width: 32,
-            height: 32,
-        };
-        let img = render_relief(&view, &mut store).unwrap();
-        assert_eq!(img.dimensions(), (32, 32));
-        let flat_px = img.get_pixel(0, 0).0[0];
-        assert!(img.pixels().all(|p| p.0[0] == flat_px));
-        assert!((flat_px as i32 - 180).abs() <= 1, "flat shade {flat_px}");
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -31,8 +31,6 @@ use crate::flight::DEFAULT_CLIENT_SN19;
 use crate::swudp::DRONE_PORT;
 
 pub const SERVICE_UUID: &str = "0000fff0-0000-1000-8000-00805f9b34fb";
-pub const NOTIFY_UUID: &str = "0000fff4-0000-1000-8000-00805f9b34fb";
-pub const WRITE_UUID: &str = "0000fff5-0000-1000-8000-00805f9b34fb";
 pub const DJI_COMPANY_ID: u16 = 0x08AA;
 
 /// "iPhone"/"osmo" no reciben credenciales; el token verificado es "DJI FLY".
@@ -436,20 +434,6 @@ impl Default for BleOptions {
             identity_file: None,
         }
     }
-}
-
-/// Escaneo BLE de candidatos Neo, ordenados por calidad de match y RSSI.
-/// Bloqueante (runtime tokio interno); termina antes del timeout en cuanto ve un
-/// NEO claro (nombre NEO + servicio FFF0 o fabricante DJI) tras 0,8 s de margen.
-pub fn scan_neo(timeout: Duration) -> Result<Vec<BleCandidate>, String> {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| format!("tokio runtime unavailable: {e}"))?;
-    runtime.block_on(async {
-        let adapter = first_adapter().await?;
-        scan_neo_async(&adapter, timeout).await
-    })
 }
 
 async fn first_adapter() -> BleResult<Adapter> {
@@ -951,7 +935,7 @@ pub fn pair_and_get_wifi(
     );
     // Windows: WinRT directo. btleplug hardcodea MTU 20 en Windows y trocea el
     // frame de pairing de 54 B en 3 writes que el Neo 1 descarta en silencio
-    // (verificado 8-dic-2026 con bleak_probe.py: MTU 510 responde al instante).
+    // (verificado 8-dic-2026 contra el Neo 1 con bleak: MTU 510 responde al instante).
     #[cfg(windows)]
     {
         return crate::winrt_ble::pair_and_get_wifi(opts, on_status, cancel);
@@ -1129,8 +1113,8 @@ mod tests {
             "60:60:1F:AA:BB:CC"
         );
         assert_eq!(
-            parse_counted_string_reply(b"\x00\x0cDJI-NEO-8499", "SSID").unwrap(),
-            "DJI-NEO-8499"
+            parse_counted_string_reply(b"\x00\x0cDJI-NEO-0000", "SSID").unwrap(),
+            "DJI-NEO-0000"
         );
     }
 

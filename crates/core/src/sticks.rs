@@ -93,11 +93,6 @@ impl GamepadReading {
     }
 }
 
-/// Normaliza un thumbstick crudo de XInput a [-1, 1].
-pub fn norm_thumb(raw: i16) -> f64 {
-    (raw as f64 / 32767.0).clamp(-1.0, 1.0)
-}
-
 /// Lo primero que impide confirmar el neutral, como orden («suelta B», «centra la palanca derecha»).
 pub fn neutral_culprit(buttons: u16, axes: [f64; 5]) -> String {
     for (mask, name) in BUTTON_NAMES {
@@ -207,13 +202,6 @@ mod tests {
         assert_eq!(reading(0.0, 0.0, XINPUT_LEFT_SHOULDER).gimbal_axis(), -0.7);
         // RB gana a LT (max), LB gana a RT (min) — como el original.
         assert_eq!(reading(1.0, 0.0, XINPUT_RIGHT_SHOULDER).gimbal_axis(), 0.7);
-    }
-
-    #[test]
-    fn thumb_normalization_no_invert() {
-        assert_eq!(norm_thumb(32767), 1.0);
-        assert_eq!(norm_thumb(-32768), -1.0);
-        assert_eq!(norm_thumb(0), 0.0);
     }
 
     #[test]

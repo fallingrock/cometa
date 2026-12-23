@@ -2,7 +2,7 @@
 //! controladora Betaflight se reinicia a DFU o entra en el CLI con un `R` o un `#`
 //! sueltos, y una trama CRSF puede llevarlos (ver `src/ports.rs`).
 //!
-//! Se comprueba sobre el código fuente de todo `crates/`, como `ui_density.rs`.
+//! Se comprueba sobre el código fuente de todo `crates/`.
 
 use std::path::{Path, PathBuf};
 

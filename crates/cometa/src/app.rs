@@ -1071,8 +1071,8 @@ impl CometaApp {
             self.confirm = None;
         }
         crate::mission::prepare_source(self);
-        // Map Studio skips draw_center. An overdue paint also says nothing
-        // about whether fresh network frames are waiting in the decoder.
+        // An overdue paint says nothing about whether fresh network frames are
+        // waiting in the decoder.
         if self.recorder.active() {
             if self
                 .recorder

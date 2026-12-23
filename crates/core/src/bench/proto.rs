@@ -161,12 +161,6 @@ pub fn board_info(d: &[u8]) -> Option<BoardInfo> {
     Some(b)
 }
 
-/// `MSP_BUILD_INFO` (`msp.c:749-755`): fecha (11), hora (8) y revisión git (7).
-pub fn build_info(d: &[u8]) -> Option<(String, String, String)> {
-    let mut r = Rd(d);
-    Some((r.text(11)?, r.text(8)?, r.text(7)?))
-}
-
 /// `MSP_UID` (`msp.c:771-775`): 3 × u32. Solo sirve para sacar un resumen.
 pub fn uid(d: &[u8]) -> Option<[u8; 12]> {
     d.get(..12)?.try_into().ok()

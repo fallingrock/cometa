@@ -173,13 +173,6 @@ impl AxisTest {
             .count()
     }
 
-    pub fn completed_count(&self) -> usize {
-        self.outcomes
-            .iter()
-            .filter(|&&o| o != AxisStepOutcome::Pending)
-            .count()
-    }
-
     pub fn has_no_response(&self) -> bool {
         self.outcomes.contains(&AxisStepOutcome::NoResponse)
     }

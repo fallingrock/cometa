@@ -186,18 +186,6 @@ impl Reading {
         }
         self.rc = Some(channels);
     }
-
-    /// Ids permanentes de casillas activas ahora (cruzando `mode_flags` con `BOXIDS`).
-    pub fn active_box_ids(&self) -> Vec<u8> {
-        let (Some(status), Some(ids)) = (&self.status, &self.box_ids) else {
-            return Vec::new();
-        };
-        ids.iter()
-            .enumerate()
-            .filter(|(bit, _)| *bit < 32 && (status.mode_flags & (1u32 << *bit)) != 0)
-            .map(|(_, &id)| id)
-            .collect()
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]

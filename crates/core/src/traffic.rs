@@ -112,10 +112,6 @@ impl AlertRank {
             Self::LinkLost => "link_lost",
         }
     }
-
-    pub fn below_link_loss(self) -> bool {
-        self < Self::LinkLost
-    }
 }
 
 /// Foto que pide quien llama. Apagado es el defecto.
@@ -1399,7 +1395,6 @@ mod tests {
         assert!(!response_redirected(200) && !response_redirected(404));
         assert!(!cloud_key_usable(""));
         assert!(cloud_key_usable("pilot-supplied"));
-        assert!(AlertRank::Traffic.below_link_loss());
         assert!(AlertRank::Traffic < AlertRank::LinkLost);
     }
 
@@ -1930,7 +1925,7 @@ mod tests {
         assert!(lost.link_lost);
         assert!(lost.contacts[0].audible);
         assert!(!lost.beep);
-        assert!(lost.rank.below_link_loss());
+        assert!(lost.rank < AlertRank::LinkLost);
         let back = engine.ingest(&live(Some(&body), 1.0, own, Picture::Live, LinkState::Up));
         assert!(back.beep);
     }

@@ -49,9 +49,6 @@ winresource = "0.1"
 
 [features]
 default = ["local-voice"]
-# La capturadora depende de ffmpeg, que vive en cometa-core. Esta feature solo
-# sirve para poder comprobar en el binario si está disponible.
-core-ffmpeg = ["cometa-core/ffmpeg"]
 # Micrófono (cpal) + transcripción (whisper-rs en cometa-core). Si cmake no
 # puede construir whisper.cpp, quitarla de `default` deja el workspace verde.
 local-voice = ["dep:cpal", "cometa-core/local-voice"]

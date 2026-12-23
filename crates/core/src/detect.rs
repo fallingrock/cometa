@@ -112,18 +112,6 @@ impl FaunaModel {
     ];
 }
 
-/// Fábrica: crea el detector ONNX del modelo pedido. La carga real es perezosa
-/// (OnnxDetector::load); aquí solo se elige la ruta.
-pub fn load_detector(kind: FaunaModel) -> OnnxDetector {
-    let mut detector = OnnxDetector::new(Some(model_path_for(kind)));
-    detector.only_class = match kind {
-        FaunaModel::Own => None,
-        FaunaModel::MegaDetectorMit => Some(ANIMAL_CLASS),
-        FaunaModel::DroneMegaDetector => Some(1),
-    };
-    detector
-}
-
 /// Clases del modelo activo, en el orden de salida (el índice es el class id).
 /// Se lee por frame desde la UI, así que vive en memoria y se reemplaza al
 /// cambiar de motor (un OnceLock no permitiría reescribir).
@@ -390,12 +378,8 @@ pub fn model_path() -> PathBuf {
 }
 
 /// Frame RGB uint8 HxWx3 → tensor [1,3,size,size] float32 con letterbox 114.
+/// `size` es la entrada que declara el modelo (imgsz del manifest).
 /// Devuelve (datos CHW, ratio, dw, dh).
-pub fn preprocess(rgb: &[u8], w: u32, h: u32) -> (Vec<f32>, f64, i32, i32) {
-    preprocess_sized(rgb, w, h, SIZE)
-}
-
-/// Igual con el tamaño de entrada que declara el modelo (imgsz del manifest).
 pub fn preprocess_sized(rgb: &[u8], w: u32, h: u32, size: u32) -> (Vec<f32>, f64, i32, i32) {
     let size = size.max(16);
     let r = (size as f64 / h as f64).min(size as f64 / w as f64);
@@ -435,15 +419,10 @@ pub fn preprocess_sized(rgb: &[u8], w: u32, h: u32, size: u32) -> (Vec<f32>, f64
     (out, r, dw, dh)
 }
 
-/// Igual que `preprocess` pero estirando el frame a SIZE×SIZE sin letterbox.
+/// Igual que `preprocess_sized` pero estirando el frame a size×size sin letterbox.
 /// RF-DETR (rfdetr-medium.onnx) se entrenó con resize directo (su `predict`):
 /// con letterbox pierde ~30% de confianza. Devuelve (datos CHW, sx, sy) con
 /// los factores para volver del tensor al frame (x/sx, y/sy).
-pub fn preprocess_stretch(rgb: &[u8], w: u32, h: u32) -> (Vec<f32>, f64, f64) {
-    preprocess_stretch_sized(rgb, w, h, SIZE)
-}
-
-/// Igual con el tamaño de entrada que declara el modelo.
 pub fn preprocess_stretch_sized(rgb: &[u8], w: u32, h: u32, size: u32) -> (Vec<f32>, f64, f64) {
     let size = size.max(16);
     let sx = size as f64 / w.max(1) as f64;
@@ -539,7 +518,7 @@ pub fn postprocess_stretch(
 }
 
 /// RF-DETR se exporta normalizando ImageNet dentro del ONNX y espera el frame
-/// estirado a 640 (`preprocess_stretch`); el resto usa letterbox 114.
+/// estirado a 640 (`preprocess_stretch_sized`); el resto usa letterbox 114.
 fn is_stretch_model(path: &Path) -> bool {
     path.file_name()
         .and_then(|n| n.to_str())
@@ -1895,7 +1874,7 @@ mod tests {
     fn preprocess_letterboxes_and_normalizes() {
         // 2×1 rojo puro: el canvas queda con padding 114 y el rojo en el centro.
         let rgb = [255u8, 0, 0, 255, 0, 0];
-        let (x, r, dw, dh) = preprocess(&rgb, 2, 1);
+        let (x, r, dw, dh) = preprocess_sized(&rgb, 2, 1, SIZE);
         assert_eq!(x.len(), (3 * SIZE * SIZE) as usize);
         assert_eq!(dw, 0);
         assert_eq!(dh, ((SIZE - 320) / 2) as i32);
@@ -1969,18 +1948,6 @@ mod tests {
         // Caja degenerada fuera del frame: recortada y descartada si queda vacía.
         let outside = [-50.0f32, -50.0, -10.0, -10.0, 0.9, 0.0];
         assert!(postprocess(&outside, 1.0, 0, 0, 200, 100, 0.25, None).is_empty());
-    }
-
-    #[test]
-    fn legacy_exports_keep_the_correct_animal_class() {
-        assert_eq!(
-            load_detector(FaunaModel::DroneMegaDetector).only_class,
-            Some(1)
-        );
-        assert_eq!(
-            load_detector(FaunaModel::MegaDetectorMit).only_class,
-            Some(0)
-        );
     }
 
     /// Un modelo que falla se desactiva, no tumba la app: devuelve cero cajas y

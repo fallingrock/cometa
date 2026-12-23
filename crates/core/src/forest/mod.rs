@@ -77,10 +77,6 @@ impl PredictionSource {
 }
 
 /// Lee un JSON de detecciones (DeepForest o formato propio).
-pub fn load_predictions(path: &Path, min_score: f64) -> Result<Vec<Crown>, String> {
-    read_candidates(path, min_score).map(|(items, _)| items)
-}
-
 fn read_candidates(path: &Path, min_score: f64) -> Result<(Vec<Crown>, PredictionSource), String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let data: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
@@ -138,76 +134,6 @@ fn read_candidates(path: &Path, min_score: f64) -> Result<(Vec<Crown>, Predictio
         ));
     }
     Ok((crowns, PredictionSource::from_json(&data)))
-}
-
-/// Detecciones de un recorte de una hoja grande: desplazamiento del recorte
-/// en píxeles de la hoja y cajas en píxeles del recorte
-/// (xmin, ymin, xmax, ymax, score).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TileBoxes {
-    pub x0: u32,
-    pub y0: u32,
-    pub boxes: Vec<(f64, f64, f64, f64, f64)>,
-}
-
-/// Intersección sobre unión de dos cajas (xmin, ymin, xmax, ymax).
-fn iou(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> f64 {
-    let ix = a.2.min(b.2) - a.0.max(b.0);
-    let iy = a.3.min(b.3) - a.1.max(b.1);
-    if ix <= 0.0 || iy <= 0.0 {
-        return 0.0;
-    }
-    let inter = ix * iy;
-    let area = (a.2 - a.0) * (a.3 - a.1) + (b.2 - b.0) * (b.3 - b.1) - inter;
-    if area <= 0.0 {
-        return 0.0;
-    }
-    inter / area
-}
-
-/// Fusiona las detecciones por recorte de un solapado de teselas sobre una
-/// hoja: cada caja se desplaza a píxeles de la hoja y un NMS entre teselas
-/// descarta duplicados (la misma copa detectada en dos teselas conserva la
-/// de mayor score). Puro: no toca imágenes, sólo las cajas de cada tesela.
-pub fn analyze_sheet_tiled(tiles: &[TileBoxes], min_score: f64, iou_threshold: f64) -> Vec<Crown> {
-    let mut candidates: Vec<Crown> = Vec::new();
-    for tile in tiles {
-        for &(xmin, ymin, xmax, ymax, score) in &tile.boxes {
-            if score < min_score || xmax <= xmin || ymax <= ymin {
-                continue;
-            }
-            let dx = tile.x0 as f64;
-            let dy = tile.y0 as f64;
-            candidates.push(Crown::new(
-                0,
-                (xmin + dx, ymin + dy, xmax + dx, ymax + dy),
-                score,
-            ));
-        }
-    }
-    // NMS voraz: de mayor a menor score; cada caja suprimida no se reexaminal.
-    let mut order: Vec<usize> = (0..candidates.len()).collect();
-    order.sort_by(|&a, &b| candidates[b].score.total_cmp(&candidates[a].score));
-    let mut kept: Vec<Crown> = Vec::new();
-    let mut suppressed = vec![false; candidates.len()];
-    for &idx in &order {
-        if suppressed[idx] {
-            continue;
-        }
-        for &other in &order {
-            if other != idx
-                && !suppressed[other]
-                && iou(candidates[idx].bbox_px, candidates[other].bbox_px) > iou_threshold
-            {
-                suppressed[other] = true;
-            }
-        }
-        kept.push(candidates[idx].clone());
-    }
-    for (i, crown) in kept.iter_mut().enumerate() {
-        crown.id = (i + 1) as u64;
-    }
-    kept
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -421,7 +347,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn load_predictions_filters_and_skips_bad_rows() {
+    fn read_candidates_filters_and_skips_bad_rows() {
         let dir = std::env::temp_dir().join(format!("cometa-pred-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("pred.json");
@@ -436,55 +362,13 @@ mod tests {
             ]}"#,
         )
         .unwrap();
-        let crowns = load_predictions(&path, 0.30).unwrap();
+        let (crowns, _) = read_candidates(&path, 0.30).unwrap();
         assert_eq!(crowns.len(), 2);
         assert_eq!(crowns[0].id, 1);
         assert_eq!(crowns[0].score, 0.9);
         assert_eq!(crowns[1].score, 1.0); // sin score: 1.0
         assert_eq!(crowns[1].bbox_px, (20.0, 20.0, 30.0, 30.0));
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn analyze_sheet_tiled_merges_cross_tile_duplicates() {
-        // Tile 2 repite la copa de tile 1 (misma caja en píxeles de hoja) y
-        // añade una distinta; el NMS debe dejar 3, no 4.
-        let tiles = vec![
-            TileBoxes {
-                x0: 0,
-                y0: 0,
-                boxes: vec![
-                    (10.0, 10.0, 50.0, 50.0, 0.9),
-                    (200.0, 200.0, 240.0, 240.0, 0.8),
-                ],
-            },
-            TileBoxes {
-                x0: 10,
-                y0: 10,
-                boxes: vec![
-                    (0.0, 0.0, 40.0, 40.0, 0.7),
-                    (100.0, 100.0, 140.0, 140.0, 0.6),
-                ],
-            },
-        ];
-        let crowns = analyze_sheet_tiled(&tiles, 0.3, 0.5);
-        assert_eq!(crowns.len(), 3);
-        assert_eq!(crowns[0].id, 1);
-        assert_eq!(crowns[0].score, 0.9); // gana la detección mejor puntuada
-        assert_eq!(crowns[0].bbox_px, (10.0, 10.0, 50.0, 50.0));
-        assert_eq!(crowns[1].bbox_px, (200.0, 200.0, 240.0, 240.0));
-        assert_eq!(crowns[2].bbox_px, (110.0, 110.0, 150.0, 150.0)); // desplazada
-        assert_eq!(crowns[2].score, 0.6);
-        // Con min_score 0.65 cae la caja de 0.6; la copia de 0.7 la suprime
-        // el NMS (IoU > 0.5 con la de 0.9). Quedan 2.
-        assert_eq!(analyze_sheet_tiled(&tiles, 0.65, 0.5).len(), 2);
-        // Sin solapamiento posible: todas las cajas sobreviven.
-        let apart = vec![TileBoxes {
-            x0: 0,
-            y0: 0,
-            boxes: vec![(0.0, 0.0, 10.0, 10.0, 0.9), (50.0, 50.0, 60.0, 60.0, 0.8)],
-        }];
-        assert_eq!(analyze_sheet_tiled(&apart, 0.3, 0.5).len(), 2);
     }
 
     #[test]
