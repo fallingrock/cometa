@@ -9,7 +9,7 @@ use crate::demo_sim::{mix, M_PER_DEG};
 
 /// Web Mercator tiles (256 px) of each mosaic, finest first: zoom, first column,
 /// first row and the JPEG. `scripts/build-demo-ortho.py` prints the numbers.
-const LEVELS: [(u8, u32, u32, &[u8]); 3] = [
+static LEVELS: [(u8, u32, u32, &[u8]); 3] = [
     (
         19,
         256_840,
@@ -32,7 +32,7 @@ const LEVELS: [(u8, u32, u32, &[u8]); 3] = [
 /// z19 orthophoto with crowns and cast shadows under 3D trees cleaned out, built by
 /// `scripts/build-demo-world.py` for the GPU L0 terrain ring (no painted crowns or
 /// double shadows under the 3D trees).
-const GPU_Z19_CLEAN: &[u8] = include_bytes!("../assets/demo-ortho-z19-clean.jpg");
+static GPU_Z19_CLEAN: &[u8] = include_bytes!("../assets/demo-ortho-z19-clean.jpg");
 /// Photo pixels over which a mosaic fades into the next one at its edge.
 const FADE_PX: f64 = 48.0;
 
@@ -126,6 +126,12 @@ fn geo_for(zoom: u8, col: u32, row: u32, home: [f64; 2]) -> Geo {
         // Mercator is conformal: the same scale east and north, near home.
         k: n / (360.0 * M_PER_DEG * lat.to_radians().cos().max(0.01)),
     }
+}
+
+/// The photos as they are embedded, finest first. A `static` and not a `const`, and the only
+/// `include_bytes!` of each one: every other copy is another 1 MB in the executable.
+pub fn jpegs() -> [&'static [u8]; 3] {
+    [LEVELS[0].3, LEVELS[1].3, LEVELS[2].3]
 }
 
 /// The files behind `load_gpu_mosaics`, finest first, for a renderer that decodes them.

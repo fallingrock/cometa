@@ -2,7 +2,6 @@
 //! covers the surroundings, past the fine sheet.
 use super::*;
 
-const ORTHO: &[u8] = include_bytes!("../../../core/assets/demo-ortho-z19.jpg");
 // Tiles in the bundled mosaic. See scripts/build-demo-ortho.py.
 const M_PER_TILE: f64 = WORLD / (1 << 19) as f64;
 const NW: Point = [
@@ -10,7 +9,6 @@ const NW: Point = [
     WORLD / 2. - 197_289. * M_PER_TILE,
 ];
 const SPAN: f64 = 9. * M_PER_TILE;
-const SURROUND: &[u8] = include_bytes!("../../../core/assets/demo-ortho-z17.jpg");
 const WIDE_TILE: f64 = M_PER_TILE * 4.;
 const WIDE_NW: Point = [
     64_208. * WIDE_TILE - WORLD / 2.,
@@ -34,18 +32,17 @@ pub(crate) fn photo([x, y]: Point, wide: f64, high: f64) -> Option<(&'static str
 }
 
 /// Both photos with their north-west corner and their side, the finest first.
-pub(crate) const PHOTOS: [(&str, Point, f64, &[u8]); 2] = [
-    ("demo-ortho-z19.jpg", NW, SPAN, ORTHO),
-    ("demo-ortho-z17.jpg", WIDE_NW, 7. * WIDE_TILE, SURROUND),
-];
+pub(crate) fn photos() -> [(&'static str, Point, f64, &'static [u8]); 2] {
+    let [ortho, surround, _] = demo_ortho::jpegs();
+    [
+        ("demo-ortho-z19.jpg", NW, SPAN, ortho),
+        ("demo-ortho-z17.jpg", WIDE_NW, 7. * WIDE_TILE, surround),
+    ]
+}
 
 /// The same photos for the page, under `world/`.
 pub(crate) fn lend(name: &str) -> Option<crate::bridge::Loan> {
-    let jpeg = match name {
-        "demo-ortho-z19.jpg" => ORTHO,
-        "demo-ortho-z17.jpg" => SURROUND,
-        _ => return None,
-    };
+    let (.., jpeg) = photos().into_iter().find(|photo| photo.0 == name)?;
     Some(crate::bridge::Loan::Bytes("image/jpeg", jpeg.into()))
 }
 
@@ -53,7 +50,7 @@ pub(crate) fn lend(name: &str) -> Option<crate::bridge::Loan> {
 // origin. It is suitable for the example only. Never feed these interpolated
 // values back into navigation, clearance checks, or plan exports.
 const M_PER_DEG: f64 = 111_320.;
-use cometa_core::{demo::HOME, demo_world::World};
+use cometa_core::{demo::HOME, demo_ortho, demo_world::World};
 
 pub(crate) fn elevation([lat, lon]: Point) -> Option<f64> {
     let east = (lon - HOME[1]) * M_PER_DEG * HOME[0].to_radians().cos();
@@ -79,14 +76,14 @@ mod tests {
     #[test]
     fn native_sheet_covers_the_example_inside_its_nine_by_nine_tiles() {
         assert_eq!(
-            image::ImageReader::with_format(std::io::Cursor::new(ORTHO), image::ImageFormat::Jpeg)
+            image::ImageReader::with_format(std::io::Cursor::new(photos()[0].3), image::ImageFormat::Jpeg)
                 .into_dimensions()
                 .unwrap(),
             (9 * 256, 9 * 256)
         );
         assert_eq!(
             image::ImageReader::with_format(
-                std::io::Cursor::new(SURROUND),
+                std::io::Cursor::new(photos()[1].3),
                 image::ImageFormat::Jpeg
             )
             .into_dimensions()

@@ -233,8 +233,8 @@ impl Files {
                 .chain([Heights::new(None, scene(), Source::Bundled)])
                 .collect(),
             photos: PHOTOS.map(|(kind, layers)| {
-                let bundled = bundled::PHOTOS.iter().filter(|_| kind == "aerial");
-                let bundled = bundled.map(|&(name, corner, span, jpeg)| Photo {
+                let bundled = bundled::photos().into_iter().filter(|_| kind == "aerial");
+                let bundled = bundled.map(|(name, corner, span, jpeg)| Photo {
                     name: name.into(),
                     corner,
                     span,
