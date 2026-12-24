@@ -116,7 +116,7 @@ struct SendScaler(ffmpeg::software::scaling::Context);
 #[cfg(feature = "ffmpeg")]
 unsafe impl Send for SendScaler {}
 
-// Only one attempt per session. A pending driver call never owns live stats,
+// One attempt at a time. A pending driver call never owns live stats,
 // the output slot, the session, or any of its locks.
 #[cfg(feature = "ffmpeg")]
 enum GpuStartup {
@@ -337,8 +337,9 @@ impl HevcDecoder {
         use std::sync::atomic::AtomicBool;
         static BUSY: AtomicBool = AtomicBool::new(false);
         let mut probe = GpuProbe::default();
+        // The attempt before this one can still be inside the driver: the next keyframe will do.
         if !probe.push(au) || BUSY.swap(true, Ordering::AcqRel) {
-            return GpuStartup::Disabled;
+            return GpuStartup::Cold;
         }
         // Reconnecting must not accumulate driver calls. Release the permit
         // even on thread creation failure or panic.
@@ -681,9 +682,10 @@ impl Planes {
 #[cfg(feature = "ffmpeg")]
 impl Decoder for HevcDecoder {
     fn discontinuity(&mut self) {
-        // A probe that saw a different reference chain is never reusable.
+        // A probe that saw a different reference chain is never reusable. Losing pictures is
+        // no fault of the card: the next keyframe tries again.
         if matches!(self.startup, GpuStartup::Warming { .. }) {
-            self.startup = GpuStartup::Disabled;
+            self.startup = GpuStartup::Cold;
         }
         if let Some(dec) = &mut self.decoder {
             dec.flush();
@@ -1142,6 +1144,8 @@ mod tests {
                 dec.off_hw();
             }
             dec.advance_gpu(&[1]);
+            // Lost pictures leave it waiting for another keyframe; the pilot's choice is final.
+            assert_eq!(matches!(dec.startup, GpuStartup::Cold), gap);
             assert_eq!(dec.hw(), HwDecode::Off);
             assert!(crate::sync::lock(&shared).ready.is_some());
             assert_eq!(dec.stats.hw_mode.load(Ordering::Relaxed), 0);
