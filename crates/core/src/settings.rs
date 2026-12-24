@@ -285,12 +285,12 @@ impl Performance {
         }
     }
 
-    /// Least milliseconds between two pictures of the simulator. The flight goes at 60, so a
-    /// screen of 144 can draw one of every two refreshes, or one of three.
+    /// Milliseconds between two pictures of the simulator, to the closest number of refreshes.
+    /// The flight goes at 60, so a screen of 144 can draw one of every two, or one of three.
     pub fn picture_ms(self) -> f64 {
         match self {
-            Self::Saver => 15.0,
-            Self::Balanced => 9.0,
+            Self::Saver => 19.5,
+            Self::Balanced => 14.0,
             Self::Max => 0.0,
         }
     }
@@ -1517,10 +1517,10 @@ mod tests {
         assert!(hz(Performance::Max)
             .iter()
             .all(|(_, rate)| *rate == RATE_HZ));
-        // Pictures a second on a screen: the first refresh far enough from the last one.
+        // Pictures a second on a screen, as `tick` of the page has them.
         let pictures = |p: Performance, screen: f64| {
             let refresh = 1000.0 / screen;
-            screen / (p.picture_ms() / refresh).ceil().max(1.0)
+            screen / (p.picture_ms() / refresh).round().max(1.0)
         };
         let on_a_legion = [Performance::Saver, Performance::Balanced, Performance::Max]
             .map(|p| pictures(p, 144.0));

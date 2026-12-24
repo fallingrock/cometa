@@ -159,7 +159,7 @@ export function pictureSize(width: number, height: number, ratio: number, scale:
 
 /**
  * Lowers the resolution when the computer does not keep up, and raises it again
- * slowly. Fed with the milliseconds between drawn frames.
+ * slowly. Fed with the milliseconds each drawn frame waited for its turn.
  */
 export function governor() {
   let factor = 1

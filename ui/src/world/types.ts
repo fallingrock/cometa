@@ -22,7 +22,7 @@ export interface Scene {
   /** The core needs the pixels back: detection or a stream. */
   readback: boolean
   fast: boolean
-  /** Least milliseconds between two pictures. */
+  /** Milliseconds between two pictures, more or less: the closest number of refreshes. */
   rest: number
 }
 

@@ -75,7 +75,9 @@ fn changing_renderer_starts_the_benchmark_over() {
     let mut app = connected();
     key(&mut app, Key::F9);
     say(&mut app, DRAWS);
+    assert_eq!(stage(&mut app)["rest"], 14.);
     app.bench = Some(DemoBench::new(30.));
+    assert_eq!(stage(&mut app)["rest"], 0., "it measures the computer");
     let now = Instant::now();
     app.bench.as_mut().unwrap().frame(now);
     app.bench

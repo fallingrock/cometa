@@ -269,7 +269,8 @@ fn stage(app: &mut CometaApp) -> Value {
         "quality": app.gpu_quality_scale,
         "readback": app.page_draws() && app.need_gpu_readback(),
         "fast": app.settings.fast_render,
-        "rest": app.settings.performance.picture_ms(),
+        // A benchmark measures the computer, not the rest it is given.
+        "rest": if app.bench.is_some() { 0. } else { app.settings.performance.picture_ms() },
     })
 }
 

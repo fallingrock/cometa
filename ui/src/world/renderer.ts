@@ -347,9 +347,9 @@ export function createRenderer(gl: Gl, assets: Assets) {
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
   let pending: { sync: WebGLSync; at: number } | null = null
 
-  /** Starts copying the picture just drawn, unless one is on its way. */
+  /** Starts copying the picture just drawn. Not if one is still on its way. */
   function capture(now: number) {
-    if (pending) return
+    if (pending) return false
     const [w, h] = READBACK
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, flat)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, small)
@@ -363,6 +363,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
     if (sync) pending = { sync, at: now }
     gl.flush()
+    return true
   }
 
   /** The message for the core with the copy, once the card has finished it. */

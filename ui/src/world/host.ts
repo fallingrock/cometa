@@ -14,6 +14,8 @@ import type { Pose, Scene } from './types'
 /** How often the core hears that the page is drawing. */
 const REPORT_MS = 250
 const RETRY_MS = 10_000
+/** The core gets 30 pictures a second on average: few screens give a turn every thirtieth. */
+const PICTURE_MS = 1000 / 30
 /** Without anyone to show it to, the world is let go: it takes 200 MB. */
 const UNUSED_MS = 30_000
 const RELEASED = 'released'
@@ -36,8 +38,16 @@ let unused = 0
 let older: { pose: Pose; at: number } | null = null
 let newer: { pose: Pose; at: number } | null = null
 let drawn = ''
-let captured = 0
+/** When the core is owed its next picture. */
+let due = 0
 let reported = 0
+/**
+ * Usual time between two turns of the screen, and whether the last one drew. It starts below
+ * that of any screen: resting too much is what shows how long they are.
+ */
+let turn = 4
+let drew = false
+let lastTurn = 0
 let lastTick = 0
 let intervals: number[] = []
 let ticks = 0
@@ -121,14 +131,24 @@ document.addEventListener('visibilitychange', () => {
 
 function tick(now: number) {
   frame = requestAnimationFrame(tick)
+  // How long this turn took to come. Leaving some alone is not being slow.
+  const wait = now - lastTurn
+  lastTurn = now
+  // A busy card delays the turn after a picture: that one only counts if it is far too early.
+  if (wait < 100 && (!drew || wait < turn * 0.75)) turn += (wait - turn) / 20
+  drew = false
   const scene = slice('scene').peek()
   if (!scene) {
     older = newer = null
     reveal(false)
     return
   }
+  // Also on the turns left alone: the next picture has no room until this one is out.
+  const picture = scene.readback && renderer?.collect(performance.now())
+  if (picture) postBinary(picture)
   // The flight goes at 60: drawing every refresh of a fast screen only takes more power.
-  if (lastTick && now - lastTick < scene.rest) return
+  // It leaves alone as many as come closest to the rest, with half a turn to spare: they tremble.
+  if (lastTick && now - lastTick < (Math.round(scene.rest / turn) - 0.5) * turn) return
   if (!renderer) {
     if (!loading && !failed) void prepare(scene)
     if (now - reported >= REPORT_MS) {
@@ -168,33 +188,27 @@ function tick(now: number) {
   }
   canvas.style.imageRendering = scene.fast ? 'pixelated' : 'auto'
 
-  const wanted = scene.readback && now - captured >= 33
+  // A little early is on time: the turns of a screen tremble.
+  const wanted = scene.readback && now >= due - 3
   const look = JSON.stringify(view)
   if (look !== drawn || wanted) {
     try {
       renderer.draw(view, width, height, view.walker)
+      drew = true
       mirror()
-      if (wanted) {
-        captured = now
-        renderer.capture(now)
-      }
+      if (wanted && renderer.capture(now)) due = (now - due < PICTURE_MS ? due : now) + PICTURE_MS
     } catch (error) {
       fail(error)
       return
     }
     // Only drawn frames say whether the computer keeps up.
     if (look !== drawn && interval > 0 && interval < 250) {
-      factor = adapt(interval)
+      factor = adapt(wait)
       intervals.push(Math.round(interval * 100) / 100)
     }
     drawn = look
     reveal(true)
   }
-  if (scene.readback) {
-    const picture = renderer.collect(performance.now())
-    if (picture) postBinary(picture)
-  }
-
   ticks++
   if (now - reported >= REPORT_MS) {
     const fps = reported ? (ticks * 1000) / (now - reported) : 0
