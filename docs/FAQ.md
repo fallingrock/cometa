@@ -56,7 +56,7 @@ Sí, en **Ajustes › Sistema**, **Tamaño de la interfaz**, hasta donde quepa e
 
 ### ¿Usa la tarjeta gráfica?
 
-El vídeo del dron empieza por CPU. Windows prueba a la vez la GPU y solo cambia si da abasto; Mac usa CPU. Para forzar CPU en Windows, abre `cometa.exe --sw-decode` o define `COMETA_FORCE_SW=1`.
+El vídeo del dron empieza por CPU. A la vez, Windows y Mac prueban la GPU y solo cambian si da abasto. Para forzar CPU, abre Cometa con `--sw-decode` o define `COMETA_FORCE_SW=1`.
 
 ### Visión dice que no está disponible
 

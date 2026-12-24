@@ -9,7 +9,7 @@ pub struct Args {
     pub demo_bench: Option<f64>,
     /// Banco de failsafes en seco (--firefight): motor real sin dron.
     pub firefight: bool,
-    /// Decodificación HEVC por software (A/B del hwaccel D3D11VA de Windows).
+    /// Decodificación HEVC por software (A/B contra la GPU).
     pub sw_decode: bool,
     pub ble: bool,
     pub ble_address: Option<String>,
@@ -73,7 +73,7 @@ USO: cometa [opciones]
   --demo-bench [seg]    vuelo de prueba 3D en GPU (por defecto 30 s) y métricas JSON
   --firefight           banco de failsafes en seco: 5 casos simulados con PASS/FAIL \
                         (sin dron, sin Wi-Fi, sin ventana)
-  --sw-decode           decodificación HEVC por software (A/B contra la GPU D3D11VA)
+  --sw-decode           decodificación HEVC por software (A/B contra la GPU)
   --headless            sin ventana: sesión y registro por stdout (diagnóstico)
   --selftest            comprueba UDP/vídeo/WLAN y sale
   --usb                 lee credenciales Wi-Fi del dron por USB-C y sale

@@ -423,7 +423,7 @@ pub struct VideoStats {
     pub corrupt_frames: AtomicU64,
     pub recovering: AtomicBool,
     pub last_error: Mutex<String>,
-    /// Ruta hw del decoder en vivo: 0 = software, 1 = d3d11va (heartbeat hw=).
+    /// Ruta hw del decoder en vivo: 0 = software, 1 = GPU (heartbeat hw=).
     pub hw_mode: AtomicU8,
 }
 

@@ -56,14 +56,32 @@ pub fn force_sw(on: bool) {
     SW_DECODE.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// true si se permite decodificar por GPU (D3D11VA en Windows); COMETA_FORCE_SW=1
+/// true si se permite decodificar por GPU (Windows y Mac); COMETA_FORCE_SW=1
 /// obliga a software y `--sw-decode` llama a `off_hw`.
 #[cfg(feature = "ffmpeg")]
 pub fn is_hw_enabled() -> bool {
-    cfg!(all(windows, feature = "ffmpeg"))
+    cfg!(any(windows, target_os = "macos"))
         && !SW_DECODE.load(std::sync::atomic::Ordering::Relaxed)
         && std::env::var("COMETA_FORCE_SW").is_err()
 }
+
+/// What decodes on the graphics card of each system.
+pub const GPU_NAME: &str = if cfg!(target_os = "macos") {
+    "VideoToolbox"
+} else {
+    "D3D11VA"
+};
+/// Its device, and the format its pictures come in.
+#[cfg(all(feature = "ffmpeg", target_os = "macos"))]
+const GPU: (ffmpeg::ffi::AVHWDeviceType, ffmpeg::ffi::AVPixelFormat) = (
+    ffmpeg::ffi::AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX,
+    ffmpeg::ffi::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX,
+);
+#[cfg(all(feature = "ffmpeg", not(target_os = "macos")))]
+const GPU: (ffmpeg::ffi::AVHWDeviceType, ffmpeg::ffi::AVPixelFormat) = (
+    ffmpeg::ffi::AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA,
+    ffmpeg::ffi::AVPixelFormat::AV_PIX_FMT_D3D11,
+);
 
 /// Estado de la ruta hardware del decoder.
 #[cfg(feature = "ffmpeg")]
@@ -71,8 +89,8 @@ pub fn is_hw_enabled() -> bool {
 pub enum HwDecode {
     /// Software: sin hwdevice o tras el fallback.
     Off,
-    /// D3D11VA activo: el decoder lleva hw_device_ctx y los frames salen en GPU.
-    D3d11,
+    /// El decoder lleva hw_device_ctx y los frames salen en GPU.
+    Gpu,
 }
 
 #[cfg(feature = "ffmpeg")]
@@ -80,7 +98,7 @@ impl HwDecode {
     pub fn as_str(self) -> &'static str {
         match self {
             HwDecode::Off => "sw",
-            HwDecode::D3d11 => "d3d11va",
+            HwDecode::Gpu => GPU_NAME,
         }
     }
 }
@@ -186,7 +204,7 @@ pub struct HevcDecoder {
     /// Último frame nativo (foto PNG); se convierte solo al pedirlo.
     last_native: Option<ffmpeg::frame::Video>,
     wait_irap: bool,
-    /// Ruta hardware activa (solo Windows + ffmpeg): D3D11VA o fallback software.
+    /// Ruta hardware activa, o fallback software.
     hw: HwDecode,
     /// Primer uso tras el sondeo. Sin RGB en 3 s se vuelve a software.
     hw_started: Option<std::time::Instant>,
@@ -308,7 +326,7 @@ impl HevcDecoder {
         dec.receive_frame(&mut picture).map_err(|e| e.to_string())?;
         if picture.is_corrupt() || picture.has_decode_errors() || !Self::hw_transfer(&mut picture)?
         {
-            return Err("sin imagen D3D11 válida".into());
+            return Err("sin imagen válida de la GPU".into());
         }
         Ok(())
     }
@@ -333,7 +351,7 @@ impl HevcDecoder {
         let weak = Arc::downgrade(&shared);
         let (owner, lease) = std::sync::mpsc::channel();
         let worker = std::thread::Builder::new()
-            .name("cometa-d3d11".into())
+            .name("cometa-gpu".into())
             .spawn(move || {
                 let _permit = permit;
                 GpuProbe::run(weak, lease);
@@ -370,7 +388,7 @@ impl HevcDecoder {
                 match probe.ready.take() {
                     Some(result) => result,
                     None if probe.push(au) => return,
-                    None => Err("sondeo D3D11 demasiado lento".into()),
+                    None => Err("sondeo de la GPU demasiado lento".into()),
                 }
             }
         };
@@ -378,9 +396,9 @@ impl HevcDecoder {
         match result {
             Ok(dec) => {
                 self.decoder = Some(dec);
-                self.hw = HwDecode::D3d11;
+                self.hw = HwDecode::Gpu;
                 self.hw_started = Some(std::time::Instant::now());
-                crate::logbuf::info("video", "hw_decode engine=d3d11");
+                crate::logbuf::info("video", &format!("hw_decode engine={GPU_NAME}"));
             }
             Err(reason) => {
                 eprintln!("[video] fallback software: {reason}");
@@ -403,7 +421,7 @@ impl HevcDecoder {
                 let mut dev = std::ptr::null_mut();
                 let rc = ffmpeg::ffi::av_hwdevice_ctx_create(
                     &mut dev,
-                    ffmpeg::ffi::AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA,
+                    GPU.0,
                     std::ptr::null(),
                     std::ptr::null_mut(),
                     0,
@@ -439,7 +457,7 @@ impl HevcDecoder {
     }
 
     fn hw_active(&self) -> bool {
-        self.hw == HwDecode::D3d11
+        self.hw == HwDecode::Gpu
     }
 
     /// Watchdog de arranque hw: sin imagen en 3 s, fallback (llamar tras drenar,
@@ -450,7 +468,7 @@ impl HevcDecoder {
             return;
         }
         if hw_fail {
-            self.detach_hw("d3d11_frames_not_downloadable");
+            self.detach_hw("gpu_failed");
         } else if !has_rgb {
             if let Some(t0) = self.hw_started {
                 if t0.elapsed() > std::time::Duration::from_secs(3) {
@@ -466,7 +484,7 @@ impl HevcDecoder {
     // Copy color space, range and timing from the original surface as well.
     fn hw_transfer(frame: &mut ffmpeg::frame::Video) -> Result<bool, String> {
         let fmt: ffmpeg::ffi::AVPixelFormat = frame.format().into();
-        if fmt != ffmpeg::ffi::AVPixelFormat::AV_PIX_FMT_D3D11 {
+        if fmt != GPU.1 {
             return Ok(false);
         }
         let mut out = ffmpeg::frame::Video::empty();
@@ -652,6 +670,8 @@ impl Decoder for HevcDecoder {
             let pkt = ffmpeg::Packet::copy(au);
             if let Err(e) = dec.send_packet(&pkt) {
                 self.record_error(&format!("send_packet: {e:?}"));
+                // Damaged data fails anywhere; the rest is the card giving up on a good picture.
+                hw_fail |= hw && e != ffmpeg::Error::InvalidData;
                 self.discontinuity();
                 last = None;
                 continue;
@@ -700,7 +720,7 @@ impl Decoder for HevcDecoder {
                 }
             }
         }
-        // Watchdog D3D11VA: sin frame utilizable en 3 s, fallback sin perder la sesión.
+        // Watchdog de la GPU: sin frame utilizable en 3 s, fallback sin perder la sesión.
         let rgb = last
             .as_ref()
             .and_then(|frame| self.convert(frame, size_for));
@@ -713,7 +733,7 @@ impl Decoder for HevcDecoder {
             stats.frames_gpu.fetch_add(1, Ordering::Relaxed);
         }
         if stats.hw_mode.swap(u8::from(last_on_gpu), Ordering::Relaxed) == 0 && last_on_gpu {
-            eprintln!("[video] D3D11VA OK");
+            eprintln!("[video] {GPU_NAME} OK");
         }
         stats.recovering.store(false, Ordering::Release);
         self.last_native = last;
@@ -919,8 +939,8 @@ mod tests {
     #[test]
     fn hw_enabled_follows_platform_flag_and_env() {
         std::env::remove_var("COMETA_FORCE_SW");
-        // no-Windows (este Mac): nunca hay ruta GPU, empezando por fuera.
-        if !cfg!(windows) {
+        // Sin GPU conocida nunca hay ruta GPU, empezando por fuera.
+        if !cfg!(any(windows, target_os = "macos")) {
             assert!(!is_hw_enabled());
         }
         // --sw-decode (force_sw) apaga aunque la plataforma lo permita.
@@ -928,7 +948,7 @@ mod tests {
         assert!(!is_hw_enabled());
         force_sw(false);
         // COMETA_FORCE_SW=1 igual que --sw-decode y gana igual.
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "macos")) {
             std::env::set_var("COMETA_FORCE_SW", "1");
             assert!(!is_hw_enabled());
             std::env::remove_var("COMETA_FORCE_SW");
@@ -939,7 +959,7 @@ mod tests {
     #[test]
     fn hw_decode_labels_match_heartbeat() {
         assert_eq!(HwDecode::Off.as_str(), "sw");
-        assert_eq!(HwDecode::D3d11.as_str(), "d3d11va");
+        assert_eq!(HwDecode::Gpu.as_str(), GPU_NAME);
     }
 
     /// El fallback no toca nada antes de que exista decoder y respeta el estado.
@@ -956,13 +976,31 @@ mod tests {
         assert!(out.is_none());
         assert_eq!(dec.hw(), HwDecode::Off);
         // Simular el fallo tras una transferencia y comprobar la reapertura en CPU.
-        dec.hw = HwDecode::D3d11;
+        dec.hw = HwDecode::Gpu;
         dec.hw_watchdog(false, true);
         assert!(dec.decoder.is_none() && dec.wait_irap);
         dec.ensure_decoder().unwrap();
         dec.off_hw();
         assert_eq!(dec.hw(), HwDecode::Off);
         assert_eq!(stats.hw_mode.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_card_that_fails_gives_way_to_software_and_damaged_data_does_not() {
+        let keyframe = [0, 0, 1, 19 << 1, 1, 0x80, 0x80];
+        for (ended, after) in [(false, HwDecode::Gpu), (true, HwDecode::Off)] {
+            let mut dec = HevcDecoder::new(Arc::new(VideoStats::default()));
+            dec.off_hw();
+            dec.ensure_decoder().unwrap();
+            if ended {
+                // Refuses everything from here on, whatever the picture is like.
+                dec.decoder.as_mut().unwrap().send_eof().unwrap();
+            }
+            dec.hw = HwDecode::Gpu;
+            assert!(dec.decode_latest(&keyframe, None).is_none());
+            assert_eq!(dec.stats.decode_errors.load(Ordering::Relaxed), 1);
+            assert_eq!((dec.hw(), dec.decoder.is_some()), (after, !ended));
+        }
     }
 
     #[test]
@@ -1202,14 +1240,14 @@ mod tests {
         let aus = split_aus(&data);
         assert_eq!(aus.len(), 14710);
         assert!(nals(aus[14700]).any(|(_, k, first)| first && matches!(k, 19 | 20)));
-        let gpu = std::env::var_os("COMETA_TEST_D3D11").is_some();
-        assert!(!gpu || is_hw_enabled(), "D3D11 requested but unavailable");
+        let gpu = std::env::var_os("COMETA_TEST_GPU").is_some();
+        assert!(!gpu || is_hw_enabled(), "GPU requested but unavailable");
         let create = || {
             let mut d = HevcDecoder::new(Arc::new(VideoStats::default()));
             d.off_hw();
             if gpu {
                 d.decoder = Some(HevcDecoder::open_decoder(true).unwrap());
-                d.hw = HwDecode::D3d11;
+                d.hw = HwDecode::Gpu;
                 d.hw_started = Some(std::time::Instant::now());
             }
             d

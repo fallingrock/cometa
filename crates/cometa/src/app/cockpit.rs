@@ -959,7 +959,11 @@ fn diagnosis(app: &mut CometaApp) -> Value {
     }
     if let Some(worker) = app.video_worker() {
         let graphics = worker.stats.hw_mode.load(Ordering::Relaxed) == 1;
-        let name = if graphics { "D3D11VA" } else { "CPU" };
+        let name = if graphics {
+            cometa_core::decode::GPU_NAME
+        } else {
+            "CPU"
+        };
         rows.push((t("Decodificador"), name.into(), Tone::Quiet));
     }
     if let Some(service) = &app.detection {

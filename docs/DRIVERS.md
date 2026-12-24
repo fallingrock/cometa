@@ -39,7 +39,7 @@ El único driver probado con el dron real. Declara todas las capacidades, lo que
 - **Wi-Fi**: red 192.168.2.x. Antes de aceptar la IP se comprueba que SSID y BSSID sean los emparejados. Windows usa `netsh wlan` (perfil sin administrador; pausa y restaura los automáticos). macOS usa CoreWLAN, con la clave en memoria, y restaura la red anterior. En Linux no hay Wi-Fi automático (`--no-wifi`).
 - **Transporte**: SWUDP hacia 192.168.2.1:9003, con retransmisión propia, y encima tramas DUML v1.
 - **Sesión**: saludo e inicio, ACK a unos 30 Hz, keepalive a 2 Hz, presencia a 5 Hz y palancas a 20 Hz (11 bits, 364–1684, centro 1024).
-- **Vídeo**: HEVC por UDP, decodificado con FFmpeg (D3D11VA en Windows, con caída a software).
+- **Vídeo**: HEVC por UDP, decodificado con FFmpeg (D3D11VA en Windows y VideoToolbox en Mac, con caída a software).
 - **Aterrizaje**: el Neo 1 no desciende con la orden de aterrizaje automático, así que Cometa mantiene el gas al mínimo hasta 2 s de motores parados o hasta que el piloto sube el gas.
 
 **Sin probar con el dron**: el aterrizaje forzado (**Aterrizar ya**), el arranque en frío (conmutación de Wi-Fi desde modo SDR) y los failsafes, comprobados solo en `--firefight` y en pruebas locales.
