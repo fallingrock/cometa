@@ -24,7 +24,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 image.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 ab_glyph.workspace = true
 # ASISTENTE: runtime tokio propio del hilo de chat + streams del crate ai.
 tokio.workspace = true
