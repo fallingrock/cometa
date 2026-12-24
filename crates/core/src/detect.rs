@@ -764,7 +764,7 @@ impl OnnxDetector {
             let gpu = ort::ep::DirectML::default().with_performance_preference(
                 ort::ep::directml::PerformancePreference::HighPerformance,
             );
-            builder
+            let builder = builder
                 .with_intra_threads(1)
                 .map_err(|e| e.to_string())?
                 .with_intra_op_spinning(false)
@@ -772,9 +772,20 @@ impl OnnxDetector {
                 .with_parallel_execution(false)
                 .map_err(|e| e.to_string())?
                 .with_memory_pattern(false)
-                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            let usual = builder
+                .clone()
                 .with_execution_providers([gpu.build().error_on_failure()])
-                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            #[cfg(windows)]
+            let usual = match on_compute_queue(&usual, builder) {
+                Ok(own) => own,
+                Err(e) => {
+                    crate::logbuf::warn("detect", &format!("compute_queue_failed err={e}"));
+                    usual
+                }
+            };
+            usual
         } else {
             // Two threads miss every RF-DETR deadline on the Legion. Leave
             // at least half the logical processors for video, controls and UI.
@@ -903,6 +914,51 @@ impl OnnxDetector {
 fn infer_lock() -> &'static Mutex<()> {
     static LOCK: Mutex<()> = Mutex::new(());
     &LOCK
+}
+
+/// `usual` runs DirectML on the graphics queue, where the video, the page and the desktop
+/// wait while it looks at each image. On a compute queue of its own it works beside them.
+#[cfg(windows)]
+fn on_compute_queue(
+    usual: &ort::session::builder::SessionBuilder,
+    mut builder: ort::session::builder::SessionBuilder,
+) -> Result<ort::session::builder::SessionBuilder, String> {
+    use ort::ep::directml::{api, DMLSessionBuilderExt};
+    use ort::AsPointer;
+    use windows::core::Interface;
+    use windows::Win32::Graphics::Direct3D12::{
+        ID3D12CommandQueue, ID3D12Device, D3D12_COMMAND_LIST_TYPE_COMPUTE,
+        D3D12_COMMAND_QUEUE_DESC, D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT,
+    };
+    let (Some(api), Some(dml), Some(queue)) =
+        (api(), usual.dml_device(), usual.d3d_command_queue())
+    else {
+        return Err("no DirectML".into());
+    };
+    let dml = dml.map_err(|e| e.to_string())?;
+    let queue = queue.map_err(|e| e.to_string())?.cast();
+    // SAFETY: `usual` owns both objects and outlives their use here; `builder` takes a
+    // reference of its own to the device and to the new queue.
+    unsafe {
+        let queue = ID3D12CommandQueue::from_raw_borrowed(&queue).ok_or("no queue")?;
+        let mut device: Option<ID3D12Device> = None;
+        queue.GetDevice(&mut device).map_err(|e| e.to_string())?;
+        let own: ID3D12CommandQueue = device
+            .ok_or("no device")?
+            .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+                Type: D3D12_COMMAND_LIST_TYPE_COMPUTE,
+                Flags: D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT,
+                ..Default::default()
+            })
+            .map_err(|e| e.to_string())?;
+        ort::Error::result_from_status((api.SessionOptionsAppendExecutionProvider_DML1)(
+            builder.ptr_mut(),
+            dml.cast(),
+            own.as_raw(),
+        ))
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(builder)
 }
 
 /// Load the runtime even on a fresh install with no model weights yet.
