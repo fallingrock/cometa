@@ -6,6 +6,7 @@
 //! Cualquier fallo (sin DLL, sin modelo, error del motor) deja la detección «no disponible».
 
 use std::collections::BTreeSet;
+use std::io::{BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -813,12 +814,17 @@ impl OnnxDetector {
                 builder
             }
         };
+        let relabelled = (accelerated && cfg!(windows))
+            .then(|| as_opset_21(&self.path))
+            .flatten();
         // Two sessions compiling at once on the same iGPU (preload + trial) double the
         // memory spike next to a live Run(): one at a time, like inference.
         let _g = infer_lock().lock().unwrap_or_else(|e| e.into_inner());
-        builder
-            .commit_from_file(&self.path)
-            .map_err(|e| e.to_string())
+        match relabelled {
+            Some(model) => builder.commit_from_memory(&model),
+            None => builder.commit_from_file(&self.path),
+        }
+        .map_err(|e| e.to_string())
     }
 
     /// A failed Run (GPU memory, lost device) marks the session for reload: the next
@@ -914,6 +920,50 @@ impl OnnxDetector {
 fn infer_lock() -> &'static Mutex<()> {
     static LOCK: Mutex<()> = Mutex::new(());
     &LOCK
+}
+
+/// A model of opset 22, as one of 21. The new one only gave the operators more types, but
+/// DirectML does not know it and leaves every convolution to the processor, ten times slower.
+fn as_opset_21(path: &Path) -> Option<Vec<u8>> {
+    let at = opset_22(std::fs::File::open(path).ok()?)?;
+    let mut model = std::fs::read(path).ok()?;
+    *model.get_mut(at)? = 21;
+    Some(model)
+}
+
+/// Where a model says that it uses opset 22.
+fn opset_22(file: impl Read + Seek) -> Option<usize> {
+    fn varint(file: &mut impl Read) -> Option<u64> {
+        let mut value = 0;
+        for shift in (0..64).step_by(7) {
+            let mut byte = [0];
+            file.read_exact(&mut byte).ok()?;
+            value |= u64::from(byte[0] & 127) << shift;
+            if byte[0] < 128 {
+                return Some(value);
+            }
+        }
+        None
+    }
+    let mut file = BufReader::new(file);
+    loop {
+        // The outermost level of a model only has numbers and lengths with their contents.
+        let (key, n) = (varint(&mut file)?, varint(&mut file)?);
+        match (key >> 3, key & 7) {
+            // opset_import: the default domain, by its empty name or without it, and a version.
+            (8, 2) if n == 2 || n == 4 => {
+                let mut import = [0; 4];
+                let import = &mut import[..n as usize];
+                file.read_exact(import).ok()?;
+                if matches!(import, [16, 22] | [10, 0, 16, 22]) {
+                    return usize::try_from(file.stream_position().ok()? - 1).ok();
+                }
+            }
+            (_, 2) => file.seek_relative(n.try_into().ok()?).ok()?,
+            (_, 0) => {}
+            _ => return None,
+        }
+    }
 }
 
 /// `usual` runs DirectML on the graphics queue, where the video, the page and the desktop
@@ -1997,6 +2047,21 @@ mod tests {
         // Umbral y filtro de clase igual que postprocess.
         assert!(postprocess_stretch(&out, 0.5, 0.5, 1280, 640, 0.95, None).is_empty());
         assert!(postprocess_stretch(&out, 0.5, 0.5, 1280, 640, 0.25, Some(0)).is_empty());
+    }
+
+    #[test]
+    fn opset_22_is_found_past_the_graph_and_nowhere_else() {
+        // ir_version, producer_name, a graph with something alike inside, and the opsets.
+        let head = [8, 10, 18, 2, b'p', b't', 58, 4, 66, 2, 16, 22];
+        let find = |tail: &[u8]| opset_22(std::io::Cursor::new([&head[..], tail].concat()));
+        assert_eq!(find(&[66, 2, 16, 22]), Some(15));
+        assert_eq!(find(&[66, 4, 10, 0, 16, 22]), Some(17));
+        // Another domain first: only the default one counts.
+        assert_eq!(find(&[66, 5, 10, 1, b'x', 16, 22, 66, 2, 16, 22]), Some(22));
+        for other in [&[66, 2, 16, 21][..], &[66, 2, 16, 23], &[66, 2, 16], &[]] {
+            assert_eq!(find(other), None);
+        }
+        assert_eq!(opset_22(std::io::Cursor::new(b"not a model")), None);
     }
 
     #[test]
