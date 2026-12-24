@@ -138,7 +138,8 @@ function Viewer({ parts }: { parts: Part[] }) {
         )}
         {has('link') && link.age && (
           <span class="font-medium tabular-nums">
-            <span class="tight:sr-only">{t('Enlace')}</span> {link.age}
+            <span class="tight:sr-only">{t('Enlace')}</span>{' '}
+            <span class="inline-block min-w-14 text-right">{link.age}</span>
           </span>
         )}
         {has('summary') && flight.airborne != null && (
@@ -177,7 +178,7 @@ function Big({ value, unit, label }: { value: string; unit: string; label: strin
     <span class="grid">
       <span class="font-medium text-sm">{label}</span>
       <span class="flex items-baseline gap-1.5">
-        <Num value={value} class="text-d3" />
+        <Num value={value} class="min-w-[1.75em] justify-end text-d3" />
         <span class="font-medium">{unit}</span>
       </span>
     </span>

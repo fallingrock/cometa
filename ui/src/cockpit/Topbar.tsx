@@ -13,18 +13,21 @@ function Pair({
   label,
   children,
   tone,
+  room,
   plain,
 }: {
   label: string
   children: string
   tone?: string
+  /** The width of its longest value: the bar never grows nor shrinks while the pilot looks at it. */
+  room?: string
   /** The figure says by itself what it is, when the name does not fit. */
   plain?: boolean
 }) {
   return (
     <span class="flex items-baseline gap-1.5 whitespace-nowrap">
       <span class={cx('font-normal text-paper-2 text-sm', plain && 'tight:sr-only')}>{label}</span>
-      <span class={cx('font-semibold tabular-nums', tone)}>{children}</span>
+      <span class={cx('text-right font-semibold tabular-nums', room, tone)}>{children}</span>
     </span>
   )
 }
@@ -84,11 +87,16 @@ function Status() {
         class={cx(PLATE, 'gap-4 px-3.5 hover:bg-plate-2 compact:gap-3 compact:px-3')}
       >
         {gps && (
-          <Pair label={t('GPS')} tone={gps.tone === 'ok' ? undefined : TEXT[gps.tone]}>
+          <Pair label={t('GPS')} room="min-w-5" tone={gps.tone === 'ok' ? undefined : TEXT[gps.tone]}>
             {gps.satellites == null ? NONE : String(gps.satellites)}
           </Pair>
         )}
-        <Pair plain label={t('Enlace')} tone={link.tone === 'ok' ? undefined : TEXT[link.tone]}>
+        <Pair
+          plain
+          label={t('Enlace')}
+          room="min-w-14"
+          tone={link.tone === 'ok' ? undefined : TEXT[link.tone]}
+        >
           {link.age || NONE}
         </Pair>
         {flight.airborne != null && (

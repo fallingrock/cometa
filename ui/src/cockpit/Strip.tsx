@@ -43,7 +43,8 @@ function Figure({ kind }: { kind: Reading }) {
   const name = kind === 'height' ? slice('flight').value.heightLabel : t(label)
   return (
     <div class="flex min-w-0 items-center gap-2.5 compact:gap-2">
-      <Num value={text.value} class="text-d3 compact:text-d2" />
+      {/* Room for 00,0: neither the comma nor the name moves when a digit or the sign comes and goes. */}
+      <Num value={text.value} class="min-w-[1.75em] justify-end text-d3 compact:text-d2" />
       <span class="grid text-paper-2 text-sm compact:text-xs">
         <span class="truncate">{name}</span>
         <span>{far.value ? 'km' : unit}</span>

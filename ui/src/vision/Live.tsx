@@ -98,7 +98,10 @@ function Now({ vision }: { vision: Vision }) {
             <li key={one.label} class="flex items-center gap-2.5">
               <Num
                 value={String(one.count)}
-                class={cx('display', dense ? 'text-d2' : 'text-d4 compact:text-d3')}
+                class={cx(
+                  'display min-w-[1.01em] justify-end',
+                  dense ? 'text-d2' : 'text-d4 compact:text-d3',
+                )}
               />
               <span class="grid">
                 <span class="flex items-center gap-2 font-medium">
