@@ -966,6 +966,26 @@ fn opset_22(file: impl Read + Seek) -> Option<usize> {
     }
 }
 
+/// The minor version of the ONNX Runtime in use: 24 in "1.24.1".
+#[cfg(windows)]
+fn runtime_minor() -> Option<u32> {
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    let name: Vec<u16> = "onnxruntime.dll\0".encode_utf16().collect();
+    // SAFETY: the library never unloads, and every version exports this function with this
+    // signature and a table that starts with these two entries.
+    let version = unsafe {
+        let module = GetModuleHandleW(name.as_ptr());
+        if module.is_null() {
+            return None;
+        }
+        let base = GetProcAddress(module, c"OrtGetApiBase".as_ptr().cast())?;
+        let base: unsafe extern "system" fn() -> *const ort::sys::OrtApiBase =
+            std::mem::transmute(base);
+        std::ffi::CStr::from_ptr(((*base()).GetVersionString)())
+    };
+    version.to_str().ok()?.split('.').nth(1)?.parse().ok()
+}
+
 /// `usual` runs DirectML on the graphics queue, where the video, the page and the desktop
 /// wait while it looks at each image. On a compute queue of its own it works beside them.
 #[cfg(windows)]
@@ -980,6 +1000,10 @@ fn on_compute_queue(
         ID3D12CommandQueue, ID3D12Device, D3D12_COMMAND_LIST_TYPE_COMPUTE,
         D3D12_COMMAND_QUEUE_DESC, D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT,
     };
+    // Before 1.24 the table ends without the two calls below: asking would crash the app.
+    if runtime_minor().is_none_or(|minor| minor < 24) {
+        return Err("needs ONNX Runtime 1.24".into());
+    }
     let (Some(api), Some(dml), Some(queue)) =
         (api(), usual.dml_device(), usual.d3d_command_queue())
     else {
