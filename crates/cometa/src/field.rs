@@ -6,17 +6,19 @@ const VIDEO: &[u8] = include_bytes!("../assets/demo/field.mp4");
 const CHAPTER_MS: u64 = 10_000;
 
 pub fn file() -> std::io::Result<String> {
-    let dir = cometa_core::cred::config_dir().join("demo");
-    std::fs::create_dir_all(&dir)?;
+    unpack(&cometa_core::cred::config_dir().join("demo"))
+}
+
+fn unpack(dir: &std::path::Path) -> std::io::Result<String> {
     let hash = cometa_core::update::sha256_hex(VIDEO);
     let path = dir.join(format!("field-{}.mp4", &hash[..12]));
-    if cometa_core::detect::manifest::sha256_file(&path).as_ref() != Some(&hash) {
-        let tmp = path.with_extension(format!("{}.part", std::process::id()));
-        std::fs::write(&tmp, VIDEO)?;
-        if std::fs::rename(&tmp, &path).is_err() {
-            // Windows refuses rename over an existing/corrupt target.
-            let _ = std::fs::remove_file(&path);
-            std::fs::rename(&tmp, &path)?;
+    let whole = || cometa_core::detect::manifest::sha256_file(&path).as_ref() == Some(&hash);
+    if !whole() {
+        // Each caller writes its own temporary file, and another one may get there first.
+        if let Err(e) = cometa_core::cred::atomic_write(&path, VIDEO) {
+            if !whole() {
+                return Err(e);
+            }
         }
     }
     Ok(path.to_string_lossy().into_owned())
@@ -43,6 +45,19 @@ pub(crate) fn annotation(seconds: f64) -> (&'static str, [f32; 4]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_clip_can_be_unpacked_from_two_places_at_once() {
+        let home = tempfile::tempdir().unwrap();
+        for _ in 0..20 {
+            let all: Vec<_> = std::thread::scope(|scope| {
+                let jobs: Vec<_> = (0..4).map(|_| scope.spawn(|| unpack(home.path()))).collect();
+                jobs.into_iter().map(|job| job.join().unwrap()).collect()
+            });
+            assert!(all.iter().all(Result::is_ok), "{all:?}");
+            std::fs::remove_file(all[0].as_ref().unwrap()).unwrap();
+        }
+    }
+
     #[test]
     fn scenes_follow_sample_timestamps() {
         assert_eq!(chapter(9.999), 0);
