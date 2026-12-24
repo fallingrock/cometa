@@ -16,7 +16,7 @@
 
 Cometa shows the drone's video and telemetry (height, speed, battery, position) on one screen, records the flight and lets you review it afterwards. It works with a keyboard, a gamepad or a Legion Go, follows your system language (seven to choose from) and needs no account.
 
-**New in 2.2.0.** On Windows, vision can use the graphics card: in **Vision › Live**, one button downloads Microsoft’s engine, tries it on your computer and deletes it if it does not work. [Full release notes](CHANGELOG.md#220--2026-12-24).
+**New in 2.2.0.** On Windows, vision can use the graphics card: in **Vision › Live**, one button downloads Microsoft’s engine, tries it on your computer and deletes it if the card fails the trial. A model that cannot run on the card stays on the processor; **Models in use** says where each one runs. [Full release notes](CHANGELOG.md#220--2026-12-24).
 
 ## Try it without a drone
 

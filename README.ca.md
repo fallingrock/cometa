@@ -16,7 +16,7 @@
 
 El Cometa mostra en una pantalla el vídeo del dron i la seva telemetria (altura, velocitat, bateria i posició), grava el vol i te’l deixa repassar després. Es fa anar amb teclat, amb comandament o amb una Legion Go, fa servir l’idioma del teu equip (n’hi ha set) i no demana cap compte.
 
-**Novetats de la 2.2.0.** Al Windows, la visió pot fer servir la targeta gràfica: a **Visió › En directe**, un botó baixa la peça de Microsoft, la prova al teu equip i l’esborra si no funciona. [Tots els canvis](CHANGELOG.md#220--2026-12-24).
+**Novetats de la 2.2.0.** Al Windows, la visió pot fer servir la targeta gràfica: a **Visió › En directe**, un botó baixa la peça de Microsoft, la prova al teu equip i l’esborra si la targeta no passa la prova. Un model que no pugui amb la targeta continua al processador; **Models en ús** diu on va cadascun. [Tots els canvis](CHANGELOG.md#220--2026-12-24).
 
 ## Prova’l sense dron
 

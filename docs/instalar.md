@@ -77,8 +77,8 @@ El SHA-256 del ZIP de FFmpeg está en el [flujo de compilación](https://github.
 
 El instalador y el ZIP traen el motor que usa el procesador. Para que la visión use la tarjeta gráfica hacen falta un modelo descargado y ningún dron conectado:
 
-1. En **Visión › En directo**, baja hasta **Tarjeta gráfica** y pulsa **Descargar** (25 MB). Cometa comprueba el archivo y prueba la pieza con los modelos que usas, en un proceso aparte. Si no funciona en tu equipo, la borra y la visión sigue en el procesador. Si conectas el dron antes de que acabe, se cancela.
-2. Si aparece **Reiniciar ahora**, púlsalo. **Modelos en uso** pasa a decir «DirectML».
+1. En **Visión › En directo**, baja hasta **Tarjeta gráfica** y pulsa **Descargar** (25 MB). Cometa comprueba el archivo y prueba la pieza con los modelos que usas, en un proceso aparte. Si la tarjeta no pasa la prueba, la borra y la visión sigue en el procesador. Un modelo que no pueda con la tarjeta sigue en el procesador; **Modelos en uso** dice dónde va cada uno. Si conectas el dron antes de que acabe, se cancela.
+2. Si aparece **Reiniciar ahora**, púlsalo. Enciende Visión: **Modelos en uso** pasa a decir «DirectML».
 3. Prueba la visión en el simulador antes de volar con ella.
 
 Es [onnxruntime-directml 1.24.4](https://pypi.org/project/onnxruntime-directml/1.24.4/#files), de Microsoft. No viene en el paquete porque DirectML tiene [su propia licencia](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4/License). Actualizar o reinstalar Cometa la conserva y **Quitar** la borra. Está en `%LOCALAPPDATA%\cometa-rs\directml`: si Cometa se cerrase al encender la visión, borra esa carpeta.

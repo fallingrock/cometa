@@ -16,7 +16,7 @@
 
 Cometa enseña en una pantalla el vídeo del dron y su telemetría (altura, velocidad, batería y posición), graba el vuelo y te deja repasarlo después. Se maneja con teclado, con mando o con una Legion Go, usa el idioma de tu equipo (hay siete) y no pide cuenta.
 
-**Novedades de la 2.2.0.** En Windows, la visión puede usar la tarjeta gráfica: en **Visión › En directo**, un botón descarga la pieza de Microsoft, la prueba en tu equipo y la borra si no funciona. [Todos los cambios](CHANGELOG.md#220--2026-12-24).
+**Novedades de la 2.2.0.** En Windows, la visión puede usar la tarjeta gráfica: en **Visión › En directo**, un botón descarga la pieza de Microsoft, la prueba en tu equipo y la borra si la tarjeta no pasa la prueba. Un modelo que no pueda con la tarjeta sigue en el procesador; **Modelos en uso** dice dónde va cada uno. [Todos los cambios](CHANGELOG.md#220--2026-12-24).
 
 ## Pruébala sin dron
 

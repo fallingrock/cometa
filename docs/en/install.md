@@ -67,8 +67,8 @@ The separate `cometa.exe` is for the updater. Use it only if you know which libr
 
 Setup and the ZIP bring the engine that uses the processor. For vision to use the graphics card you need a downloaded model and no drone connected:
 
-1. In **Vision › Live**, scroll down to **Graphics card** and press **Download** (25 MB). Cometa checks the file and tries the engine with the models you use, in a process of its own. If it does not work on your computer, Cometa deletes it and vision stays on the processor. Connecting the drone before it finishes cancels it.
-2. If **Restart now** appears, press it. **Models in use** then says “DirectML”.
+1. In **Vision › Live**, scroll down to **Graphics card** and press **Download** (25 MB). Cometa checks the file and tries the engine with the models you use, in a process of its own. If the card fails the trial, Cometa deletes it and vision stays on the processor. A model that cannot run on the card stays on the processor; **Models in use** says where each one runs. Connecting the drone before it finishes cancels it.
+2. If **Restart now** appears, press it. Turn Vision on: **Models in use** then says “DirectML”.
 3. Try vision in the simulator before flying with it.
 
 It is [onnxruntime-directml 1.24.4](https://pypi.org/project/onnxruntime-directml/1.24.4/#files), by Microsoft. The package does not bring it because DirectML has [its own licence](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4/License). Updating or reinstalling Cometa keeps it, and **Remove** deletes it. It is in `%LOCALAPPDATA%\cometa-rs\directml`: if Cometa ever closes when you turn vision on, delete that folder.

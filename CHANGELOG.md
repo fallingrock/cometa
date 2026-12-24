@@ -10,7 +10,7 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 On Windows, vision can now use the graphics card without copying files by hand.
 
-- **One button.** In Vision › Live, **Graphics card** downloads Microsoft's engine (25 MB, from its official package, with its checksum checked), tries it in a process of its own with the models you use and keeps it only if it works. **Remove** goes back to the processor. If vision was already running, Cometa asks you to restart it.
+- **One button.** In Vision › Live, **Graphics card** downloads Microsoft's engine (25 MB, from its official package, with its checksum checked), tries it in a process of its own with the models you use and removes it if the card fails the trial. A model that cannot run on the card stays on the processor; **Models in use** says where each one runs. **Remove** goes back to the processor. If vision was already running, Cometa asks you to restart it.
 - **Your computer decides.** If the trial fails or hangs, Cometa deletes the download and keeps using the processor. Connecting the drone cancels a download in progress.
 - **DirectML added by hand** keeps working, and the button does not show. The installer puts the processor engine back: after running it, use the button instead of copying the files again.
 
@@ -25,7 +25,7 @@ On Windows, vision can now use the graphics card without copying files by hand.
 
 En Windows, la visión ya puede usar la tarjeta gráfica sin copiar archivos a mano.
 
-- **Un botón.** En Visión › En directo, **Tarjeta gráfica** descarga la pieza de Microsoft (25 MB, de su paquete oficial y con la suma comprobada), la prueba en un proceso aparte con los modelos que usas y solo se la queda si funciona. **Quitar** vuelve al procesador. Si la visión ya estaba en marcha, Cometa pide reiniciar.
+- **Un botón.** En Visión › En directo, **Tarjeta gráfica** descarga la pieza de Microsoft (25 MB, de su paquete oficial y con la suma comprobada), la prueba en un proceso aparte con los modelos que usas y la borra si la tarjeta no pasa la prueba. Un modelo que no pueda con la tarjeta sigue en el procesador; **Modelos en uso** dice dónde va cada uno. **Quitar** vuelve al procesador. Si la visión ya estaba en marcha, Cometa pide reiniciar.
 - **Decide tu equipo.** Si la prueba falla o se cuelga, Cometa borra la descarga y sigue en el procesador. Al conectar el dron, se cancela una descarga a medias.
 - **DirectML puesto a mano** sigue funcionando y el botón no sale. El instalador vuelve a poner el motor del procesador: después de ejecutarlo, usa el botón en vez de copiar los archivos otra vez.
 
