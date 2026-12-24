@@ -150,6 +150,31 @@ fn add_bytes(files: &mut BTreeMap<String, SyncFile>, path: String, value: &serde
     insert_file(files, path, SyncSource::Bytes(bytes), sha256, size);
 }
 
+/// `build_sync_files` con las huellas de otras veces. Sin ellas, cada arranque relee el
+/// archivo entero, muchas veces de una tarjeta de memoria.
+fn build_with_saved_hashes(
+    root: &Path,
+    opts: &SyncOptions,
+    cache: &Mutex<HashCache>,
+    stop: &AtomicBool,
+    saved: &Path,
+) -> Result<Vec<SyncFile>, String> {
+    if lock(cache).is_empty() {
+        let json = std::fs::read(saved).unwrap_or_default();
+        *lock(cache) = serde_json::from_slice(&json).unwrap_or_default();
+    }
+    let known = lock(cache).clone();
+    // También se guardan si se cancela a medias: lo leído ya no se repite.
+    let files = build_sync_files(root, opts, cache, stop);
+    let now = lock(cache);
+    if *now != known {
+        if let Ok(json) = serde_json::to_vec(&*now) {
+            let _ = cometa_core::cred::atomic_write(saved, &json);
+        }
+    }
+    files
+}
+
 /// Construye todos los archivos lógicos que consume el Worker (índice, detalles,
 /// catálogo de medios y ficheros descargables) a partir de la carpeta de vuelos.
 fn build_sync_files(
@@ -206,7 +231,7 @@ fn build_sync_files(
         "missions": summaries,
         "recent_incidents": recent,
     });
-    let mut media = data::media(root);
+    let mut media = data::media(root, &missions);
     if let Some(items) = media.get_mut("items").and_then(|v| v.as_array_mut()) {
         items.retain(
             |item| match item.get("kind").and_then(|v| v.as_str()).unwrap_or("") {
@@ -237,7 +262,7 @@ fn build_sync_files(
     let mut files: BTreeMap<String, SyncFile> = BTreeMap::new();
     add_bytes(&mut files, "index.json".into(), &index);
     add_bytes(&mut files, "media.json".into(), &media);
-    for (i, m) in missions.iter_mut().enumerate() {
+    for (i, m) in missions.iter().enumerate() {
         if stop.load(Ordering::Relaxed) {
             return Err("Sincronización cancelada".into());
         }
@@ -597,15 +622,17 @@ impl CloudPanel {
         let handle = std::thread::Builder::new()
             .name("cometa-cloud-sync".into())
             .spawn(move || {
+                // First, because without a connection there is nothing to prepare.
+                *lock(&status) = "Consultando la nube".into();
+                let mut manifest = cloud::fetch_manifest(&account)?;
                 *lock(&status) = "Preparando los vuelos".into();
                 let root = cometa_core::cred::flights_dir();
                 let stamp = flights_stamp(&root, opts);
-                let local = build_sync_files(&root, &opts, &hashes, &cancelled)?;
+                let saved = cometa_core::cred::config_dir().join("cloud-hashes.json");
+                let local = build_with_saved_hashes(&root, &opts, &hashes, &cancelled, &saved)?;
                 if cancelled.load(Ordering::Relaxed) {
                     return Err("Sincronización cancelada".into());
                 }
-                *lock(&status) = "Consultando la nube".into();
-                let mut manifest = cloud::fetch_manifest(&account)?;
                 let outcome = cloud::sync_cancellable(
                     &account,
                     &mut manifest,
@@ -906,6 +933,39 @@ mod tests {
             .filter_map(|f| f["kind"].as_str())
             .collect();
         assert_eq!(kinds, vec!["csv"]);
+    }
+
+    #[test]
+    fn a_restart_does_not_read_again_the_files_it_already_knows() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, saved) = (dir.path().join("flights"), dir.path().join("hashes.json"));
+        std::fs::create_dir(&root).unwrap();
+        let photo = root.join("foto-20260101-120000-000.png");
+        std::fs::write(&photo, b"png-bytes").unwrap();
+        let opts = SyncOptions {
+            videos: false,
+            photos: true,
+            sightings: false,
+        };
+        // Each call is another run of the app: nothing in memory.
+        let sha = || {
+            let stop = AtomicBool::new(false);
+            build_with_saved_hashes(&root, &opts, &Default::default(), &stop, &saved)
+                .unwrap()
+                .into_iter()
+                .find(|f| f.path.starts_with("api/media/photo/"))
+                .unwrap()
+                .sha256
+        };
+        let real = sha();
+        assert_eq!(real, cometa_core::update::sha256_hex(b"png-bytes"));
+        let json = std::fs::read_to_string(&saved).unwrap();
+        std::fs::write(&saved, json.replace(&real, "remembered")).unwrap();
+        assert_eq!(sha(), "remembered");
+        std::fs::write(&photo, b"other-bytes").unwrap();
+        assert_eq!(sha(), cometa_core::update::sha256_hex(b"other-bytes"));
+        std::fs::write(&saved, "not json").unwrap();
+        assert_eq!(sha(), cometa_core::update::sha256_hex(b"other-bytes"));
     }
 
     #[test]

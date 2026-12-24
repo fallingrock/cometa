@@ -305,7 +305,7 @@ fn api(
     }
     if req.path == "/api/media" && req.method == "GET" {
         let root = cred::flights_dir();
-        return send_json(stream, 200, &data::media(&root));
+        return send_json(stream, 200, &data::media(&root, &data::attached(&root)));
     }
     if let Some(rest) = req.path.strip_prefix("/api/media/") {
         if req.method != "GET" {
@@ -349,7 +349,10 @@ fn api(
         let Some(mut mission) = data::find(&root, id) else {
             return send_text(stream, 404, "Not found");
         };
-        let Some(link) = data::resolve_file(&root, &mut mission, kind) else {
+        if kind.starts_with("video-") {
+            mission.attach(&root);
+        }
+        let Some(link) = data::resolve_file(&root, &mission, kind) else {
             return send_text(stream, 404, "Not found");
         };
         return send_file(stream, req, &link);

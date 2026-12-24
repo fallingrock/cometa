@@ -18,6 +18,13 @@ pub(crate) fn list(root: &Path) -> Arc<Vec<Mission>> {
     mission::history_readonly(root)
 }
 
+/// Every flight with its recordings and photos. Reads all of them.
+pub(crate) fn attached(root: &Path) -> Vec<Mission> {
+    let mut missions = list(root).to_vec();
+    missions.iter_mut().for_each(|m| m.attach(root));
+    missions
+}
+
 pub(crate) fn find(root: &Path, id: &str) -> Option<Mission> {
     if !safe_id(id) {
         return None;
@@ -280,7 +287,8 @@ fn within(root: &Path, path: &Path) -> Option<PathBuf> {
     path.starts_with(&root).then_some(path)
 }
 
-pub(crate) fn resolve_file(root: &Path, m: &mut Mission, kind: &str) -> Option<FileLink> {
+/// The recordings have to be attached already.
+pub(crate) fn resolve_file(root: &Path, m: &Mission, kind: &str) -> Option<FileLink> {
     let (path, name, mime, range) = match kind {
         "json" => (
             json_path(m, root),
@@ -312,7 +320,6 @@ pub(crate) fn resolve_file(root: &Path, m: &mut Mission, kind: &str) -> Option<F
             false,
         ),
         "video-clean" | "video-hud" => {
-            m.attach(root);
             let tracks = video_tracks(m, root);
             let (_, label, path) = tracks.into_iter().find(|(k, _, _)| *k == kind)?;
             (path.to_path_buf(), label.to_string(), "video/mp4", true)
@@ -415,13 +422,11 @@ fn small_file(path: &Path) -> Option<Vec<u8>> {
 
 /// Full gallery catalog: `{ items: [...], counts: {video, photo, sighting}, total }`.
 /// Each item carries its linked mission when the journal already owns it.
-pub(crate) fn media(root: &Path) -> Value {
-    let mut missions = list(root).to_vec();
+pub(crate) fn media(root: &Path, missions: &[Mission]) -> Value {
     let mut photo_owner: HashMap<PathBuf, String> = HashMap::new();
     let mut sighting_owner: HashMap<PathBuf, String> = HashMap::new();
     let mut meta: HashMap<String, (String, String, f64, f64)> = HashMap::new();
-    for m in &mut missions {
-        m.attach(root);
+    for m in missions {
         let title = m.title();
         let source = m.source.clone();
         let start = m.first();
@@ -574,7 +579,7 @@ pub(crate) fn media(root: &Path) -> Value {
         }
     }
 
-    for m in &missions {
+    for m in missions {
         let tracks = video_tracks(m, root);
         if tracks.is_empty() {
             continue;
@@ -761,7 +766,7 @@ mod media_tests {
             br#"{"id":3,"session":"2026-10-12_104200","ts":"2026-10-12 10:41:00","conf":0.6,"threshold":0.5,"source":"auto"}"#,
         );
 
-        let catalog = media(root);
+        let catalog = media(root, &attached(root));
         let items = catalog["items"].as_array().unwrap();
         assert_eq!(items.len(), 3, "{catalog}");
         assert_eq!(catalog["counts"]["photo"], 1);

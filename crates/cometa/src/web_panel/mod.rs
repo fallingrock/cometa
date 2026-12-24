@@ -729,14 +729,14 @@ mod tests {
             csv_path: Some(outside.clone()),
             ..Default::default()
         };
-        assert!(data::resolve_file(root, &mut m, "csv").is_none());
-        assert!(data::resolve_file(root, &mut m, "json").is_none());
-        assert!(data::resolve_file(root, &mut m, "../secret").is_none());
-        assert!(data::resolve_file(root, &mut m, "unknown").is_none());
+        assert!(data::resolve_file(root, &m, "csv").is_none());
+        assert!(data::resolve_file(root, &m, "json").is_none());
+        assert!(data::resolve_file(root, &m, "../secret").is_none());
+        assert!(data::resolve_file(root, &m, "unknown").is_none());
         let inside = root.join("ok.csv");
         std::fs::write(&inside, "t,lat,lon\n0,1,2\n").unwrap();
         m.csv_path = Some(inside);
-        let link = data::resolve_file(root, &mut m, "csv").unwrap();
+        let link = data::resolve_file(root, &m, "csv").unwrap();
         assert_eq!(link.mime, "text/csv; charset=utf-8");
         assert!(!link.range);
         assert_eq!(link.name, "ok.csv");
@@ -745,7 +745,7 @@ mod tests {
             let link_path = root.join("link.csv");
             std::os::unix::fs::symlink(&outside, &link_path).unwrap();
             m.csv_path = Some(link_path);
-            assert!(data::resolve_file(root, &mut m, "csv").is_none());
+            assert!(data::resolve_file(root, &m, "csv").is_none());
         }
     }
 
