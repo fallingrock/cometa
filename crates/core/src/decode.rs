@@ -202,6 +202,8 @@ pub struct HevcDecoder {
     pub stats: Arc<VideoStats>,
     decoder: Option<ffmpeg::decoder::Video>,
     startup: GpuStartup,
+    /// Attempts to use the card cut short by lost pictures.
+    gpu_cuts: u8,
     scaler: Option<(ScalerKey, SendScaler)>,
     /// Último frame nativo (foto PNG); se convierte solo al pedirlo.
     last_native: Option<ffmpeg::frame::Video>,
@@ -265,6 +267,7 @@ impl HevcDecoder {
             } else {
                 GpuStartup::Disabled
             },
+            gpu_cuts: 0,
             scaler: None,
             last_native: None,
             wait_irap: false,
@@ -682,10 +685,16 @@ impl Planes {
 #[cfg(feature = "ffmpeg")]
 impl Decoder for HevcDecoder {
     fn discontinuity(&mut self) {
-        // A probe that saw a different reference chain is never reusable. Losing pictures is
-        // no fault of the card: the next keyframe tries again.
+        // A probe that saw a different reference chain is never reusable. The next keyframe
+        // tries again, but not forever: starting the card can be what makes us lose pictures.
         if matches!(self.startup, GpuStartup::Warming { .. }) {
-            self.startup = GpuStartup::Cold;
+            self.gpu_cuts += 1;
+            self.startup = if self.gpu_cuts < 3 {
+                GpuStartup::Cold
+            } else {
+                crate::logbuf::warn("video", "hw_unavailable err=\"3 cortes al prepararla\"");
+                GpuStartup::Disabled
+            };
         }
         if let Some(dec) = &mut self.decoder {
             dec.flush();
@@ -1146,6 +1155,14 @@ mod tests {
             dec.advance_gpu(&[1]);
             // Lost pictures leave it waiting for another keyframe; the pilot's choice is final.
             assert_eq!(matches!(dec.startup, GpuStartup::Cold), gap);
+            for cut in 2..=3 {
+                dec.startup = simulated_probe(shared.clone());
+                dec.discontinuity();
+                assert_eq!(
+                    matches!(dec.startup, GpuStartup::Cold),
+                    gap && cut < 3 || !gap
+                );
+            }
             assert_eq!(dec.hw(), HwDecode::Off);
             assert!(crate::sync::lock(&shared).ready.is_some());
             assert_eq!(dec.stats.hw_mode.load(Ordering::Relaxed), 0);
