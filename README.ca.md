@@ -16,7 +16,7 @@
 
 El Cometa mostra en una pantalla el vídeo del dron i la seva telemetria (altura, velocitat, bateria i posició), grava el vol i te’l deixa repassar després. Es fa anar amb teclat, amb comandament o amb una Legion Go, fa servir l’idioma del teu equip (n’hi ha set) i no demana cap compte.
 
-**Novetats de la 2.1.0.** Menys consum i vídeo més fluid. En una Legion Go, el mapa en vol i el vídeo del dron gasten al voltant d’un 40 % menys, i el vídeo manté les seves 30 imatges per segon amb la visió encesa. Hi ha un mode d’energia amb tres nivells. [Tots els canvis](CHANGELOG.md#210--2026-12-24).
+**Novetats de la 2.1.0.** Menys consum i vídeo més fluid. En una Legion Go, el mapa en vol i el vídeo del dron gasten al voltant d’un 40 % menys. Al Mac, el vídeo i els models de visió YOLO fan servir la gràfica. Hi ha un mode d’energia amb tres nivells. [Tots els canvis](CHANGELOG.md#210--2026-12-24).
 
 ## Prova’l sense dron
 

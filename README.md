@@ -16,7 +16,7 @@
 
 Cometa shows the drone's video and telemetry (height, speed, battery, position) on one screen, records the flight and lets you review it afterwards. It works with a keyboard, a gamepad or a Legion Go, follows your system language (seven to choose from) and needs no account.
 
-**New in 2.1.0.** Less power and smoother video. On a Legion Go, the map in flight and the drone video need about 40 % less power, and the video keeps its 30 pictures per second with vision on. A new power mode has three levels. [Full release notes](CHANGELOG.md#210--2026-12-24).
+**New in 2.1.0.** Less power and smoother video. On a Legion Go, the map in flight and the drone video need about 40 % less power. On a Mac, the video and the YOLO vision models use the graphics card. A new power mode has three levels. [Full release notes](CHANGELOG.md#210--2026-12-24).
 
 ## Try it without a drone
 

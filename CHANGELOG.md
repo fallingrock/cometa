@@ -10,33 +10,31 @@ Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 
 
 Cometa does the same with less work. On a Legion Go, the map in flight and the drone video need about 40 % less power. The orders sent to the drone and its safety limits are the ones in 2.0.
 
-- **Legion Go.** Processor and graphics together, plugged in: map in flight from 18.1 to 11.0 W, drone video from 15.3 to 9.7 W, video with fire vision from 23.8 to 13.9 W and simulator from 21.7 to 15.0 W.
+- **Legion Go.** Processor and graphics together, plugged in: map in flight from 18.1 to 11.0 W, drone video from 15.3 to 9.7 W and simulator from 21.7 to 15.0 W. With the map in flight, Cometa uses about 750 MB of memory instead of 980.
 - **Mac.** The whole computer, a Mac mini M1: drone video from 13.3 to 9.4 W, and from 19.9 to 10.3 W with YOLO26n looking at it.
-- **Video with vision on Windows.** They no longer wait for each other in the graphics card. The video keeps its 30 pictures per second, where it used to fall to about 20, and the longest freeze goes from about 1 s to 0.08 s.
-- **Vision on a Mac.** The YOLO models run on the graphics card: on an M1, YOLO26n takes 9 ms per picture instead of 51. RF-DETR, DeepForest and the photo classifiers stay on the processor.
-- **Video on a Mac.** The graphics card decodes it too, if it keeps up. If it fails, the processor takes over.
+- **Map and simulator.** The position of the drone is updated 60 times per second, instead of 38 to 48. Half a minute after you leave the simulator, its memory is given back.
 - **Power mode.** In Settings › System you choose Saver, Balanced or Maximum: how many pictures vision looks at and how often the simulator is drawn. The drone video and the controls are the same in all three.
-- **Map and simulator.** The drone moves 60 times per second, instead of 38 to 48.
-- **Flights.** With 30 flights, going back to the list takes 8 ms instead of 571.
-- **Cloud.** Preparing the copy of 30 flights takes 0.5 s instead of 4.5.
-- **Memory.** The map in flight goes from 378 to 167 MB on the Legion Go. Half a minute after leaving the simulator, a Mac goes from 426 to 142 MB.
-- **Saved maps.** A large one opens in 2 ms instead of 264. When you export it, each sheet comes out as it was, without being compressed again.
+- **Video on a Mac.** The graphics card decodes it too, if it keeps up. If it fails, the processor takes over.
+- **Vision on a Mac.** The YOLO models run on the graphics card: on an M1, YOLO26n takes 9 ms per picture instead of 51. RF-DETR, DeepForest and the photo classifiers stay on the processor.
+- **Vision on Windows.** The download runs it on the processor, as before. If you have added DirectML by hand to use the graphics card (the installation guide says how), video and vision no longer wait for each other: on the Legion Go the video keeps its 30 pictures per second, where it used to fall to about 20, and the longest freeze goes from about 1 s to 0.08 s.
+- **Flights.** With 30 flights on a Mac mini M1, going back to the list takes 8 ms instead of 571, and preparing their copy for the cloud takes 0.5 s instead of 4.5.
+- **Saved maps.** A sheet of up to 4096 pixels a side opens in 2 ms instead of 264. If you export it in the format it already has, it comes out as it was, without being compressed again.
 
 #### What changes if you come from 2.0
 
 - **Balanced** is the mode it starts in. It counts crowns 4 times per second, where it used to be 12, and on a 144 Hz screen it draws the simulator about 70 times per second. **Maximum** leaves both as they were.
-- **YOLO26 X and RF-DETR** use about 2 W more on the Legion Go, because video and vision now work at the same time.
+- **YOLO26 X and RF-DETR**, with DirectML, use about 2 W more on the Legion Go, because video and vision now work at the same time.
 
 #### Fixed
 
-- **First connection of the day, on Windows.** The video could stay on the processor for the whole session. Now Cometa tries the graphics card again, up to three times.
-- **Fire & Smoke, on Windows,** ran on the processor. On a Radeon 780M it goes from 130 to 13 ms per picture.
+- **First connection of the day, on Windows.** The video could stay on the processor for the whole session. Now Cometa tries the graphics card again, with three attempts in all.
+- **Fire & Smoke, on Windows with DirectML,** still ran on the processor. On a Radeon 780M it goes from 130 to 13 ms per picture.
 - **Cockpit.** The link box and the other live figures no longer change size with each digit.
 
 #### Not verified yet
 
 - **This version has not been flown with a real drone.** It has been tested on a Legion Go and on a Mac mini M1, with a simulated DJI Neo that repeats the video of a real flight. Check the controls without propellers before the first flight.
-- **Battery life** has not been measured: all the figures are with the computer plugged in. Nor have NVIDIA and Intel graphics, or any Mac after the M1. A physical gamepad and touch input are still untested.
+- **Battery life** has not been measured: all the figures are with the computer plugged in. The Mac ones were taken with the Cometa page in Chrome; the window of the app has not been measured. Nor have NVIDIA and Intel graphics, or any Mac after the M1. A physical gamepad and touch input are still untested.
 
 ### Menos consumo y vídeo más fluido
 
@@ -44,33 +42,31 @@ Cometa does the same with less work. On a Legion Go, the map in flight and the d
 
 Cometa hace lo mismo con menos trabajo. En una Legion Go, el mapa en vuelo y el vídeo del dron gastan alrededor de un 40 % menos. Las órdenes que recibe el dron y sus límites de seguridad son los de la 2.0.
 
-- **Legion Go.** Procesador y gráfica juntos, con el cargador puesto: mapa en vuelo de 18,1 a 11,0 W, vídeo del dron de 15,3 a 9,7 W, vídeo con visión de incendio de 23,8 a 13,9 W y simulador de 21,7 a 15,0 W.
+- **Legion Go.** Procesador y gráfica juntos, con el cargador puesto: mapa en vuelo de 18,1 a 11,0 W, vídeo del dron de 15,3 a 9,7 W y simulador de 21,7 a 15,0 W. Con el mapa en vuelo, Cometa ocupa unos 750 MB de memoria en vez de 980.
 - **Mac.** El equipo entero, un Mac mini M1: vídeo del dron de 13,3 a 9,4 W, y de 19,9 a 10,3 W con YOLO26n mirándolo.
-- **Vídeo con visión en Windows.** Ya no se esperan uno a otro en la gráfica. El vídeo mantiene sus 30 imágenes por segundo, donde antes caía a unas 20, y el parón más largo pasa de alrededor de 1 s a 0,08 s.
-- **Visión en Mac.** Los modelos YOLO usan la gráfica: en un M1, YOLO26n tarda 9 ms por imagen en vez de 51. RF-DETR, DeepForest y los clasificadores de fotos siguen en el procesador.
-- **Vídeo en Mac.** También lo descodifica la gráfica, si aguanta el ritmo. Si falla, sigue el procesador.
+- **Mapa y simulador.** La posición del dron se actualiza 60 veces por segundo, en vez de entre 38 y 48. Medio minuto después de salir del simulador, se libera su memoria.
 - **Modo de energía.** En Ajustes › Sistema eliges Ahorro, Equilibrado o Máximo: cuántas imágenes mira la visión y cada cuánto se dibuja el simulador. El vídeo del dron y el mando van igual en los tres.
-- **Mapa y simulador.** El dron se mueve 60 veces por segundo, en vez de entre 38 y 48.
-- **Vuelos.** Con 30 vuelos, volver a la lista tarda 8 ms en vez de 571.
-- **Nube.** Preparar la copia de 30 vuelos tarda 0,5 s en vez de 4,5.
-- **Memoria.** El mapa en vuelo pasa de 378 a 167 MB en la Legion Go. Medio minuto después de salir del simulador, un Mac pasa de 426 a 142 MB.
-- **Mapas guardados.** Uno grande se abre en 2 ms en vez de 264. Al exportarlo, cada hoja sale como estaba, sin volver a comprimirla.
+- **Vídeo en Mac.** También lo descodifica la gráfica, si aguanta el ritmo. Si falla, sigue el procesador.
+- **Visión en Mac.** Los modelos YOLO usan la gráfica: en un M1, YOLO26n tarda 9 ms por imagen en vez de 51. RF-DETR, DeepForest y los clasificadores de fotos siguen en el procesador.
+- **Visión en Windows.** La descarga la hace en el procesador, como antes. Si has añadido DirectML a mano para usar la gráfica (la guía de instalación dice cómo), el vídeo y la visión ya no se esperan uno a otro: en la Legion Go el vídeo mantiene sus 30 imágenes por segundo, donde antes caía a unas 20, y el parón más largo pasa de alrededor de 1 s a 0,08 s.
+- **Vuelos.** Con 30 vuelos en un Mac mini M1, volver a la lista tarda 8 ms en vez de 571, y preparar su copia para la nube, 0,5 s en vez de 4,5.
+- **Mapas guardados.** Una hoja de hasta 4096 píxeles de lado se abre en 2 ms en vez de 264. Si la exportas en el formato que ya tiene, sale como estaba, sin volver a comprimirla.
 
 #### Qué cambia si vienes de la 2.0
 
 - **Equilibrado** es el modo con el que empieza. Cuenta copas 4 veces por segundo, cuando antes eran 12, y en una pantalla de 144 Hz dibuja el simulador unas 70 veces por segundo. **Máximo** deja las dos cosas como estaban.
-- **YOLO26 X y RF-DETR** gastan unos 2 W más en la Legion Go, porque ahora el vídeo y la visión trabajan a la vez.
+- **YOLO26 X y RF-DETR**, con DirectML, gastan unos 2 W más en la Legion Go, porque ahora el vídeo y la visión trabajan a la vez.
 
 #### Arreglado
 
-- **Primera conexión del día, en Windows.** El vídeo podía quedarse en el procesador toda la sesión. Ahora Cometa vuelve a probar la gráfica, hasta tres veces.
-- **Fire & Smoke, en Windows,** funcionaba en el procesador. En una Radeon 780M pasa de 130 a 13 ms por imagen.
+- **Primera conexión del día, en Windows.** El vídeo podía quedarse en el procesador toda la sesión. Ahora Cometa vuelve a probar la gráfica, con tres intentos en total.
+- **Fire & Smoke, en Windows con DirectML,** seguía en el procesador. En una Radeon 780M pasa de 130 a 13 ms por imagen.
 - **Cabina.** La caja del enlace y las demás cifras en directo ya no cambian de tamaño con cada dígito.
 
 #### Sin comprobar todavía
 
 - **No se ha volado un dron real con esta versión.** Se ha probado en una Legion Go y en un Mac mini M1, con un DJI Neo simulado que repite el vídeo de un vuelo real. Comprueba los mandos sin hélices antes del primer vuelo.
-- **La duración de la batería** no está medida: todas las cifras son con el equipo enchufado. Tampoco las gráficas NVIDIA e Intel ni los Mac posteriores al M1. Siguen sin probar un mando físico y la pantalla táctil.
+- **La duración de la batería** no está medida: todas las cifras son con el equipo enchufado. Las del Mac se tomaron con la página de Cometa en Chrome; la ventana de la aplicación no está medida. Tampoco las gráficas NVIDIA e Intel ni los Mac posteriores al M1. Siguen sin probar un mando físico y la pantalla táctil.
 
 ## [2.0.0] — 2026-12-23
 

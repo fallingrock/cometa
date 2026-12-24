@@ -70,9 +70,19 @@ Esto detecta una descarga dañada. La firma la comprueba el actualizador con la 
 | --- | --- | --- |
 | DLL de la carpeta `bin` de [FFmpeg 9.1 de BtbN](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip) | Vídeo y grabaciones | Sí |
 | `onnxruntime.dll` | Visión | No |
-| `DirectML.dll` | Acelerar la visión con la GPU | No |
+| `onnxruntime.dll` de DirectML y `DirectML.dll` | [Visión con la tarjeta gráfica](#visión-con-la-tarjeta-gráfica-en-windows) | No |
 
 El SHA-256 del ZIP de FFmpeg está en el [flujo de compilación](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml). Sin `onnxruntime.dll`, Cometa arranca y Visión dice por qué no está disponible. La variable `ORT_DYLIB_PATH` permite tenerla en otra ruta.
+
+## Visión con la tarjeta gráfica en Windows
+
+El instalador y el ZIP traen el ONNX Runtime de procesador, así que la visión no usa la tarjeta gráfica. Para que la use:
+
+1. Descarga [onnxruntime-directml 1.24.4](https://pypi.org/project/onnxruntime-directml/1.24.4/#files), el archivo que acaba en `cp312-cp312-win_amd64.whl` (25 MB). Es un ZIP: cámbiale la extensión a `.zip` y ábrelo.
+2. Cierra Cometa y copia de `onnxruntime\capi` los archivos `onnxruntime.dll`, `onnxruntime_providers_shared.dll` y `DirectML.dll` a la carpeta de `cometa.exe`. Con el instalador es `%LOCALAPPDATA%\Programs\Cometa`.
+3. Abre Cometa y, en la ficha de un modelo, pulsa **Medir la velocidad**. El resultado dice «con DirectML»; si sigue en el procesador, dice «con DirectML → CPU».
+
+Actualizar desde la aplicación conserva esos archivos. Si vuelves a ejecutar el instalador, repite el paso 2.
 
 ## Primer arranque
 

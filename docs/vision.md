@@ -67,7 +67,7 @@ Para ver el resultado de **Medir la velocidad**: **Sigue el vídeo en directo** 
 
 Una caja no es una certeza. La marca **+** dice que se ha visto varias veces; **?** marca un humo sin confirmar. Las dos pueden equivocarse.
 
-1. Se analiza la imagen más reciente, con un objetivo de 12 por segundo. Una imagen congelada no suma, y los resultados que llegan más de 500 ms tarde se descartan.
+1. Se analiza la imagen más reciente, con un objetivo de 12 por segundo (4 en **Ahorro**, o al contar copas en **Equilibrado**). Una imagen congelada no suma, y los resultados que llegan más de 500 ms tarde se descartan.
 2. Hacen falta **3 votos en las últimas 5 inferencias** para confirmar. La pista se cierra tras 8 s sin voto. Si reaparece antes, no avisa otra vez.
 3. Con GPS, un encuentro nuevo a 15 m o menos y 90 s o menos de uno cerrado se junta con él.
 4. Al confirmar, Cometa avisa y guarda la foto. Si no puede guardar, también avisa.
@@ -116,7 +116,7 @@ En el simulador, abre la **Pausa** (**Esc**) y pulsa **Ejemplos de visión**. Ha
 | Modelos | `models/` junto al ejecutable; en la app de macOS, en la carpeta de datos de Cometa. Se cambia con `COMETA_MODELS_DIR` |
 | ONNX Runtime | Incluido en la instalación. Se puede indicar otro con `ORT_DYLIB_PATH` |
 
-El motor intenta usar la GPU, con DirectML en Windows y CoreML en Mac, y, si no puede, la CPU. La ficha y **Modelos en uso** dicen cuál está usando. El [formato del modelo y del manifiesto](MODELO-REGISTRO.md#añade-tu-modelo) está en el registro.
+El motor intenta usar la GPU, con DirectML en Windows y CoreML en Mac, y, si no puede, la CPU. En Windows, la descarga trae la versión de CPU: [cómo poner la de DirectML](instalar.md#visión-con-la-tarjeta-gráfica-en-windows). La ficha y **Modelos en uso** dicen cuál está usando. El [formato del modelo y del manifiesto](MODELO-REGISTRO.md#añade-tu-modelo) está en el registro.
 
 ## English: quick start
 

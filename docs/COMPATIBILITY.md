@@ -4,7 +4,7 @@
 
 Choose your aircraft under **Type of drone** on the **Connection** page. What works depends on the hardware, the firmware and the link. See the [Mac guide](macos.md) for the checks still pending on macOS.
 
-The hardware checks below are earlier ground tests. **The current interface has not been flown.** MAVLink, streaming and the USB bench have only been tried against simulated equipment, and the interface has not been checked with a physical controller, a touchscreen, a Legion Go or a real Windows machine.
+The hardware checks below are earlier ground tests. **The current interface has not been flown.** MAVLink, streaming and the USB bench have only been tried against simulated equipment. The interface has been checked on a Legion Go and on a Mac mini M1, with a simulated DJI Neo; a physical controller and a touchscreen are still missing.
 
 ## Compatible and hardware-tested
 

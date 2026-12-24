@@ -16,7 +16,7 @@ Hay decodificadores para segmentación, pose y OCR, pero ninguna ficha del catá
 
 ## Qué está medido
 
-No hay cifras de acierto medidas en Legion Go ni en Mac. La única latencia medida en la Legion Go (Ryzen Z1 Extreme, Radeon 780M, ONNX Runtime 1.24.4) con DirectML es la de RF-DETR Medium en 30 pasadas: unos 145 ms por imagen de 640 × 640 (p95 146 ms). No es una cifra de precisión ni vale para otros modelos. Para citar otra hacen falta al menos 30 pasadas por tarea y modelo en ese equipo.
+No hay cifras de acierto medidas en Legion Go ni en Mac. En la Legion Go (Ryzen Z1 Extreme, Radeon 780M, ONNX Runtime 1.24.4) con DirectML, RF-DETR Medium tarda unos 145 ms por imagen de 640 × 640 (30 pasadas, p95 146 ms). No es una cifra de precisión ni vale para otros modelos. Para citar otra hacen falta al menos 30 pasadas por tarea y modelo en ese equipo.
 
 La detección está apagada hasta que la enciendes. Revisa cada predicción: una imagen sin cajas no descarta un peligro.
 
@@ -30,4 +30,4 @@ Weights stay out of the installer. **Check the file** verifies a model, and **Do
 
 Segmentation, pose and OCR decoders exist, but no card uses them: there are no segmentation, pose, OCR, face or plate weights, and no biometric identification. An unknown task is not drawn as boxes. Recognised text is kept out of the log and the diagnostic.
 
-Accuracy on a Legion Go or a Mac is not measured. The only latency measured on the Legion Go (Ryzen Z1 Extreme, Radeon 780M, ONNX Runtime 1.24.4) with DirectML is RF-DETR Medium over 30 runs: about 145 ms per 640×640 image (p95 146 ms). It is not an accuracy figure or a result for other models. Detection stays off until you turn it on, and every prediction needs a person to check it.
+Accuracy on a Legion Go or a Mac is not measured. On the Legion Go (Ryzen Z1 Extreme, Radeon 780M, ONNX Runtime 1.24.4) with DirectML, RF-DETR Medium takes about 145 ms per 640×640 image (30 runs, p95 146 ms). It is not an accuracy figure or a result for other models. Detection stays off until you turn it on, and every prediction needs a person to check it.

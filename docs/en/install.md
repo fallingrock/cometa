@@ -61,7 +61,17 @@ The separate `cometa.exe` is for the updater. Use it only if you know which libr
    }
    ```
 
-3. Put next to it the DLLs from the `bin` folder of [BtbN’s FFmpeg 9.1](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip) (its SHA-256 is in the [build workflow](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml)). Vision also needs `onnxruntime.dll`, and `DirectML.dll` to use the GPU. `ORT_DYLIB_PATH` can point elsewhere.
+3. Put next to it the DLLs from the `bin` folder of [BtbN’s FFmpeg 9.1](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip) (its SHA-256 is in the [build workflow](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml)). Vision also needs `onnxruntime.dll`, or [the DirectML version](#vision-on-the-graphics-card-on-windows) to use the graphics card. `ORT_DYLIB_PATH` can point elsewhere.
+
+## Vision on the graphics card, on Windows
+
+Setup and the ZIP bring the processor version of ONNX Runtime, so vision does not use the graphics card. To use it:
+
+1. Download [onnxruntime-directml 1.24.4](https://pypi.org/project/onnxruntime-directml/1.24.4/#files), the file that ends in `cp312-cp312-win_amd64.whl` (25 MB). It is a ZIP: change its extension to `.zip` and open it.
+2. Quit Cometa and copy `onnxruntime.dll`, `onnxruntime_providers_shared.dll` and `DirectML.dll` from `onnxruntime\capi` to the folder of `cometa.exe`. With Setup it is `%LOCALAPPDATA%\Programs\Cometa`.
+3. Open Cometa and press **Time the speed** on the card of a model. The result says “using DirectML”; if it is still on the processor, it says “using DirectML → CPU”.
+
+Updating from the app keeps those files. If you run Setup again, repeat step 2.
 
 ## First start
 

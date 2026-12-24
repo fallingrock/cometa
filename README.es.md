@@ -16,7 +16,7 @@
 
 Cometa enseña en una pantalla el vídeo del dron y su telemetría (altura, velocidad, batería y posición), graba el vuelo y te deja repasarlo después. Se maneja con teclado, con mando o con una Legion Go, usa el idioma de tu equipo (hay siete) y no pide cuenta.
 
-**Novedades de la 2.1.0.** Menos consumo y vídeo más fluido. En una Legion Go, el mapa en vuelo y el vídeo del dron gastan alrededor de un 40 % menos, y el vídeo mantiene sus 30 imágenes por segundo con la visión encendida. Hay un modo de energía con tres niveles. [Todos los cambios](CHANGELOG.md#210--2026-12-24).
+**Novedades de la 2.1.0.** Menos consumo y vídeo más fluido. En una Legion Go, el mapa en vuelo y el vídeo del dron gastan alrededor de un 40 % menos. En Mac, el vídeo y los modelos de visión YOLO usan la gráfica. Hay un modo de energía con tres niveles. [Todos los cambios](CHANGELOG.md#210--2026-12-24).
 
 ## Pruébala sin dron
 
