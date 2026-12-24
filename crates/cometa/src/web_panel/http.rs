@@ -8,9 +8,9 @@ use super::{
 };
 use cometa_core::cred;
 use cometa_core::settings::WebPanelScope;
+use cometa_core::update::sha256_hex;
 use rand::RngExt;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -677,12 +677,6 @@ pub(crate) fn random_hex(bytes: usize) -> String {
         out.push_str(&format!("{b:02x}"));
     }
     out
-}
-
-fn sha256_hex(text: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(text.as_bytes());
-    format!("{:x}", hasher.finalize())
 }
 
 fn sanitize_device_name(raw: &str) -> String {

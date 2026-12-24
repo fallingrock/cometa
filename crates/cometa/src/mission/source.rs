@@ -1,11 +1,7 @@
 //! Fingerprints of the exact bytes used for a review. Recheck on the export
 //! worker, never on a paint or seek. No source path enters a saved journal.
-use sha2::{Digest, Sha256};
-use std::{
-    fs::File,
-    io::{self, Read},
-    path::{Path, PathBuf},
-};
+use cometa_core::detect::manifest::sha256_observed;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone)]
 pub(crate) enum SourceFile {
@@ -31,23 +27,18 @@ impl SourceFile {
         match self {
             Self::Missing(path) => path
                 .symlink_metadata()
-                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound),
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
             Self::Unreadable => false,
             Self::Recorded { path, len, digest } => {
-                if !path
-                    .metadata()
-                    .is_ok_and(|m| m.is_file() && m.len() == *len)
-                {
-                    return false;
-                }
-                let Ok(file) = File::open(path) else {
-                    return false;
-                };
-                let mut hash = Sha256::new();
                 // Stop even if a recorder is appending faster than we can read.
-                let mut input = file.take(len.saturating_add(1));
-                io::copy(&mut input, &mut hash).is_ok_and(|n| n == *len)
-                    && format!("{:x}", hash.finalize()) == *digest
+                let mut read = 0;
+                let mut within = |n| {
+                    read += n as u64;
+                    read <= *len
+                };
+                path.metadata()
+                    .is_ok_and(|m| m.is_file() && m.len() == *len)
+                    && sha256_observed(path, &mut within).as_ref() == Some(digest)
             }
         }
     }

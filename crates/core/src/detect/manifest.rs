@@ -704,7 +704,7 @@ pub fn sha256_file(path: &Path) -> Option<String> {
 }
 
 /// `seen` hears every chunk that is read; answering `false` abandons the hash.
-pub(super) fn sha256_observed(path: &Path, seen: &mut dyn FnMut(usize) -> bool) -> Option<String> {
+pub fn sha256_observed(path: &Path, seen: &mut dyn FnMut(usize) -> bool) -> Option<String> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut hash = Sha256::new();
@@ -712,7 +712,7 @@ pub(super) fn sha256_observed(path: &Path, seen: &mut dyn FnMut(usize) -> bool) 
     let mut chunk = vec![0; 1 << 20];
     loop {
         match file.read(&mut chunk) {
-            Ok(0) => return Some(format!("{:x}", hash.finalize())),
+            Ok(0) => return Some(crate::update::hex(hash.finalize())),
             Ok(n) => {
                 hash.update(&chunk[..n]);
                 if !seen(n) {

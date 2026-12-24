@@ -163,7 +163,7 @@ impl Selection {
         let slug = if self.spain {
             "es".to_string()
         } else {
-            crate::update::sha256_hex(&serde_json::to_vec(&self.areas).unwrap_or_default())[..18]
+            crate::update::sha256_hex(serde_json::to_vec(&self.areas).unwrap_or_default())[..18]
                 .into()
         };
         format!("cometa-{slug}-z{}.pmtiles", self.zoom)

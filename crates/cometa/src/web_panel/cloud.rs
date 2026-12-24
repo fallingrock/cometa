@@ -145,7 +145,7 @@ fn add_bytes(files: &mut BTreeMap<String, SyncFile>, path: String, value: &serde
     let Ok(bytes) = serde_json::to_vec(value) else {
         return;
     };
-    let sha256 = cloud::sha256_bytes(&bytes);
+    let sha256 = cometa_core::update::sha256_hex(&bytes);
     let size = bytes.len() as u64;
     insert_file(files, path, SyncSource::Bytes(bytes), sha256, size);
 }

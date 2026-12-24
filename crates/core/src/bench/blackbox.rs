@@ -7,8 +7,8 @@
 
 use super::link::{FcLink, LinkError};
 use super::proto::{self, FlashSummary, Status};
+use crate::update::sha256_hex;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,13 +66,6 @@ pub enum BlackboxState {
     Done(BlackboxDownload),
     Cancelled,
     Failed(String),
-}
-
-pub fn sha256_hex(data: &[u8]) -> String {
-    Sha256::digest(data)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 /// Descarga el contenido usado de la flash por MSP v2, lo guarda atómicamente

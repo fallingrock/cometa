@@ -976,7 +976,7 @@ mod tests {
             BlackboxState::Done(dl) => {
                 assert!(dl.verified);
                 assert_eq!(dl.bytes, bbl.len());
-                assert_eq!(dl.sha256, blackbox::sha256_hex(&bbl));
+                assert_eq!(dl.sha256, crate::update::sha256_hex(&bbl));
                 assert_eq!(dl.logs.len(), 2);
                 assert_eq!(dl.logs[0].vbatref_cv, Some(403));
                 assert_eq!(dl.logs[1].vbatref_cv, Some(422));

@@ -1,7 +1,7 @@
 //! AVFoundation device discovery. FFmpeg 9.1 appends a UID and sometimes
 //! a USB serial to the name. Neither value belongs in a menu or an error.
 
-use sha2::{Digest, Sha256};
+use crate::update::sha256_hex;
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Source {
@@ -87,7 +87,7 @@ pub(super) fn parse(text: &str) -> Vec<Source> {
                 }
                 (name, None, format!("name:{name}"))
             };
-            let key = format!("avf:{:x}", Sha256::digest(format!("{identity}\0{name}")));
+            let key = format!("avf:{}", sha256_hex(format!("{identity}\0{name}")));
             Some(Source {
                 key,
                 label: name.to_owned(),

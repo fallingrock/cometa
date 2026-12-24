@@ -4,6 +4,7 @@
 //! Solo habla con el `api_base` configurado (por defecto
 //! `https://app.cometapp.org`; se permite http solo en loopback para desarrollo).
 
+use crate::update::hex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -752,12 +753,6 @@ pub fn push_live(account: &CloudAccount, live: &serde_json::Value) -> Result<(),
     })?
 }
 
-pub fn sha256_bytes(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!("{:x}", hasher.finalize())
-}
-
 pub fn sha256_file(path: &Path) -> Result<(String, u64), String> {
     file_digest(path, &std::sync::atomic::AtomicBool::new(false))
 }
@@ -783,12 +778,13 @@ pub fn file_digest(
         size += n as u64;
         hasher.update(&buf[..n]);
     }
-    Ok((format!("{:x}", hasher.finalize()), size))
+    Ok((hex(hasher.finalize()), size))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::update::sha256_hex;
 
     #[test]
     fn base_url_requires_https_except_local_debug() {
@@ -810,7 +806,7 @@ mod tests {
     #[test]
     fn sha256_matches_known_vector() {
         assert_eq!(
-            sha256_bytes(b"abc"),
+            sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
     }
@@ -902,7 +898,7 @@ mod tests {
                 let bytes = format!("file {n}").into_bytes();
                 SyncFile {
                     path: format!("m/f{n}.json"),
-                    sha256: sha256_bytes(&bytes),
+                    sha256: sha256_hex(&bytes),
                     size: bytes.len() as u64,
                     source: SyncSource::Bytes(bytes),
                 }
@@ -927,7 +923,7 @@ mod tests {
                 let bytes = format!("file {n}").into_bytes();
                 SyncFile {
                     path: format!("m/g{n}.json"),
-                    sha256: sha256_bytes(&bytes),
+                    sha256: sha256_hex(&bytes),
                     size: bytes.len() as u64,
                     source: SyncSource::Bytes(bytes),
                 }

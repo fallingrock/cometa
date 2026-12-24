@@ -124,7 +124,7 @@ fn desktop_client_syncs_against_local_worker() {
     assert_eq!(video_size, 21 * 1024 * 1024);
 
     let make = |path: &str, bytes: Vec<u8>| {
-        let sha = cloud::sha256_bytes(&bytes);
+        let sha = cometa_core::update::sha256_hex(&bytes);
         let size = bytes.len() as u64;
         SyncFile {
             path: path.to_string(),
