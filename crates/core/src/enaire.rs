@@ -1,8 +1,7 @@
 //! Zonas geográficas de UAS de ENAIRE (AIP UAS, descargas oficiales).
 //!
-//! Los anillos originales se guardan aparte del simplificado de pintura.
-//! La evaluación (`assess`) usa solo los originales, en enteros ×10⁷, y nunca
-//! afirma que el cielo esté libre.
+//! La evaluación (`assess`) usa los anillos originales, en enteros ×10⁷, y nunca
+//! afirma que el cielo esté libre. El dibujo los simplifica al escribir la imagen.
 
 use chrono::{DateTime, Datelike, NaiveDate, Timelike, Utc};
 use serde::{Deserialize, Serialize};
@@ -13,8 +12,6 @@ pub const DRONES_PAGE: &str = "https://drones.enaire.es/";
 const MAX_ZIP: u64 = 32 * 1024 * 1024;
 /// `ZGUAS_Infra.json` pesa ~98 MB sin comprimir.
 const MAX_JSON: usize = 140 * 1024 * 1024;
-/// Tolerancia solo del anillo de pintura. No se aplica antes de evaluar.
-const SIMPLIFY_DEG: f64 = 0.0001;
 const FILE: &str = "zones.json";
 /// 1e-7° ≈ 1.1 cm. Los cruces de segmento se resuelven en estos enteros.
 const SCALE: f64 = 10_000_000.0;
@@ -205,7 +202,7 @@ impl TimeWindow {
     }
 }
 
-/// Una zona publicada. `geometry` es la que se evalúa; `rings` solo se pinta.
+/// Una zona publicada.
 pub struct Zone {
     pub id: String,
     pub name: String,
@@ -223,8 +220,6 @@ pub struct Zone {
     pub schedule_unreadable: bool,
     pub windows: Vec<TimeWindow>,
     pub geometry: Vec<Polygon>,
-    /// Anillos simplificados para el mapa. No entran en `assess`.
-    pub rings: Vec<Vec<[f64; 2]>>,
     /// [min_lon, min_lat, max_lon, max_lat] del anillo original.
     pub bbox: [f64; 4],
 }
@@ -238,7 +233,6 @@ impl std::fmt::Debug for Zone {
             .field("lower", &self.lower)
             .field("upper", &self.upper)
             .field("polygons", &self.geometry.len())
-            .field("paint_rings", &self.rings.len())
             .finish()
     }
 }
@@ -261,7 +255,6 @@ impl Clone for Zone {
             schedule_unreadable: self.schedule_unreadable,
             windows: self.windows.clone(),
             geometry: self.geometry.clone(),
-            rings: self.rings.clone(),
             bbox: self.bbox,
         }
     }
@@ -270,7 +263,7 @@ impl Clone for Zone {
 impl Serialize for Zone {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut s = serializer.serialize_struct("Zone", 17)?;
+        let mut s = serializer.serialize_struct("Zone", 16)?;
         s.serialize_field("id", &self.id)?;
         s.serialize_field("name", &self.name)?;
         s.serialize_field("layer", &self.layer)?;
@@ -286,7 +279,6 @@ impl Serialize for Zone {
         s.serialize_field("schedule_unreadable", &self.schedule_unreadable)?;
         s.serialize_field("windows", &self.windows)?;
         s.serialize_field("geometry", &self.geometry)?;
-        s.serialize_field("rings", &self.rings)?;
         s.serialize_field("bbox", &self.bbox)?;
         s.end()
     }
@@ -325,8 +317,6 @@ impl<'de> Deserialize<'de> for Zone {
             #[serde(default)]
             geometry: Vec<Polygon>,
             #[serde(default)]
-            rings: Vec<Vec<[f64; 2]>>,
-            #[serde(default)]
             bbox: [f64; 4],
         }
         let raw = Raw::deserialize(deserializer)?;
@@ -346,7 +336,6 @@ impl<'de> Deserialize<'de> for Zone {
             schedule_unreadable: raw.schedule_unreadable,
             windows: raw.windows,
             geometry: raw.geometry,
-            rings: raw.rings,
             bbox: raw.bbox,
         })
     }
@@ -719,13 +708,6 @@ fn parse_feature(feature: &serde_json::Value, layer: Layer) -> Option<Zone> {
     if geometry.is_empty() {
         return None;
     }
-    let mut rings = Vec::new();
-    for poly in &geometry {
-        rings.push(simplify_ring(&poly.outer, SIMPLIFY_DEG));
-        for hole in &poly.holes {
-            rings.push(simplify_ring(hole, SIMPLIFY_DEG));
-        }
-    }
     let bbox = bbox_of(&geometry);
     let vertical = props
         .get("verticalLayer")
@@ -786,7 +768,6 @@ fn parse_feature(feature: &serde_json::Value, layer: Layer) -> Option<Zone> {
         schedule_unreadable,
         windows,
         geometry,
-        rings,
         bbox,
     })
 }
@@ -2100,7 +2081,7 @@ mod tests {
         let z = parse_feature(&feature, Layer::Aero).unwrap();
         assert!(z.upper.is_none(), "sin upper el techo es ilimitado");
         assert!(z.contains(1.00002, 0.5), "el original contiene el pico");
-        let paint = quantize_ring(&z.rings[0]).unwrap();
+        let paint = quantize_ring(&simplify_ring(&z.geometry[0].outer, 0.0002)).unwrap();
         let (x, y) = q_pair(0.5, 1.00002).unwrap();
         assert!(
             !ring_contains_q(&paint, x, y),
@@ -2611,7 +2592,6 @@ mod tests {
             schedule_unreadable: false,
             windows: Vec::new(),
             geometry,
-            rings: vec![outer],
             bbox,
         }
     }

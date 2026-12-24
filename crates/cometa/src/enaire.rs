@@ -124,6 +124,21 @@ pub fn tick(app: &mut CometaApp) {
     }
 }
 
+#[derive(serde::Serialize)]
+struct Feature {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    properties: Value,
+    geometry: Geometry,
+}
+
+#[derive(serde::Serialize)]
+struct Geometry {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    coordinates: Vec<Vec<Vec<[f64; 2]>>>,
+}
+
 /// GeoJSON of every zone: `l` is its layer and `k` its kind, both by number.
 fn picture(data: &Dataset) -> Overlay {
     let around = |ring: &[[f64; 2]]| -> Vec<[f64; 2]> {
@@ -132,33 +147,35 @@ fn picture(data: &Dataset) -> Overlay {
             .map(|p| p.map(|v| (v * 1e5).round() / 1e5))
             .collect()
     };
-    let features: Vec<Value> = data
+    // Hay más de un millón de puntos: con `json!` cada uno sería un árbol de valores.
+    let features: Vec<_> = data
         .zones
         .iter()
         .map(|zone| {
-            let shapes: Vec<Vec<_>> = zone
-                .geometry
-                .iter()
-                .map(|shape| {
-                    let holes = shape.holes.iter().map(|hole| around(hole));
-                    std::iter::once(around(&shape.outer)).chain(holes).collect()
-                })
-                .collect();
-            json!({
-                "type": "Feature",
-                "properties": {"l": zone.layer as u8, "k": zone.kind as u8},
-                "geometry": {"type": "MultiPolygon", "coordinates": shapes},
-            })
+            let shapes = zone.geometry.iter().map(|shape| {
+                let holes = shape.holes.iter().map(|hole| around(hole));
+                std::iter::once(around(&shape.outer)).chain(holes).collect()
+            });
+            Feature {
+                kind: "Feature",
+                properties: json!({"l": zone.layer as u8, "k": zone.kind as u8}),
+                geometry: Geometry {
+                    kind: "MultiPolygon",
+                    coordinates: shapes.collect(),
+                },
+            }
         })
         .collect();
-    let body = json!({"type": "FeatureCollection", "features": features}).to_string();
+    let mut body = br#"{"type":"FeatureCollection","features":"#.to_vec();
+    serde_json::to_writer(&mut body, &features).unwrap_or_default();
+    body.push(b'}');
     let mark = data.layer_fingerprint();
     let name = mark
         .iter()
         .take(6)
         .map(|b| format!("{b:02x}"))
         .collect::<String>();
-    (format!("{name}.json"), body.into_bytes().into())
+    (format!("{name}.json"), body.into())
 }
 
 pub(crate) fn status_tone(state: ZoneState) -> Tone {
@@ -338,7 +355,6 @@ mod tests {
                 outer: vec![[0., 0.], [1., 0.], [1., 1.], [0., 1.], [0., 0.]],
                 holes: vec![vec![[0.2, 0.2], [0.4, 0.2], [0.4, 0.4], [0.2, 0.2]]],
             }],
-            rings: Vec::new(),
             bbox: [0., 0., 1., 1.],
         };
         let mut data = Dataset::default();
