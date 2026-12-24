@@ -1,6 +1,38 @@
 # Changelog
 
-Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 2.1.0.
+Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · versión 2.2.0.
+
+## [2.2.0] — 2026-12-24
+
+### Vision on the graphics card, on Windows
+
+[Windows x64 installer](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-Setup-x64.exe) · [Windows portable ZIP](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-Windows-x64.zip) · [Mac · Apple Silicon](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-macOS-arm64.zip)
+
+On Windows, vision can now use the graphics card without copying files by hand.
+
+- **One button.** In Vision › Live, **Graphics card** downloads Microsoft's engine (25 MB, from its official package, with its checksum checked), tries it in a process of its own with the models you use and keeps it only if it works. **Remove** goes back to the processor. If vision was already running, Cometa asks you to restart it.
+- **Your computer decides.** If the trial fails or hangs, Cometa deletes the download and keeps using the processor. Connecting the drone cancels a download in progress.
+- **DirectML added by hand** keeps working, and the button does not show. The installer puts the processor engine back: after running it, use the button instead of copying the files again.
+
+#### Not verified yet
+
+- **This version has not been flown with a real drone.** It has been tested on a Legion Go and on a Mac mini M1, with a simulated DJI Neo. Check the controls without propellers before the first flight.
+- **The graphics card button has only been tried on a Legion Go (Radeon 780M).** NVIDIA and Intel graphics are untested.
+
+### La visión en la tarjeta gráfica, en Windows
+
+**Windows 10/11 x64** · [Descargar instalador](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-Setup-x64.exe) · [ZIP portátil](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-Windows-x64.zip) · **Mac con Apple Silicon** · [Descargar Cometa](https://github.com/josete734/cometa/releases/download/v2.2.0/Cometa-macOS-arm64.zip)
+
+En Windows, la visión ya puede usar la tarjeta gráfica sin copiar archivos a mano.
+
+- **Un botón.** En Visión › En directo, **Tarjeta gráfica** descarga la pieza de Microsoft (25 MB, de su paquete oficial y con la suma comprobada), la prueba en un proceso aparte con los modelos que usas y solo se la queda si funciona. **Quitar** vuelve al procesador. Si la visión ya estaba en marcha, Cometa pide reiniciar.
+- **Decide tu equipo.** Si la prueba falla o se cuelga, Cometa borra la descarga y sigue en el procesador. Al conectar el dron, se cancela una descarga a medias.
+- **DirectML puesto a mano** sigue funcionando y el botón no sale. El instalador vuelve a poner el motor del procesador: después de ejecutarlo, usa el botón en vez de copiar los archivos otra vez.
+
+#### Sin comprobar todavía
+
+- **No se ha volado un dron real con esta versión.** Se ha probado en una Legion Go y en un Mac mini M1, con un DJI Neo simulado. Comprueba los mandos sin hélices antes del primer vuelo.
+- **El botón de la gráfica solo se ha probado en una Legion Go (Radeon 780M).** Faltan las gráficas NVIDIA e Intel.
 
 ## [2.1.0] — 2026-12-24
 
