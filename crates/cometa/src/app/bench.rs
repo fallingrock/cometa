@@ -17,8 +17,10 @@ pub(crate) const ZONE: Zone = Zone {
     open: |_| {},
     slices: &[slice("bench", 60, bench), slice("sticks", 50, sticks)],
     command,
-    #[cfg(test)]
+    #[cfg(all(test, debug_assertions))]
     scenes: tests::scenes,
+    #[cfg(all(test, not(debug_assertions)))]
+    scenes: Vec::new,
 };
 
 /// Keeps the guided checks going, whatever is on screen.
@@ -597,5 +599,5 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     DONE
 }
 
-#[cfg(test)]
+#[cfg(all(test, debug_assertions))]
 mod tests;

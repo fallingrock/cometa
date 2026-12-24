@@ -258,7 +258,7 @@ fn opt(link: &mut FcLink, code: u16) -> Result<Option<Vec<u8>>, LinkError> {
 }
 
 /// What the bench would publish after a moment with a pretend board.
-#[cfg(debug_assertions)]
+#[cfg(any(test, debug_assertions))]
 pub fn mock_state(scenario: mock::Scenario) -> BenchState {
     let mut link = FcLink::new(Box::new(mock::MockFc::new(scenario)));
     let mut reading = Reading::default();
