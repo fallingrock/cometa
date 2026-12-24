@@ -78,6 +78,7 @@ Agachadiza chica	Jack snipe	Bécassine sourde	Zwergschnepfe	Гаршнеп	Becad
 Aguja colipinta	Bar-tailed godwit	Barge rousse	Pfuhlschnepfe	Малый веретенник	Tètol cuabarrat	斑尾塍鹬
 Ahora no se ve ninguna: «Datos sobre el vídeo» está apagado.	None shows now: “Data over the video” is off.	Aucun ne s’affiche : « Données sur la vidéo » est désactivé.	Zurzeit wird keins angezeigt: „Daten über dem Video“ ist aus.	Сейчас ни один не виден: «Данные поверх видео» отключены.	Ara no se’n veu cap: «Dades sobre el vídeo» està apagat.	现在都不显示：“视频上的数据”已关闭。
 Ahora vuelas con: ~	You now fly with: ~	Vous pilotez maintenant avec : ~	Du fliegst jetzt mit: ~	Теперь вы управляете через: ~	Ara voles amb: ~	当前操控方式：~
+Ahorro	Saver	Économie	Sparsam	Экономия	Estalvi	省电
 Ahí ya está el vértice ~	Vertex ~ is already there	Le sommet ~ est déjà là	Dort liegt schon Eckpunkt ~	Здесь уже вершина ~	Aquí ja hi ha el vèrtex ~	该处已有顶点 ~
 Aire y respuesta	Air and response	Air et réponse	Luft und Ansprechverhalten	Воздух и отклик	Aire i resposta	风与响应
 Ajustar la zona	Adjust the area	Ajuster la zone	Zone anpassen	Изменить участок	Ajustar la zona	调整区域
@@ -1006,6 +1007,7 @@ Enviado al sistema	Sent to system	Transmis au système	An System gesendet	Пер
 Enviar diagnóstico	Send diagnostics	Envoyer le diagnostic	Diagnose senden	Отправить диагностику	Envia el diagnòstic	发送诊断
 Envío local	Sent locally	Envoi local	Lokal gesendet	Отправлено локально	Enviament local	已在本地发送
 Envíos	Sent	Envois	Gesendet	Отправлено	Enviaments	已发送
+Equilibrado	Balanced	Équilibré	Ausgewogen	Баланс	Equilibrat	均衡
 ERROR	ERROR	ERREUR	FEHLER	ОШИБКА	ERROR	错误
 Error	Error	Erreur	Fehler	Ошибка	Error	错误
 Error al enviar el plan: ~	Error sending the plan: ~	Erreur d’envoi du plan : ~	Fehler beim Senden des Plans: ~	Ошибка отправки плана: ~	Error en enviar el pla: ~	发送计划时出错：~
@@ -1442,6 +1444,8 @@ La sesión ha caducado	The session has expired	La session a expiré	Die Sitzung 
 La ubicación de Windows no está disponible o está desactivada	Windows location is unavailable or turned off	La localisation de Windows est indisponible ou désactivée	Der Windows-Standort ist nicht verfügbar oder deaktiviert	Местоположение Windows недоступно или отключено	La ubicació de Windows no està disponible o està desactivada	Windows 位置信息不可用或已关闭
 La ubicación del sistema solo está disponible en Windows	System location is only available on Windows	La localisation système n’est disponible que sous Windows	Der Systemstandort ist nur unter Windows verfügbar	Системное местоположение доступно только в Windows	La ubicació del sistema només està disponible a Windows	系统位置信息仅在 Windows 上可用
 La velocidad del plan no es válida	The plan’s speed is not valid	La vitesse du plan n’est pas valide	Die Geschwindigkeit des Plans ist ungültig	Недопустимая скорость в плане	La velocitat del pla no és vàlida	计划中的速度无效
+La visión mira 12 imágenes por segundo, o 4 si cuenta copas.	Vision looks at 12 pictures a second, or 4 when it counts crowns.	La vision regarde 12 images par seconde, ou 4 si elle compte des houppiers.	Die Erkennung prüft 12 Bilder pro Sekunde, beim Zählen von Kronen 4.	Зрение смотрит 12 кадров в секунду, а при подсчёте крон — 4.	La visió mira 12 imatges per segon, o 4 si compta capçades.	视觉每秒分析 12 帧，清点树冠时为 4 帧。
+La visión mira 4 imágenes por segundo: avisa hasta medio segundo más tarde.	Vision looks at 4 pictures a second: it warns up to half a second later.	La vision regarde 4 images par seconde : elle prévient jusqu’à une demi-seconde plus tard.	Die Erkennung prüft 4 Bilder pro Sekunde und warnt bis zu eine halbe Sekunde später.	Зрение смотрит 4 кадра в секунду и предупреждает с задержкой до полсекунды.	La visió mira 4 imatges per segon: avisa fins a mig segon més tard.	视觉每秒分析 4 帧，提醒最多晚半秒。
 La voz está desactivada en vuelo. En tierra y en el simulador sí puedes usarla.	Voice is off in flight. You can use it on the ground and in the simulator.	La voix est désactivée en vol. Vous pouvez l’utiliser au sol et dans le simulateur.	Sprache ist im Flug ausgeschaltet. Am Boden und im Simulator kannst du sie nutzen.	В полёте голос отключён. На земле и в симуляторе им можно пользоваться.	La veu està desactivada en vol. A terra i al simulador sí que la pots usar.	飞行中语音已关闭。在地面和模拟器中可以使用。
 La voz local está apagada. Actívala aquí si quieres usar el micrófono.	Local voice is off. Turn it on here to use the microphone.	La voix locale est désactivée. Activez-la ici pour utiliser le microphone.	Lokale Sprache ist aus. Hier einschalten, um das Mikrofon zu nutzen.	Локальный голос выключен. Включите его здесь, чтобы использовать микрофон.	La veu local està apagada. Activa-la aquí si vols usar el micròfon.	本地语音已关闭。在此开启后可使用麦克风。
 La vuelta a casa puede fallar	The return home may fail	Le retour au point de départ peut échouer	Die Rückkehr zum Startpunkt kann fehlschlagen	Возврат домой может не сработать	La tornada a casa pot fallar	返航可能失败
@@ -1603,6 +1607,7 @@ Modelos en uso	Models in use	Modèles utilisés	Verwendete Modelle	Исполь�
 modelos en ~: ~	models in ~: ~	modèles en ~ : ~	Modelle in ~: ~	модели в ~: ~	models en ~: ~	模型 ~:~
 Modo 1	Mode 1	Mode 1	Modus 1	Режим 1	Mode 1	模式 1
 Modo 2	Mode 2	Mode 2	Modus 2	Режим 2	Mode 2	模式 2
+Modo de energía	Power mode	Mode d’énergie	Energiemodus	Режим энергопотребления	Mode d’energia	能耗模式
 Modo de las palancas	Stick mode	Mode des manches	Stick-Modus	Режим стиков	Mode de les palanques	摇杆模式
 Modo normal	Normal mode	Mode normal	Normalmodus	Обычный режим	Mode normal	普通模式
 modo sin confirmar	mode unconfirmed	mode non confirmé	Modus unbestätigt	режим не подтверждён	mode sense confirmar	模式未确认
@@ -2120,7 +2125,9 @@ Reintentos	Retries	Nouvelles tentatives	Neuversuche	Повторные попы�
 Rejilla demasiado grande. Acerca el mapa o aumenta la separación.	Grid too large. Zoom in or increase the spacing.	Grille trop grande. Zoomez ou augmentez l’espacement.	Raster zu groß. Heranzoomen oder Abstand erhöhen.	Сетка слишком большая. Приблизьте карту или увеличьте интервал.	Quadrícula massa gran. Apropa el mapa o augmenta la separació.	网格过大。请放大地图或增加间距。
 Relieve	Relief	Relief	Relief	Рельеф	Relleu	地形
 Rellenar el recuadro	Fill the box	Remplir le cadre	Rahmen füllen	Заполнить рамку	Omple el requadre	填充方框
+Rendimiento	Performance	Performances	Leistung	Производительность	Rendiment	性能
 rendimiento batería	performance battery	performances batterie	Leistung Akku	производительность батарея	rendiment bateria	性能 电量
+rendimiento batería ahorro velocidad vatios	performance battery saving speed watts	performances batterie économie vitesse watts	Leistung Akku sparen Geschwindigkeit Watt	производительность батарея экономия скорость ватты	rendiment bateria estalvi velocitat watts	性能 电量 省电 速度 功率
 Repasar	Review	Revoir	Ansehen	Просмотреть	Repassa	回顾
 Repasar la última maniobra	Review the last manoeuvre	Revoir la dernière manœuvre	Letztes Manöver ansehen	Разобрать последний манёвр	Repassa l’última maniobra	回顾上一次动作
 Repetición omitida	Repeat skipped	Répétition ignorée	Wiederholung übersprungen	Повтор пропущен	Repetició omesa	已跳过重复提醒
@@ -2592,6 +2599,7 @@ Visión	Vision	Vision	Bildanalyse	Анализ видео	Visió	视觉
 Visión apagada	Vision off	Vision désactivée	Analyse aus	Анализ выключен	Visió desactivada	视觉已关闭
 Visión encendida	Vision on	Vision activée	Analyse ein	Анализ включён	Visió activada	视觉已开启
 Visión necesita un modelo. Descárgalo en Modelos.	Vision needs a model. Download it in Models.	La vision a besoin d’un modèle. Téléchargez-le dans Modèles.	Die Bildanalyse braucht ein Modell. Lade es unter Modelle herunter.	Для анализа видео нужна модель. Загрузите её в разделе «Модели».	La visió necessita un model. Descarrega’l a Models.	视觉分析需要模型，请在“模型”中下载。
+Visión y simulador, sin descansos. Es lo que más batería gasta.	Vision and simulator without rest. It uses the most battery.	Vision et simulateur sans pause. C’est ce qui consomme le plus de batterie.	Erkennung und Simulator ohne Pause. Das verbraucht am meisten Akku.	Зрение и симулятор без пауз. Больше всего расходует батарею.	Visió i simulador, sense descansos. És el que gasta més bateria.	视觉和模拟器不间歇运行，耗电最多。
 Visor a pantalla completa	Full-screen viewer	Vue plein écran	Vollbildanzeige	Полноэкранный обзор	Visor a pantalla completa	全屏显示
 Visor oficial	Official viewer	Visualiseur officiel	Offizieller Viewer	Официальная карта	Visor oficial	官方查看器
 Vista	View	Vue	Ansicht	Вид	Vista	视图

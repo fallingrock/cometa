@@ -20,6 +20,7 @@ export interface Values {
   sound_volume: number
   hud: boolean
   video_fill: boolean
+  performance: 'saver' | 'balanced' | 'max'
   fast_render: boolean
   capture_link: boolean
   reduced_motion: boolean

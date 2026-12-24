@@ -191,7 +191,17 @@ Sends the video to a program on this same computer, such as OBS, never in flight
 
 ### System
 
-Updates (**Check when Cometa opens** is on, and GitHub sees your IP), language, **Interface size** (100 to 200 %, up to what fits the window), **Reduce motion**, release notes, licences, this manual and **Cometa data**. The language follows your system, or English if Cometa does not have it. To update, see [Install](install.md) or, on a Mac, [macOS](../macos.md).
+**Power mode** decides how hard vision and the simulator work:
+
+| Mode | Pictures vision looks at | Simulator on a 144 Hz screen |
+|---|---|---|
+| **Saver** | 4 a second: it warns up to half a second later | About 50 a second |
+| **Balanced** (default) | 12 a second, or 4 when it counts crowns | About 70 a second |
+| **Maximum** | 12 a second | Up to 144 a second |
+
+The drone video and the controls are the same in all three.
+
+Also here: updates (**Check when Cometa opens** is on, and GitHub sees your IP), language, **Interface size** (100 to 200 %, up to what fits the window), **Reduce motion**, release notes, licences, this manual and **Cometa data**. The language follows your system, or English if Cometa does not have it. To update, see [Install](install.md) or, on a Mac, [macOS](../macos.md).
 
 ### Keys and Log
 

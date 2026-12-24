@@ -191,7 +191,17 @@ Envía el vídeo a un programa de este mismo equipo, como OBS, nunca en vuelo. S
 
 ### Sistema
 
-Actualizaciones (**Buscar al abrir Cometa** está encendido y GitHub ve tu IP), idioma, **Tamaño de la interfaz** (100 a 200 %, hasta lo que quepa en la ventana), **Reducir el movimiento**, novedades, licencias, este manual y **Datos de Cometa**. El idioma es el del equipo; si Cometa no lo tiene, inglés. Para actualizar, mira [Instalar](instalar.md) o, en Mac, [macOS](macos.md).
+**Modo de energía** decide cuánto trabajan la visión y el simulador:
+
+| Modo | Imágenes que mira la visión | Simulador en una pantalla de 144 Hz |
+|---|---|---|
+| **Ahorro** | 4 por segundo: avisa hasta medio segundo más tarde | Unas 50 por segundo |
+| **Equilibrado** (por defecto) | 12 por segundo, o 4 si cuenta copas | Unas 70 por segundo |
+| **Máximo** | 12 por segundo | Hasta 144 por segundo |
+
+El vídeo del dron y el mando van igual en los tres.
+
+También están aquí las actualizaciones (**Buscar al abrir Cometa** está encendido y GitHub ve tu IP), idioma, **Tamaño de la interfaz** (100 a 200 %, hasta lo que quepa en la ventana), **Reducir el movimiento**, novedades, licencias, este manual y **Datos de Cometa**. El idioma es el del equipo; si Cometa no lo tiene, inglés. Para actualizar, mira [Instalar](instalar.md) o, en Mac, [macOS](macos.md).
 
 ### Teclas y Registro
 

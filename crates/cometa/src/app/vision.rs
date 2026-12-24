@@ -292,9 +292,7 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             // Steps of 0.05, inside what the engines accept.
             let value = (args.num("value")? * 20.).round().clamp(1., 19.) / 20.;
             app.edit_settings(|s| s.detect_conf = value);
-            if let Some(det) = &app.detection {
-                det.apply(app.settings.detect, value);
-            }
+            app.apply_vision();
         }
         "vision.model" => {
             let (id, on) = (args.str("id")?, args.bool("on")?);

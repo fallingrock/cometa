@@ -9,8 +9,8 @@ import { Dialog } from '../kit/overlay'
 import { cx } from '../lib/format'
 import { LANGUAGES, msg, t } from '../lib/t'
 import { percent } from './parts'
-import { Amount, Toggle } from './Setting'
-import type { System as State } from './types'
+import { Amount, Choice, Toggle } from './Setting'
+import type { System as State, Values } from './types'
 
 const STAGE: Record<State['update']['stage'], string> = {
   idle: msg('Sin comprobar'),
@@ -21,6 +21,24 @@ const STAGE: Record<State['update']['stage'], string> = {
   installed: msg('La ~ está instalada. Reinicia para usarla'),
   failed: msg('No se pudo actualizar'),
 }
+
+const POWER: { value: Values['performance']; label: string; detail: string }[] = [
+  {
+    value: 'saver',
+    label: msg('Ahorro'),
+    detail: msg('La visión mira 4 imágenes por segundo: avisa hasta medio segundo más tarde.'),
+  },
+  {
+    value: 'balanced',
+    label: msg('Equilibrado'),
+    detail: msg('La visión mira 12 imágenes por segundo, o 4 si cuenta copas.'),
+  },
+  {
+    value: 'max',
+    label: msg('Máximo'),
+    detail: msg('Visión y simulador, sin descansos. Es lo que más batería gasta.'),
+  },
+]
 
 /** The little of Markdown that the release notes and the licences use. */
 function Prose({ text }: { text: string }) {
@@ -138,6 +156,7 @@ function Update({ system }: { system: State }) {
 
 export default function System() {
   const system = useSlice('system')
+  const power = useSlice('settings')?.values.performance
   const [papers, setPapers] = useState<{ title: string; papers: Paper[] } | null>(null)
   const [about, setAbout] = useState<string[] | null>(null)
   if (!system) return null
@@ -158,6 +177,14 @@ export default function System() {
         title={t('Buscar al abrir Cometa')}
         detail={t('GitHub ve tu dirección IP.')}
       />
+      <Section title={t('Rendimiento')}>
+        <Choice
+          of="performance"
+          title={t('Modo de energía')}
+          detail={t(POWER.find(({ value }) => value === power)?.detail ?? '')}
+          options={POWER.map(({ value, label }) => ({ value, label: t(label) }))}
+        />
+      </Section>
       <Section title={t('Idioma y tamaño')}>
         <div id="language">
           <Choices

@@ -1393,7 +1393,7 @@ pub struct DetectionWorker {
     last_capture: Mutex<std::sync::Weak<crate::video::RgbFrame>>,
     position_provider: Option<PositionProvider>,
     pub conf: Mutex<f64>,
-    period: f64,
+    hz: Mutex<f64>,
     tracker: Arc<Mutex<EncounterTracker>>,
     events: std::sync::mpsc::Sender<EncounterEvent>,
     late: AtomicU64,
@@ -1448,7 +1448,7 @@ impl DetectionWorker {
             last_capture: Mutex::new(std::sync::Weak::new()),
             position_provider,
             conf: Mutex::new(conf),
-            period: 1.0 / hz,
+            hz: Mutex::new(hz),
             tracker,
             events,
             late: AtomicU64::new(0),
@@ -1585,7 +1585,7 @@ impl DetectionWorker {
                 }
             }
             let elapsed = t0.elapsed().as_secs_f64();
-            let wait = (self.period - elapsed).max(0.0);
+            let wait = (1.0 / *crate::sync::lock(&self.hz) - elapsed).max(0.0);
             if wait > 0.0 {
                 std::thread::sleep(Duration::from_secs_f64(wait));
             }
@@ -1719,7 +1719,7 @@ pub struct DetectionService {
     provider: FrameSource,
     /// Modelos activos. El worker recibe una copia y los suma por frame.
     detectors: Mutex<Vec<Arc<dyn Detector>>>,
-    hz: f64,
+    hz: Mutex<f64>,
     worker: Mutex<Option<Arc<DetectionWorker>>>,
     loaders: Mutex<Vec<std::thread::JoinHandle<()>>>,
     /// Flag del worker actual (uno nuevo por arranque).
@@ -1745,7 +1745,7 @@ impl DetectionService {
         Self {
             provider,
             detectors: Mutex::new(detectors),
-            hz: RATE_HZ,
+            hz: Mutex::new(RATE_HZ),
             worker: Mutex::new(None),
             loaders: Mutex::new(Vec::new()),
             stop_flag: Mutex::new(None),
@@ -1801,6 +1801,14 @@ impl DetectionService {
         }
     }
 
+    /// Images a second to look at, at most. A running model keeps going at the new pace.
+    pub fn set_rate(&self, hz: f64) {
+        *crate::sync::lock(&self.hz) = hz;
+        if let Some(w) = crate::sync::lock(&self.worker).as_ref() {
+            *crate::sync::lock(&w.hz) = hz;
+        }
+    }
+
     pub fn apply(&self, on: bool, conf: f64) {
         let mut guard = crate::sync::lock(&self.worker);
         match (on, guard.is_some()) {
@@ -1814,7 +1822,7 @@ impl DetectionService {
                 let w = DetectionWorker::from_source(
                     crate::sync::lock(&self.detectors).clone(),
                     self.provider.clone(),
-                    self.hz,
+                    *crate::sync::lock(&self.hz),
                     conf,
                     self.tracker.clone(),
                     self.events_tx.clone(),

@@ -22,6 +22,8 @@ export interface Scene {
   /** The core needs the pixels back: detection or a stream. */
   readback: boolean
   fast: boolean
+  /** Least milliseconds between two pictures. */
+  rest: number
 }
 
 declare module '../bridge/types' {

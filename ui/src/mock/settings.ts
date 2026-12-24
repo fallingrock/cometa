@@ -99,6 +99,7 @@ export const slices = {
       sound_volume: 0.7,
       hud: true,
       video_fill: false,
+      performance: 'balanced',
       fast_render: false,
       capture_link: false,
       reduced_motion: false,

@@ -3596,7 +3596,6 @@ impl CometaApp {
         ));
         // Loading a disabled default here can block the user's first selection
         // behind an unrelated GPU compilation. The active worker loads on start.
-        svc.apply(self.settings.detect, self.settings.detect_conf);
         // Fotos FAUNA con la misma carpeta de vuelo (unidad extraíble si la hay).
         self.sightings = cometa_core::sightings::SightingStore::new(
             Some(&cometa_core::cred::flights_dir()),
@@ -3604,6 +3603,15 @@ impl CometaApp {
         )
         .ok();
         self.detection = Some(svc);
+        self.apply_vision();
+    }
+
+    /// Starts, stops or paces vision as the settings say.
+    pub(crate) fn apply_vision(&self) {
+        let Some(det) = &self.detection else { return };
+        let s = &self.settings;
+        det.set_rate(s.performance.vision_hz(s.detect_mode));
+        det.apply(s.detect, s.detect_conf);
     }
 
     pub fn set_vision_models(&mut self, ids: &[String]) {
@@ -3642,7 +3650,7 @@ impl CometaApp {
         // préstamo flexible ya no se pisa.
         let detectors = crate::models::engines(self);
         det.set_detectors(detectors);
-        det.apply(self.settings.detect, self.settings.detect_conf);
+        self.apply_vision();
     }
 
     pub(crate) fn voice_alert(&self) -> bool {
@@ -4339,8 +4347,8 @@ impl CometaApp {
         if let Some(det) = &self.detection {
             det.apply(false, 0.0);
             det.drain_events();
-            det.apply(self.settings.detect, self.settings.detect_conf);
         }
+        self.apply_vision();
     }
 
     pub fn toggle_demo(&mut self) {

@@ -90,6 +90,11 @@ const FIND: Record<SettingsPage, Find[]> = {
     { id: 'stream', title: msg('Emisión en directo'), words: msg('RTMP OBS YouTube Twitch directo stream') },
   ],
   system: [
+    {
+      id: 'performance',
+      title: msg('Modo de energía'),
+      words: msg('rendimiento batería ahorro velocidad vatios'),
+    },
     { id: 'language', title: msg('Idioma'), words: msg('inglés francés alemán') },
     { id: 'ui_zoom', title: msg('Tamaño de la interfaz'), words: msg('zoom letra grande accesibilidad') },
     { id: 'reduced_motion', title: msg('Reducir el movimiento'), words: msg('animaciones accesibilidad') },

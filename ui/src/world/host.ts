@@ -127,6 +127,8 @@ function tick(now: number) {
     reveal(false)
     return
   }
+  // The flight goes at 60: drawing every refresh of a fast screen only takes more power.
+  if (lastTick && now - lastTick < scene.rest) return
   if (!renderer) {
     if (!loading && !failed) void prepare(scene)
     if (now - reported >= REPORT_MS) {

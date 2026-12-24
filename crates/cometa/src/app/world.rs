@@ -269,6 +269,7 @@ fn stage(app: &mut CometaApp) -> Value {
         "quality": app.gpu_quality_scale,
         "readback": app.page_draws() && app.need_gpu_readback(),
         "fast": app.settings.fast_render,
+        "rest": app.settings.performance.picture_ms(),
     })
 }
 

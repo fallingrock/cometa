@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::detect::{DetectMode, FaunaModel};
+use crate::detect::{DetectMode, FaunaModel, RATE_HZ};
 
 /// Mid-stick setting for Betaflight over MSP. CRSF uses manual rate control.
 pub const HOVER_THROTTLE_DEFAULT: f64 = 0.35;
@@ -93,6 +93,8 @@ pub struct Settings {
     pub allow_no_gps_flight: bool,
     /// Fuente de control elegida (Mando o Teclado); se cambia solo en tierra.
     pub input_source: InputSource,
+    /// What weighs more: battery life or speed.
+    pub performance: Performance,
     pub fast_render: bool,
     pub deadzone: f64,
     /// Gas que manda un stick de gas con muelle al soltarlo (0..1), solo en
@@ -263,6 +265,37 @@ impl InputSource {
     }
 }
 
+/// How hard vision and the simulator may work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Performance {
+    Saver,
+    #[default]
+    Balanced,
+    Max,
+}
+
+impl Performance {
+    /// Images a second that vision looks at, at most. Trees do not move, and counting them
+    /// without rest took 35 W on a Legion Go.
+    pub fn vision_hz(self, mode: DetectMode) -> f64 {
+        match (self, mode) {
+            (Self::Saver, _) | (Self::Balanced, DetectMode::Census) => 4.0,
+            _ => RATE_HZ,
+        }
+    }
+
+    /// Least milliseconds between two pictures of the simulator. The flight goes at 60, so a
+    /// screen of 144 can draw one of every two refreshes, or one of three.
+    pub fn picture_ms(self) -> f64 {
+        match self {
+            Self::Saver => 15.0,
+            Self::Balanced => 9.0,
+            Self::Max => 0.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum LlmProvider {
     #[default]
@@ -335,6 +368,7 @@ impl Default for Settings {
             gps_stable_s: 10.0,
             allow_no_gps_flight: false,
             input_source: InputSource::default(),
+            performance: Performance::default(),
             fast_render: false,
             deadzone: 0.08,
             hover_throttle: HOVER_THROTTLE_DEFAULT,
@@ -479,8 +513,9 @@ impl Settings {
             self.llm_model.as_str()
         };
         format!(
-            "input={} fast_render={} video_fill={} hud={} detect={} detect_conf={:.2} fauna_model={} llm_provider={llm_provider} llm_model={llm_model} gain={}% expo={}% deadzone={}% hover={}% mode={} inverted={}",
+            "input={} performance={:?} fast_render={} video_fill={} hud={} detect={} detect_conf={:.2} fauna_model={} llm_provider={llm_provider} llm_model={llm_model} gain={}% expo={}% deadzone={}% hover={}% mode={} inverted={}",
             self.input_source.code(),
+            self.performance,
             self.fast_render,
             self.video_fill,
             self.hud,
@@ -631,6 +666,10 @@ impl Settings {
         data.invert_pitch = getb("invert_pitch", false);
         data.invert_roll = getb("invert_roll", false);
         data.geofence_land = getb("geofence_land", false);
+        data.performance = obj
+            .get("performance")
+            .and_then(|x| serde_json::from_value(x.clone()).ok())
+            .unwrap_or_default();
         data.fast_render = getb("fast_render", false);
         data.video_fill = getb("video_fill", false);
         data.hud = getb("hud", true);
@@ -1075,6 +1114,9 @@ mod tests {
         }
         assert!(!before.with("hud", false.into()).unwrap().hud);
         assert!(before.with("hud", 0.into()).is_none(), "another kind");
+        let saver = before.with("performance", "saver".into()).unwrap();
+        assert_eq!(saver.performance, Performance::Saver);
+        assert!(before.with("performance", "turbo".into()).is_none());
         let mode = before.with("detect_mode", "Census".into()).unwrap();
         assert_eq!(mode.detect_mode, DetectMode::Census);
         assert!(before.with("detect_mode", "Moon".into()).is_none());
@@ -1258,6 +1300,7 @@ mod tests {
             gps_stable_s: 5.0,
             allow_no_gps_flight: false,
             input_source: InputSource::Keyboard,
+            performance: Performance::Max,
             fast_render: true,
             deadzone: 0.1,
             hover_throttle: 0.5,
@@ -1461,6 +1504,28 @@ mod tests {
         std::fs::write(&p, r#"{"input_source":"weird"}"#).unwrap();
         assert_eq!(Settings::load(&p).input_source, InputSource::Gamepad);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn balanced_rests_only_where_nobody_misses_it() {
+        let hz = |p: Performance| DetectMode::ALL.map(|mode| (mode, p.vision_hz(mode)));
+        for (mode, rate) in hz(Performance::Balanced) {
+            let census = mode == DetectMode::Census;
+            assert_eq!(rate, if census { 4.0 } else { RATE_HZ });
+        }
+        assert!(hz(Performance::Saver).iter().all(|(_, rate)| *rate == 4.0));
+        assert!(hz(Performance::Max)
+            .iter()
+            .all(|(_, rate)| *rate == RATE_HZ));
+        // Pictures a second on a screen: the first refresh far enough from the last one.
+        let pictures = |p: Performance, screen: f64| {
+            let refresh = 1000.0 / screen;
+            screen / (p.picture_ms() / refresh).ceil().max(1.0)
+        };
+        let on_a_legion = [Performance::Saver, Performance::Balanced, Performance::Max]
+            .map(|p| pictures(p, 144.0));
+        assert_eq!(on_a_legion, [48.0, 72.0, 144.0]);
+        assert_eq!(pictures(Performance::Saver, 60.0), 60.0);
     }
 
     #[test]

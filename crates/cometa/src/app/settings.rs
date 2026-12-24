@@ -44,7 +44,7 @@ const CURVE: i32 = 100;
 
 /// What any page may change by its key. The rest have rules of their own, or do
 /// more than change a value, and go through their own commands.
-const PLAIN: [&str; 34] = [
+const PLAIN: [&str; 35] = [
     "gain",
     "expo",
     "deadzone",
@@ -63,6 +63,7 @@ const PLAIN: [&str; 34] = [
     "sound_volume",
     "hud",
     "video_fill",
+    "performance",
     "fast_render",
     "capture_link",
     "reduced_motion",
@@ -379,6 +380,9 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             let next = app.settings.with(key, args.get("value")?);
             let next = next.filter(|_| plain).ok_or(key)?;
             app.edit_settings(|settings| *settings = next);
+            if key == "performance" {
+                app.apply_vision();
+            }
         }
         "profile.apply" | "profile.save" | "profile.delete" => profile(app, name, args)?,
         "battery.add" | "battery.use" | "battery.cycle" | "battery.remove" => {

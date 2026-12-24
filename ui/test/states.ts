@@ -10689,7 +10689,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "version": "0",
       "quality": 0,
       "readback": false,
-      "fast": false
+      "fast": false,
+      "rest": 0
     }
   ],
   "settings": [
@@ -10713,6 +10714,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "sound_volume": 0,
         "hud": true,
         "video_fill": false,
+        "performance": "balanced",
         "fast_render": false,
         "capture_link": false,
         "reduced_motion": false,

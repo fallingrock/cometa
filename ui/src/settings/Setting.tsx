@@ -58,7 +58,7 @@ export function Amount({
 }
 
 /** One of a few words. */
-export function Choice<K extends 'detect_mode'>({
+export function Choice<K extends 'detect_mode' | 'performance'>({
   of,
   title,
   detail,

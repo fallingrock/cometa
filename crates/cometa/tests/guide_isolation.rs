@@ -102,7 +102,7 @@ fn forbidden<'a>(scope: &str, code: &[&'a str]) -> Option<&'a str> {
         set_lesson_review show_cockpit show_tab start_lesson stop_lesson toast toggle_demo
         video_image reviewing_lesson sim_note";
     const VISION_METHODS: &str = "
-        camera_frame current_detection edit_settings fill_video mark_sighting
+        apply_vision camera_frame current_detection edit_settings fill_video mark_sighting
         poll_sighting_saves process_sightings recent_frame reload_vision
         request_vision reset_detection_tracking set_vision_models show_tab toast
         update_blocked video_image held_detections";
@@ -114,8 +114,8 @@ fn forbidden<'a>(scope: &str, code: &[&'a str]) -> Option<&'a str> {
                 ("lesson" | "tick_demo_at", "self") => Some(GUIDE_METHODS),
                 ("F2" | "store", "app") => Some(VISION_METHODS),
                 (
-                    "request_vision" | "set_vision_models" | "reload_vision" | "tick_detection"
-                    | "process_sightings" | "current_detection",
+                    "request_vision" | "set_vision_models" | "reload_vision" | "apply_vision"
+                    | "tick_detection" | "process_sightings" | "current_detection",
                     "self",
                 ) => Some(VISION_METHODS),
                 _ => None,
@@ -268,6 +268,7 @@ fn vision_stays_informational_and_demo_settings_are_local() {
         "request_vision",
         "set_vision_models",
         "reload_vision",
+        "apply_vision",
         "tick_detection",
         "process_sightings",
         "current_detection",
