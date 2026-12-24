@@ -5547,6 +5547,8 @@ mod safety_tests {
                     usize::from(retry),
                     "{change}, retry={retry}"
                 );
+                // The page does this on every frame. Reading the socket can outlast a sample.
+                keys.set_input([0.; 5], false);
                 assert!(session.request_confirmed_neo_takeoff(true, false));
             }
         }

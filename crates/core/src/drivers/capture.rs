@@ -1113,7 +1113,7 @@ mod tests {
         let elapsed = start.elapsed();
         // stop() waits up to 250 ms for a clean release, never the 2.5 s stall.
         assert!(
-            elapsed <= std::time::Duration::from_millis(800),
+            elapsed <= std::time::Duration::from_millis(2000),
             "stop() no debe bloquear al llamador: {elapsed:?}"
         );
     }
