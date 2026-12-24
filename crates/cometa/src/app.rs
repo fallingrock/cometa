@@ -4693,6 +4693,11 @@ impl CometaApp {
         while self.tracker.pilot.status().is_empty() && start.elapsed().as_secs() < 5 {
             std::thread::sleep(Duration::from_millis(1));
         }
+        // Every new app writes the class names, which all of them share: the ones of the
+        // models of this app, as when it was the last one made, just before looking.
+        if self.settings.detect {
+            crate::models::engines(self);
+        }
     }
 
     fn note_frame(&mut self, w: u32, h: u32, now: Instant) {

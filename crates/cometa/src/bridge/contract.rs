@@ -41,6 +41,20 @@ fn shape(value: &Value) -> Value {
     }
 }
 
+/// The shape of every slice in this app, unless the class names changed while looking.
+fn look(app: &mut CometaApp) -> Option<Vec<(&'static str, Value)>> {
+    app.settle();
+    let classes = cometa_core::detect::DetectorClasses::shared();
+    let seen = ZONES
+        .iter()
+        .flat_map(|zone| zone.slices)
+        .map(|slice| (slice.name, shape(&(slice.make)(app))))
+        .collect();
+    let still = Arc::ptr_eq(&classes, &cometa_core::detect::DetectorClasses::shared());
+    // With Vision off no slice shows them.
+    (still || !app.settings.detect).then_some(seen)
+}
+
 /// The whole file, as the core would write it now.
 fn states() -> String {
     let mut shapes: BTreeMap<&str, BTreeMap<String, Value>> = BTreeMap::new();
@@ -48,12 +62,23 @@ fn states() -> String {
     for slice in ZONES.iter().flat_map(|zone| zone.slices) {
         assert!(names.insert(slice.name), "two zones send «{}»", slice.name);
     }
-    for mut app in ZONES.iter().flat_map(|zone| (zone.scenes)()) {
-        app.settle();
-        for slice in ZONES.iter().flat_map(|zone| zone.slices) {
-            let seen = shape(&(slice.make)(&mut app));
-            let known = shapes.entry(slice.name).or_default();
-            known.insert(seen.to_string(), seen);
+    for zone in ZONES {
+        for (i, mut app) in (zone.scenes)().into_iter().enumerate() {
+            // Tests running beside this one make apps, and each new app writes the class names
+            // they all share. If they change while looking, a new copy of the scene is looked
+            // at, as the same one has moved on by then: its map folder has been read, say.
+            let seen = (0..50)
+                .find_map(|attempt| {
+                    if attempt > 0 {
+                        app = (zone.scenes)().swap_remove(i);
+                    }
+                    look(&mut app)
+                })
+                .expect("the class names never stayed still while looking");
+            for (name, seen) in seen {
+                let known = shapes.entry(name).or_default();
+                known.insert(seen.to_string(), seen);
+            }
         }
     }
     let shapes: BTreeMap<_, Vec<_>> = shapes
