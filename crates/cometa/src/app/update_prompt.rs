@@ -108,6 +108,7 @@ mod tests {
         assert!(browser_url_allowed("https://zenodo.org/records/1"));
         assert!(browser_url_allowed("https://open-meteo.com/"));
         assert!(browser_url_allowed("https://drones.enaire.es/"));
+        assert!(browser_url_allowed(cometa_core::detect::gpu::LICENSE));
         for url in [
             "https://example.com/",
             "https://github.com.evil.test/",

@@ -56,7 +56,15 @@ pub fn client() -> Result<reqwest::Client, String> {
         .build()
         .map_err(|e| e.to_string())
 }
-pub async fn limited(mut res: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
+pub async fn limited(res: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
+    tracked(res, max, &Transfer::default()).await
+}
+/// The same, telling how far it has got.
+pub async fn tracked(
+    mut res: reqwest::Response,
+    max: usize,
+    progress: &Transfer,
+) -> Result<Vec<u8>, String> {
     if !res.status().is_success() {
         return Err(format!("HTTP {}", res.status().as_u16()));
     }
@@ -69,6 +77,7 @@ pub async fn limited(mut res: reqwest::Response, max: usize) -> Result<Vec<u8>, 
             return Err("Respuesta demasiado grande".into());
         }
         out.extend_from_slice(&b);
+        progress.received.store(out.len() as u64, Relaxed);
     }
     Ok(out)
 }

@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use crate::encounters::{Box, EncounterEvent, EncounterTracker, FrameMetadata, Vote};
 
 pub mod decoders;
+pub mod gpu;
 pub mod library;
 /// Manifest declarativo de detectores (fuente de verdad desde 9-dic-2026).
 pub mod manifest;
@@ -1053,12 +1054,11 @@ fn ort_env() -> Result<Arc<ort::environment::Environment>, String> {
         } else {
             exe_dir.join("libonnxruntime.dylib")
         };
-        let init = if let Some(p) = std::env::var_os("ORT_DYLIB_PATH") {
-            ort::init_from(p)
-        } else {
-            ort::init_from(dylib)
-        };
-        let env = init
+        let chosen = std::env::var_os("ORT_DYLIB_PATH").map(PathBuf::from);
+        let downloaded = if chosen.is_none() { gpu::load() } else { None };
+        let _ = gpu::RUNS.set(downloaded.is_some());
+        let env = downloaded
+            .map_or_else(|| ort::init_from(chosen.unwrap_or(dylib)), Ok)
             .map_err(|e| format!("onnxruntime no carga: {e}"))?
             .with_name("cometa")
             .build()

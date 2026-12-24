@@ -85,6 +85,41 @@ fn cli_selftest_succeeds() {
     assert!(stdout.contains("[selftest] OK LOCAL"), "stdout={stdout}");
 }
 
+#[test]
+fn an_engine_that_does_not_load_fails_its_trial_and_says_why() {
+    let _serial = serial();
+    let home = tempfile::tempdir().unwrap();
+    let out = isolated_command(home.path())
+        .arg(cometa_core::detect::gpu::FLAG)
+        .arg(home.path().join("missing.dll"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("onnxruntime"), "stdout={stdout}");
+}
+
+/// The engine the user downloaded can stop loading: an antivirus that spoils it, or a newer
+/// Cometa that asks for more. It goes away and the vision stays with the one of the package.
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+fn a_downloaded_engine_that_stops_loading_goes_away() {
+    let _serial = serial();
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("directml");
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["ready", "onnxruntime.dll"] {
+        std::fs::write(dir.join(name), b"broken").unwrap();
+    }
+    let out = isolated_command(home.path())
+        .env_remove("ORT_DYLIB_PATH")
+        .arg("--selftest")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(!dir.exists());
+}
+
 // En Windows el mutex real es de toda la sesión. La prueba unitaria de
 // single_instance usa un nombre aislado para evitar bloquear al usuario.
 #[cfg(not(windows))]

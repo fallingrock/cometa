@@ -7939,6 +7939,305 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "inUse": false,
         "watching": false,
         "example": "model/yolo0n-coco",
+        "result": null,
+        "speed": null,
+        "weights": [
+          {
+            "key": "n",
+            "name": "YOLO0n",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "s-fp0",
+            "name": "YOLO0s FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "m-fp0",
+            "name": "YOLO0m FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "l-fp0",
+            "name": "YOLO0l FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "x-fp0",
+            "name": "YOLO0x FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "n-fp0",
+            "name": "YOLO0n FP0",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "s",
+            "name": "YOLO0s",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "m",
+            "name": "YOLO0m",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "l",
+            "name": "YOLO0l",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          },
+          {
+            "key": "x",
+            "name": "YOLO0x",
+            "size": 0,
+            "installed": false,
+            "active": false,
+            "damaged": false,
+            "update": false,
+            "advice": null
+          }
+        ]
+      },
+      "work": {
+        "kind": "gpu",
+        "id": "",
+        "value": 0,
+        "done": 0,
+        "of": 0,
+        "cancel": true
+      },
+      "blocked": null,
+      "warning": null
+    },
+    {
+      "items": [
+        {
+          "id": "yolo0n-coco",
+          "name": "YOLO0n · RGB",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-fire",
+          "name": "Fire & Smoke",
+          "title": "Fuego y humo",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-crowns",
+          "name": "DeepForest",
+          "title": "Copas y verdor",
+          "topics": [
+            "plants"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "tree-photo",
+          "name": "DINOv0 · French Trees",
+          "title": "Especies de árboles",
+          "topics": [
+            "plants"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "megadetector-mit",
+          "name": "MegaDetector V0 MIT",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "rfdetr-medium",
+          "name": "RF-DETR Medium",
+          "title": "Fauna y entorno",
+          "topics": [
+            "people",
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "wildlife-na",
+          "name": "UWyo · Wildlife",
+          "title": "Fauna norteamericana",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke",
+          "name": "YOLO0s · Wildfire Smoke",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "forest-smoke-nano",
+          "name": "YOLO0n · FireSmockDetect",
+          "title": "Humo forestal",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "thermal-fire",
+          "name": "YOLO0 · Thermal Fire",
+          "title": "Fuego térmico",
+          "topics": [
+            "fire"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "bird-photo",
+          "name": "ConvNeXt · European Birds",
+          "title": "Aves europeas",
+          "topics": [
+            "fauna"
+          ],
+          "video": false,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        },
+        {
+          "id": "yolo0m-bambi",
+          "name": "BAMBI · térmico",
+          "title": "Fauna en térmica",
+          "topics": [
+            "fauna"
+          ],
+          "video": true,
+          "installed": false,
+          "damaged": false,
+          "inUse": false,
+          "size": 0
+        }
+      ],
+      "card": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB",
+        "title": "Fauna y entorno",
+        "good": "Personas, animales y vehículos en el vídeo en color. El primero que conviene probar.",
+        "bad": "No dice qué especie es. Con cámara térmica no sirve.",
+        "video": true,
+        "classes": [
+          "persona",
+          "vehículo",
+          "animal"
+        ],
+        "more": 0,
+        "license": "AGPL-0",
+        "publisher": "Hugging Face",
+        "file": null,
+        "size": 0,
+        "state": "missing",
+        "inUse": false,
+        "watching": false,
+        "example": "model/yolo0n-coco",
         "result": {
           "error": "No se pudo usar el modelo. Compruébalo en Modelos."
         },
@@ -11800,6 +12099,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "muted": false,
       "vibration": true,
       "models": [],
+      "gpu": null,
       "others": false,
       "recommended": {
         "id": "yolo0n-coco",
@@ -11846,6 +12146,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "muted": false,
       "vibration": true,
       "models": [],
+      "gpu": null,
       "others": false,
       "recommended": {
         "id": "yolo0n-coco",
@@ -11892,6 +12193,122 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
       "muted": false,
       "vibration": true,
       "models": [],
+      "gpu": null,
+      "others": false,
+      "recommended": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB"
+      },
+      "rate": null,
+      "late": 0,
+      "seen": [],
+      "hidden": [],
+      "mark": {
+        "label": "Marcar avistamiento",
+        "can": false,
+        "why": "Requiere vídeo real"
+      },
+      "examples": true
+    },
+    {
+      "tab": "live",
+      "on": false,
+      "state": "needs_model",
+      "words": "Falta un modelo",
+      "tone": "warn",
+      "problem": "",
+      "mode": "surveillance",
+      "modes": [
+        {
+          "id": "surveillance",
+          "label": "Vigilancia",
+          "hint": "Para ver qué hay: personas, animales y vehículos."
+        },
+        {
+          "id": "census",
+          "label": "Censo",
+          "hint": "Para contar árboles desde arriba, mirando las copas."
+        },
+        {
+          "id": "fire",
+          "label": "Incendio",
+          "hint": "Para buscar humo y llamas en el monte."
+        }
+      ],
+      "confidence": 0,
+      "sound": true,
+      "muted": false,
+      "vibration": true,
+      "models": [],
+      "gpu": {
+        "state": "off",
+        "size": 0,
+        "work": null,
+        "busy": false,
+        "blocked": null,
+        "restarts": false
+      },
+      "others": false,
+      "recommended": {
+        "id": "yolo0n-coco",
+        "name": "YOLO0n · RGB"
+      },
+      "rate": null,
+      "late": 0,
+      "seen": [],
+      "hidden": [],
+      "mark": {
+        "label": "Marcar avistamiento",
+        "can": false,
+        "why": "Requiere vídeo real"
+      },
+      "examples": true
+    },
+    {
+      "tab": "live",
+      "on": false,
+      "state": "needs_model",
+      "words": "Falta un modelo",
+      "tone": "warn",
+      "problem": "",
+      "mode": "surveillance",
+      "modes": [
+        {
+          "id": "surveillance",
+          "label": "Vigilancia",
+          "hint": "Para ver qué hay: personas, animales y vehículos."
+        },
+        {
+          "id": "census",
+          "label": "Censo",
+          "hint": "Para contar árboles desde arriba, mirando las copas."
+        },
+        {
+          "id": "fire",
+          "label": "Incendio",
+          "hint": "Para buscar humo y llamas en el monte."
+        }
+      ],
+      "confidence": 0,
+      "sound": true,
+      "muted": false,
+      "vibration": true,
+      "models": [],
+      "gpu": {
+        "state": "off",
+        "size": 0,
+        "work": {
+          "kind": "gpu",
+          "id": "",
+          "value": 0,
+          "done": 0,
+          "of": 0,
+          "cancel": true
+        },
+        "busy": true,
+        "blocked": null,
+        "restarts": false
+      },
       "others": false,
       "recommended": {
         "id": "yolo0n-coco",
@@ -11946,6 +12363,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "detail": ""
         }
       ],
+      "gpu": null,
       "others": true,
       "recommended": {
         "id": "yolo0n-coco",
@@ -12000,6 +12418,7 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
           "detail": "CPU"
         }
       ],
+      "gpu": null,
       "others": true,
       "recommended": {
         "id": "yolo0n-coco",

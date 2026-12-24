@@ -4,6 +4,7 @@
 use crate::app::CometaApp;
 use cometa_core::detect::{
     self,
+    gpu::{self, Gpu},
     library::{self, Capacity, Installed, Weight},
     manifest::Availability,
     Catalog, DetectMode, Detector, Discovered, SafeDetector,
@@ -71,6 +72,8 @@ pub(crate) enum Kind {
     Import,
     /// Changing which weight is active, or removing one.
     Files(Weight),
+    /// The engine that uses the graphics card.
+    Gpu,
 }
 
 pub struct Library {
@@ -89,6 +92,8 @@ pub struct Library {
     /// The page: its tab and the model of the open card.
     pub(crate) browsing: bool,
     pub(crate) shown: String,
+    /// Whether vision can use the graphics card here. Tests answer for a Windows computer.
+    pub(crate) gpu: fn() -> Option<Gpu>,
 }
 
 // Keep downloadable families first even with a custom manifest. Show
@@ -129,6 +134,7 @@ impl Library {
             sizing: None,
             browsing: false,
             shown: library::RGB.into(),
+            gpu: gpu::state,
         }
     }
 
@@ -160,7 +166,11 @@ impl Library {
         }
     }
 
-    fn start(&mut self, kind: Kind, work: impl FnOnce() -> Result<Done, String> + Send + 'static) {
+    pub(crate) fn start(
+        &mut self,
+        kind: Kind,
+        work: impl FnOnce() -> Result<Done, String> + Send + 'static,
+    ) {
         if self.busy() {
             return;
         }
@@ -232,6 +242,25 @@ impl Library {
             };
             Ok((Some(w.id.to_owned()), note))
         });
+    }
+
+    /// The engine that uses the graphics card. It has to work here before it stays.
+    pub(crate) fn download_gpu(&mut self) {
+        if self.busy() || (self.gpu)() != Some(Gpu::Off) {
+            return;
+        }
+        let transfer = Arc::new(Transfer::default());
+        self.transfer = transfer.clone();
+        self.start(Kind::Gpu, move || {
+            io()?.block_on(gpu::download(&transfer))?;
+            Ok((None, "Tarjeta gráfica lista"))
+        });
+    }
+
+    pub(crate) fn remove_gpu(&mut self) {
+        if !self.busy() && (self.gpu)() == Some(Gpu::On) {
+            gpu::remove();
+        }
     }
 
     pub(crate) fn activate(&mut self, w: Weight) {
@@ -306,7 +335,7 @@ impl Library {
             job.progress.cancelled.store(true, Relaxed);
         }
         match self.job() {
-            Some(Kind::Download(_)) => self.transfer.cancel(),
+            Some(Kind::Download(_) | Kind::Gpu) => self.transfer.cancel(),
             Some(Kind::Verify(_, check)) => check.cancelled.store(true, Relaxed),
             _ => {}
         }

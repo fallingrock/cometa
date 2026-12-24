@@ -164,7 +164,9 @@ function Weights({
 }
 
 function job(work: Work): { label: string; detail: string } {
+  if (work.kind === 'gpu' && !work.of) return { label: t('Probando la tarjeta gráfica'), detail: '' }
   switch (work.kind) {
+    case 'gpu':
     case 'download':
       return { label: t('Descargando'), detail: work.of ? `${bytes(work.done)} / ${bytes(work.of)}` : '' }
     case 'verify':
@@ -179,6 +181,18 @@ function job(work: Work): { label: string; detail: string } {
     default:
       return { label: t('Cambiando los archivos'), detail: '' }
   }
+}
+
+/** A job under way, with how far it has got. */
+export function Working({ work }: { work: Work }) {
+  return (
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div class="min-w-56 flex-1">
+        <Progress {...job(work)} value={work.value} />
+      </div>
+      {work.cancel && <Button onClick={() => ask('models.cancel')}>{t('Cancelar')}</Button>}
+    </div>
+  )
 }
 
 interface Action {
@@ -239,7 +253,7 @@ export function ModelCard({ card, models, back }: { card: Card; models: Models; 
   const w = card.weights.find((one) => one.key === picked) ?? active ?? card.weights[0]
   const [removing, setRemoving] = useState(false)
   const { work, blocked } = models
-  const mine = work?.id === card.id || (work?.kind === 'import' && work.id === '')
+  const mine = work?.id === card.id || work?.id === ''
   const locked = !!blocked || !!work
   const primary = main(card, w)
   const ready = card.state === 'ready' && (!w || card.file != null || w.active)
@@ -345,12 +359,7 @@ export function ModelCard({ card, models, back }: { card: Card; models: Models; 
       </div>
       <footer class="shrink-0 border-line border-t px-8 py-4 compact:px-5 compact:py-3">
         {work && mine ? (
-          <div class="flex items-center gap-4">
-            <div class="min-w-0 flex-1">
-              <Progress {...job(work)} value={work.value} />
-            </div>
-            {work.cancel && <Button onClick={() => ask('models.cancel')}>{t('Cancelar')}</Button>}
-          </div>
+          <Working work={work} />
         ) : (
           <div class="flex flex-wrap items-center gap-2">
             {primary && (

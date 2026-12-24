@@ -5,6 +5,7 @@ use crate::i18n::{t, text};
 use crate::models::{self, Input, Kind, Library, TRIAL_SAMPLES};
 use cometa_core::detect::{
     self,
+    gpu::{self, Gpu},
     library::{self, Weight},
     Discovered,
 };
@@ -295,8 +296,35 @@ fn work(library: &Library) -> Value {
         }
         Some(Kind::Import) => ("import", String::new(), 0, 0, false),
         Some(Kind::Files(w)) => ("files", w.id.to_owned(), 0, 0, false),
+        Some(Kind::Gpu) => {
+            let (done, _) = library.transfer.progress();
+            // Once it is all here comes the trial, which has no measure.
+            let of = if done < gpu::BYTES { gpu::BYTES } else { 0 };
+            ("gpu", String::new(), done, of, true)
+        }
     };
     json!({"kind": kind, "id": id, "value": part(done, of), "done": done, "of": of, "cancel": cancel})
+}
+
+/// The engine that uses the graphics card, where Cometa can add it.
+pub(super) fn graphics(app: &CometaApp) -> Value {
+    let library = &app.library;
+    let Some(state) = (library.gpu)() else {
+        return Value::Null;
+    };
+    let mine = matches!(library.job(), Some(Kind::Gpu));
+    json!({
+        "state": match state {
+            Gpu::Off => "off",
+            Gpu::On => "on",
+            Gpu::Restart => "restart",
+        },
+        "size": gpu::BYTES,
+        "work": mine.then(|| work(library)),
+        "busy": library.busy(),
+        "blocked": blocked(app).then(|| t(BLOCKED)),
+        "restarts": super::system::restarts(app),
+    })
 }
 
 fn catalogue(app: &mut CometaApp) -> Value {
@@ -366,8 +394,12 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             crate::app::open_url(&w.page());
             return DONE;
         }
+        "models.gpu_license" => {
+            crate::app::open_url(gpu::LICENSE);
+            return DONE;
+        }
         "models.download" | "models.activate" | "models.remove" | "models.verify"
-        | "models.import" | "models.photo" | "models.measure" => {}
+        | "models.import" | "models.photo" | "models.measure" | "models.gpu" => {}
         _ => return Ok(None),
     }
     if blocked(app) {
@@ -389,6 +421,13 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             }
         }
         "models.verify" => app.library.verify(args.str("id")?),
+        "models.gpu" => {
+            if args.bool("on")? {
+                app.library.download_gpu();
+            } else {
+                app.library.remove_gpu();
+            }
+        }
         "models.measure" => {
             let id = args.str("id")?;
             app.library.measure(id, Input::Sample);
@@ -516,6 +555,56 @@ mod tests {
             run(&mut app, name, args).unwrap();
             assert!(app.library.job().is_none() && app.library.measuring().is_none());
         }
+    }
+
+    #[test]
+    fn the_graphics_card_is_offered_only_where_cometa_can_add_it() {
+        let mut app = isolated_app();
+        let add = json!({"on": true});
+        // It is not Windows, or somebody already put the engine by hand.
+        app.library.gpu = || None;
+        assert_eq!(graphics(&app), Value::Null);
+        run(&mut app, "models.gpu", add.clone()).unwrap();
+        // It is already here, or waits for a restart.
+        for (state, words) in [(Gpu::On, "on"), (Gpu::Restart, "restart")] {
+            app.library.gpu = match state {
+                Gpu::On => || Some(Gpu::On),
+                _ => || Some(Gpu::Restart),
+            };
+            assert_eq!(graphics(&app)["state"], words);
+            run(&mut app, "models.gpu", add.clone()).unwrap();
+        }
+        app.library.gpu = || Some(Gpu::Off);
+        assert_eq!(graphics(&app)["state"], "off");
+        assert_eq!(graphics(&app)["blocked"], Value::Null);
+        // With an aircraft connected nothing changes.
+        app.snapshot.stage = Stage::Live;
+        assert!(graphics(&app)["blocked"].is_string());
+        run(&mut app, "models.gpu", add).unwrap();
+        assert!(app.library.job().is_none());
+    }
+
+    #[test]
+    fn the_engine_of_the_graphics_card_tells_the_download_from_the_trial() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let mut app = isolated_app();
+        app.library.gpu = || Some(Gpu::Off);
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        app.library.start(Kind::Gpu, move || {
+            let _ = wait.recv();
+            Err("stop".into())
+        });
+        let received = app.library.transfer.clone();
+        received.received.store(gpu::BYTES / 2, Relaxed);
+        let half = graphics(&app);
+        assert_eq!(half["work"]["value"], 0.5, "{half}");
+        assert_eq!(half["work"]["cancel"], true);
+        // It has all arrived: how long the trial takes nobody knows.
+        received.received.store(gpu::BYTES, Relaxed);
+        assert_eq!(graphics(&app)["work"]["value"], Value::Null);
+        run(&mut app, "models.cancel", json!({})).unwrap();
+        assert!(received.check().is_err(), "it can be stopped");
+        drop(stop);
     }
 
     #[test]

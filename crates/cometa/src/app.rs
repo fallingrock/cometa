@@ -4908,6 +4908,11 @@ pub fn env_lines() -> Vec<String> {
             "no"
         })
     };
+    #[cfg(not(target_os = "macos"))]
+    let downloaded = {
+        use cometa_core::detect::gpu::{state, Gpu};
+        state() == Some(Gpu::On)
+    };
     let models_dir = cometa_core::detect::manifest::models_dir();
     let mut models: Vec<String> = std::fs::read_dir(&models_dir)
         .into_iter()
@@ -4952,7 +4957,7 @@ pub fn env_lines() -> Vec<String> {
         format!(
             "DLL: onnxruntime {} · DirectML {} · FFmpeg {}",
             has(&|n| n == "onnxruntime.dll"),
-            has(&|n| n == "directml.dll"),
+            has(&|n| n == "directml.dll" || downloaded),
             has(&|n| n.starts_with("avcodec-") && n.ends_with(".dll"))
         ),
         crate::i18n::text(format!(
@@ -5037,6 +5042,7 @@ const BROWSER_HOSTS: &[&str] = &[
     "aip.enaire.es",
     "huggingface.co",
     "zenodo.org",
+    "www.nuget.org",
 ];
 
 pub(crate) fn browser_url_allowed(url: &str) -> bool {

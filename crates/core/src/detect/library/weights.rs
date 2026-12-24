@@ -21,7 +21,8 @@ pub const SOURCES: &[&str] = &[
 ];
 const MAX_BYTES: u64 = 512_000_000;
 const INVALID: &str = "El repositorio no publica un ONNX verificable";
-const MISMATCH: &str = "El archivo no coincide con el publicado. Descarga descartada.";
+pub(in crate::detect) const MISMATCH: &str =
+    "El archivo no coincide con el publicado. Descarga descartada.";
 const BIRDS: &str = "lakhaniabhi/convnext-tiny-european-birds";
 const MODELS_TAG: &str = "models-2026.12.2";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

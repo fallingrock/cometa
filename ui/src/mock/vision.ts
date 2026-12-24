@@ -6,9 +6,10 @@ import { has } from './words'
 
 /**
  * `?page=vision&mock=flying,vision` is the live tab at work. Also: `voff`,
- * `nomodel`, `novideo`, `verror`, `starting`, `quiet`, `many`, `muted` and,
- * with `models`: `downloading`, `verifying`, `measuring`, `blocked`, `damaged`,
- * `missing`, `bird`, `local`, `tried`, `failed`, `long`.
+ * `nomodel`, `novideo`, `verror`, `starting`, `quiet`, `many`, `muted`, the
+ * graphics card on Windows: `gpu`, `gpuload`, `gputry`, `gpuon`, `gpurestart`
+ * and, with `models`: `downloading`, `verifying`, `measuring`, `blocked`,
+ * `damaged`, `missing`, `bird`, `local`, `tried`, `failed`, `long`.
  */
 const picture = (name: string) => new URL(`../../../crates/cometa/assets/demo/${name}`, import.meta.url).href
 
@@ -36,6 +37,25 @@ const WORDS = {
 } as const
 
 const on = !none && !has('voff')
+
+const adding = has('gpuload') || has('gputry')
+const gpu: Vision['gpu'] = {
+  state: has('gpuon') ? 'on' : has('gpurestart') ? 'restart' : 'off',
+  size: 25_111_930,
+  work: !adding
+    ? null
+    : {
+        kind: 'gpu',
+        id: '',
+        value: has('gputry') ? null : 0.42,
+        done: has('gputry') ? 25_111_930 : 10_547_010,
+        of: has('gputry') ? 0 : 25_111_930,
+        cancel: true,
+      },
+  busy: adding,
+  blocked: has('blocked') ? 'Desconecta el dron antes de cambiar archivos.' : null,
+  restarts: true,
+}
 
 const vision: Vision = {
   tab: has('models') ? 'models' : 'live',
@@ -74,6 +94,7 @@ const vision: Vision = {
           detail: has('many') ? 'CoreML' : '',
         },
       ],
+  gpu: adding || ['gpu', 'gpuon', 'gpurestart'].some(has) ? gpu : null,
   others: has('other'),
   recommended: { id: 'yolo26n-coco', name: 'YOLO26n · RGB' },
   rate: state === 'live' ? (has('many') ? 4.3 : 11.8) : null,

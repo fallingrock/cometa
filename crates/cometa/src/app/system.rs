@@ -3,6 +3,7 @@ use super::*;
 use crate::bridge::{slice, Answer, Args, Zone, DONE};
 use crate::i18n::text;
 use crate::menu::{changelog_sections, release_notes, CHANGELOG, GEIST_OFL, THIRD_PARTY};
+use cometa_core::detect::gpu::Gpu;
 use cometa_core::update::{is_newer, UpdateState};
 use serde_json::{json, Value};
 
@@ -102,6 +103,13 @@ fn about() -> Value {
     json!({ "lines": lines })
 }
 
+/// Something new waits for a restart, and nothing under way would be lost with it.
+pub(super) fn restarts(app: &CometaApp) -> bool {
+    let waits = matches!(app.updater.state(), UpdateState::Installed(_))
+        || (app.library.gpu)() == Some(Gpu::Restart);
+    waits && app.update_action_blocker().is_none()
+}
+
 fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
     match name {
         "system.language" => {
@@ -120,8 +128,7 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
             }
         }
         "system.restart" => {
-            let ready = matches!(app.updater.state(), UpdateState::Installed(_));
-            if ready && app.update_action_blocker().is_none() {
+            if restarts(app) {
                 app.restart_after_update();
             }
         }
@@ -179,5 +186,16 @@ mod tests {
         ask("system.restart");
         assert!(!app.leaving);
         assert_eq!(system(&mut app)["update"]["stage"], "idle");
+    }
+
+    #[test]
+    fn another_engine_for_the_vision_waits_for_a_restart_too() {
+        let mut app = isolated_app();
+        app.library.gpu = || Some(Gpu::On);
+        assert!(!restarts(&app), "nothing waits");
+        app.library.gpu = || Some(Gpu::Restart);
+        assert!(restarts(&app));
+        app.snapshot.stage = Stage::Live;
+        assert!(!restarts(&app), "it would cut the link");
     }
 }

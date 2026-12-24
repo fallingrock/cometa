@@ -61,7 +61,8 @@ fn engines(app: &CometaApp) -> Vec<Value> {
                 None => ("off", String::new()),
                 Some((provider, why)) if !provider.is_empty() && why.is_empty() => {
                     // "CoreMLExecutionProvider" is the runtime's name for CoreML.
-                    ("ready", provider.replace("ExecutionProvider", ""))
+                    let name = provider.replace("ExecutionProvider", "");
+                    ("ready", name.replace("Dml", "DirectML"))
                 }
                 Some((_, why)) if why.is_empty() || why == "sin cargar" => {
                     ("loading", String::new())
@@ -197,6 +198,7 @@ fn vision(app: &mut CometaApp) -> Value {
         "muted": !app.settings.alert_sound,
         "vibration": app.settings.detect_vibration,
         "models": engines(app),
+        "gpu": super::models::graphics(app),
         "others": app.library.catalog.models.iter().any(|m| m.is_available()),
         "recommended": recommended.map(|m| json!({"id": m.spec.id, "name": t(&m.spec.display_name)})),
         "rate": rate,
@@ -318,12 +320,20 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
 #[cfg(test)]
 fn scenes() -> Vec<CometaApp> {
     use super::interaction::isolated_app;
+    use cometa_core::detect::gpu::Gpu;
     let empty = isolated_app();
+    let mut windows = isolated_app();
+    windows.library.gpu = || Some(Gpu::Off);
+    let mut adding = isolated_app();
+    adding.library.gpu = || Some(Gpu::Off);
+    let job = || Err(String::new());
+    adding.library.start(models::Kind::Gpu, job);
+    // The last one: every new app forgets the class names, which all of them share.
     let mut ready = isolated_app();
     tests::install(&mut ready, "yolo26n-coco");
     ready.settings.detect = true;
     tests::see(&mut ready);
-    vec![empty, ready]
+    vec![empty, windows, adding, ready]
 }
 
 #[cfg(test)]

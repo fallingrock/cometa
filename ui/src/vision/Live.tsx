@@ -6,9 +6,10 @@ import { Button, Slider, Switch } from '../kit/controls'
 import { Icon } from '../kit/Icon'
 import { Empty, FILL, TEXT } from '../kit/layout'
 import { Num } from '../kit/Num'
-import { cx, figure } from '../lib/format'
+import { bytes, cx, figure } from '../lib/format'
 import { t } from '../lib/t'
-import type { Engine, Vision } from './types'
+import { Working } from './Card'
+import type { Engine, Graphics, Vision } from './types'
 
 const showModel = (id: string) => {
   ask('models.show', { id })
@@ -239,6 +240,67 @@ function InUse({ vision }: { vision: Vision }) {
   )
 }
 
+/** Cometa comes with the engine of the processor. The one of the graphics card is apart. */
+function GraphicsCard({ gpu }: { gpu: Graphics }) {
+  const { state, work, blocked } = gpu
+  const on = state === 'on'
+  if (work)
+    return (
+      <GraphicsSection>
+        <Working work={work} />
+      </GraphicsSection>
+    )
+  if (state === 'restart')
+    return (
+      <GraphicsSection says={t('El cambio se nota al volver a abrir Cometa.')}>
+        {gpu.restarts && (
+          <Button icon="refresh-cw" onClick={() => ask('system.restart')}>
+            {t('Reiniciar ahora')}
+          </Button>
+        )}
+      </GraphicsSection>
+    )
+  return (
+    <GraphicsSection
+      says={
+        on
+          ? t('Lista para la visión. Pruébala en el simulador antes de volar.')
+          : t('La visión usa el procesador. Con la tarjeta gráfica suele ir más rápida.')
+      }
+    >
+      <Button
+        icon={on ? 'trash-2' : 'download'}
+        disabled={gpu.busy || !!blocked}
+        onClick={() => ask('models.gpu', { on: !on })}
+      >
+        {on ? t('Quitar') : t('Descargar · ~', bytes(gpu.size))}
+      </Button>
+      {blocked && <p class="pt-2 text-paper-3 text-sm">{blocked}</p>}
+      {!blocked && !on && (
+        <div class="flex items-center gap-2 pt-2">
+          <p class="min-w-0 flex-1 text-paper-3 text-sm">
+            {t('Es una pieza de Microsoft con su propia licencia. Cometa la prueba antes de usarla.')}
+          </p>
+          <Button
+            kind="quiet"
+            icon="external-link"
+            label={t('Licencia')}
+            onClick={() => ask('models.gpu_license')}
+          />
+        </div>
+      )}
+    </GraphicsSection>
+  )
+}
+
+const GraphicsSection = ({ says, children }: { says?: string; children: ComponentChildren }) => (
+  <section>
+    <Heading>{t('Tarjeta gráfica')}</Heading>
+    {says && <p class="pb-2 text-paper-2 text-sm">{says}</p>}
+    {children}
+  </section>
+)
+
 const Toggle = ({
   label,
   detail,
@@ -291,6 +353,7 @@ function Controls({ vision }: { vision: Vision }) {
             <p class="text-paper-3 text-sm">{t('Más baja: más cajas y más errores.')}</p>
           </section>
           <InUse vision={vision} />
+          {vision.gpu && vision.models.length > 0 && <GraphicsCard gpu={vision.gpu} />}
           <section>
             <Heading>{t('Al ver algo')}</Heading>
             <Toggle

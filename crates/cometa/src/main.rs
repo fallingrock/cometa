@@ -56,6 +56,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cometa_core::cred;
+use cometa_core::detect::gpu;
 use cometa_core::logbuf::install_crash_hook;
 use cometa_core::session::LogSink;
 use cometa_core::settings::Settings;
@@ -97,6 +98,13 @@ fn run() -> i32 {
         }
         eprintln!("Upgrade profile check failed.");
         return 1;
+    }
+    if raw.first().map(String::as_str) == Some(gpu::FLAG) {
+        let dll = raw.get(1).map_or("", String::as_str);
+        let tried = gpu::check(std::path::Path::new(dll));
+        let (Ok(line) | Err(line)) = &tried;
+        println!("{line}");
+        return i32::from(tried.is_err());
     }
     if raw.first().map(String::as_str) == Some("forest") {
         return forest_cli::run(&raw[1..]);
@@ -267,6 +275,7 @@ fn run() -> i32 {
             log.warn(&format!("[update] cleanup_old_failed err=\"{err}\""));
         }
     }
+    gpu::start();
     if args.demo {
         return run_gui(args, controller, settings, settings_path);
     }

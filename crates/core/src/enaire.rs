@@ -1274,7 +1274,7 @@ fn le32(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
 }
 
-fn crc32(data: &[u8]) -> u32 {
+pub(crate) fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
     for &byte in data {
         crc ^= u32::from(byte);
@@ -1286,10 +1286,22 @@ fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-/// Extrae el único JSON de un ZIP de ENAIRE (métodos 0 y 8, sin cifrar).
-/// Comprueba tamaño descomprimido y CRC-32 ISO-HDLC del directorio central.
+/// Extrae el único JSON de un ZIP de ENAIRE.
 pub fn unzip_single(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let bad = || "ZIP de ENAIRE inválido".to_string();
+    let json = |name: &[u8]| name.ends_with(b".json") || name.ends_with(b".geojson");
+    unzip(bytes, MAX_JSON, json)
+        .map_err(|e| format!("ZIP de ENAIRE: {e}"))?
+        .ok_or_else(|| "El ZIP de ENAIRE no contiene GeoJSON".into())
+}
+
+/// El primer archivo de un ZIP cuyo nombre se busca (métodos 0 y 8, sin cifrar).
+/// Comprueba tamaño descomprimido y CRC-32 ISO-HDLC del directorio central.
+pub(crate) fn unzip(
+    bytes: &[u8],
+    max: usize,
+    wanted: impl Fn(&[u8]) -> bool,
+) -> Result<Option<Vec<u8>>, String> {
+    let bad = || "inválido".to_string();
     let start = bytes
         .windows(4)
         .rposition(|w| w == [0x50, 0x4b, 0x05, 0x06])
@@ -1302,7 +1314,7 @@ pub fn unzip_single(bytes: &[u8]) -> Result<Vec<u8>, String> {
         }
         let flags = le16(bytes, at + 8).ok_or_else(bad)?;
         if flags & 1 != 0 {
-            return Err("ZIP de ENAIRE cifrado".into());
+            return Err("cifrado".into());
         }
         let method = le16(bytes, at + 10).ok_or_else(bad)?;
         let crc = le32(bytes, at + 16).ok_or_else(bad)?;
@@ -1312,11 +1324,9 @@ pub fn unzip_single(bytes: &[u8]) -> Result<Vec<u8>, String> {
         let extra_len = le16(bytes, at + 30).ok_or_else(bad)? as usize;
         let comment_len = le16(bytes, at + 32).ok_or_else(bad)? as usize;
         let local = le32(bytes, at + 42).ok_or_else(bad)? as usize;
-        let name = bytes.get(at + 46..at + 46 + name_len).unwrap_or_default();
-        let is_json = name.ends_with(b".json") || name.ends_with(b".geojson");
-        if is_json {
-            if packed > MAX_JSON || unpacked > MAX_JSON || unpacked == 0 {
-                return Err("El GeoJSON de ENAIRE es demasiado grande".into());
+        if wanted(bytes.get(at + 46..at + 46 + name_len).unwrap_or_default()) {
+            if packed > max || unpacked > max || unpacked == 0 {
+                return Err("demasiado grande".into());
             }
             if le32(bytes, local) != Some(0x0403_4b50) {
                 return Err(bad());
@@ -1335,24 +1345,24 @@ pub fn unzip_single(bytes: &[u8]) -> Result<Vec<u8>, String> {
                 8 => {
                     let mut out = Vec::with_capacity(unpacked.min(8 * 1024 * 1024));
                     flate2::read::DeflateDecoder::new(packed_bytes)
-                        .take(MAX_JSON as u64 + 1)
+                        .take(max as u64 + 1)
                         .read_to_end(&mut out)
                         .map_err(|_| bad())?;
                     out
                 }
-                _ => return Err("Compresión ZIP no soportada".into()),
+                _ => return Err("compresión no soportada".into()),
             };
-            if out.len() != unpacked || out.len() > MAX_JSON {
-                return Err("El GeoJSON de ENAIRE es demasiado grande".into());
+            if out.len() != unpacked || out.len() > max {
+                return Err("demasiado grande".into());
             }
             if crc32(&out) != crc {
-                return Err("CRC-32 del ZIP de ENAIRE no coincide".into());
+                return Err("el CRC-32 no coincide".into());
             }
-            return Ok(out);
+            return Ok(Some(out));
         }
         at += 46 + name_len + extra_len + comment_len;
     }
-    Err("El ZIP de ENAIRE no contiene GeoJSON".into())
+    Ok(None)
 }
 
 /// Los cuatro estados de la evaluación. Ninguno significa cielo libre.

@@ -21,6 +21,21 @@ export interface Seen {
   tone: Tone
 }
 
+/** The engine that uses the graphics card. Cometa can add it on Windows. */
+export interface Graphics {
+  /** `restart`: put or taken away while the other engine runs. */
+  state: 'off' | 'on' | 'restart'
+  /** Bytes of the download. */
+  size: number
+  work: Work | null
+  /** Some file of the models is changing, or a model is being measured. */
+  busy: boolean
+  /** Why files cannot be changed now. */
+  blocked: string | null
+  /** Cometa can restart now without losing anything. */
+  restarts: boolean
+}
+
 export interface Vision {
   tab: 'live' | 'models'
   on: boolean
@@ -37,6 +52,7 @@ export interface Vision {
   vibration: boolean
   /** The models that can look for what the mode asks. */
   models: Engine[]
+  gpu: Graphics | null
   /** There are models here, only none for this mode. */
   others: boolean
   recommended: { id: string; name: string } | null
@@ -125,7 +141,8 @@ export interface Card {
 }
 
 export interface Work {
-  kind: 'download' | 'verify' | 'measure' | 'import' | 'files'
+  kind: 'download' | 'verify' | 'measure' | 'import' | 'files' | 'gpu'
+  /** Empty when it belongs to no model of the list. */
   id: string
   /** 0…1, or null when nobody knows. */
   value: number | null
