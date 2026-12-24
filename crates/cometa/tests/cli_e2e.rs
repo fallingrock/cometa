@@ -89,11 +89,18 @@ fn cli_selftest_succeeds() {
 fn an_engine_that_does_not_load_fails_its_trial_and_says_why() {
     let _serial = serial();
     let home = tempfile::tempdir().unwrap();
-    let out = isolated_command(home.path())
+    let mut child = isolated_command(home.path())
         .arg(cometa_core::detect::gpu::FLAG)
         .arg(home.path().join("missing.dll"))
-        .output()
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .unwrap();
+    // Whoever asks holds its input open until it ends.
+    let input = child.stdin.take();
+    let out = child.wait_with_output().unwrap();
+    drop(input);
     assert_eq!(out.status.code(), Some(1));
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("onnxruntime"), "stdout={stdout}");

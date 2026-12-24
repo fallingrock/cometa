@@ -36,7 +36,7 @@ fn open(app: &CometaApp) {
 }
 
 /// Files do not change under a connected aircraft; the simulator is another thing.
-fn blocked(app: &CometaApp) -> bool {
+pub(super) fn blocked(app: &CometaApp) -> bool {
     app.demo.is_none() && app.update_blocked()
 }
 
@@ -423,7 +423,8 @@ fn command(app: &mut CometaApp, name: &str, args: &Args) -> Answer {
         "models.verify" => app.library.verify(args.str("id")?),
         "models.gpu" => {
             if args.bool("on")? {
-                app.library.download_gpu();
+                let in_use = models::selected(app);
+                app.library.download_gpu(in_use);
             } else {
                 app.library.remove_gpu();
             }

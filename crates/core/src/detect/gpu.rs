@@ -2,7 +2,7 @@
 //! ONNX Runtime of the processor; the one with DirectML has a licence of Microsoft that does
 //! not fit in it, so it comes from PyPI when the user asks for it. A bad graphics driver takes
 //! down the process that uses it: before Cometa trusts it, it has to work in one of its own.
-use super::{library::MISMATCH, Detector, OnnxDetector};
+use super::{library::MISMATCH, Catalog, Detector, OnnxDetector};
 use crate::transfer::{self, Transfer};
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -32,6 +32,8 @@ const MARK: &str = "ready";
 const SIDE: u32 = 32;
 const MAX_FILE: usize = 64 * 1024 * 1024;
 const HERE: bool = cfg!(all(windows, target_arch = "x86_64"));
+/// How long the trial may take before it counts as hung.
+const LIMIT: Duration = Duration::from_secs(120);
 const FAILED: &str = "La tarjeta gráfica no ha pasado la prueba. La visión sigue en el procesador.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,9 +68,25 @@ pub fn start() {
     let dir = dir();
     sweep_in(&dir);
     READY.store(engine_in(&dir).is_some(), Relaxed);
-    let by_hand = std::env::var_os("ORT_DYLIB_PATH").is_some()
-        || std::env::current_exe().is_ok_and(|exe| exe.with_file_name("DirectML.dll").is_file());
-    OFFERED.store(!by_hand, Relaxed);
+    OFFERED.store(!by_hand(), Relaxed);
+}
+
+/// Somebody has already chosen the engine: with the variable or with one next to the program.
+fn by_hand() -> bool {
+    std::env::var_os("ORT_DYLIB_PATH").is_some()
+        || std::env::current_exe().is_ok_and(|exe| uses_directml(&exe.with_file_name(DLL)))
+}
+
+/// Whether the ONNX Runtime at `engine` was put there to use DirectML. Updating brings back
+/// the one of the processor and leaves a `DirectML.dll` that somebody copied by hand.
+fn uses_directml(engine: &Path) -> bool {
+    const NAME: &[u8] = b"DirectML.dll";
+    // The library is only read where that other one is: it takes 20 MB.
+    engine.with_file_name("DirectML.dll").is_file()
+        && std::fs::read(engine).is_ok_and(|all| {
+            all.windows(NAME.len())
+                .any(|at| at.eq_ignore_ascii_case(NAME))
+        })
 }
 
 /// Nothing outside Windows, or where somebody has already chosen the engine by hand.
@@ -88,7 +106,8 @@ fn state_of(ready: bool, runs: Option<bool>) -> Gpu {
 /// The downloaded engine, to use instead of the one of the package. One that no longer loads
 /// goes away: the button to download it comes back.
 pub(super) fn load() -> Option<ort::environment::EnvironmentBuilder> {
-    let engine = HERE.then(dir).and_then(|dir| engine_in(&dir))?;
+    let engine = HERE.then(dir).filter(|_| !by_hand());
+    let engine = engine.and_then(|dir| engine_in(&dir))?;
     ort::init_from(&engine)
         .inspect_err(|e| {
             crate::logbuf::warn("detect", &format!("gpu_engine_removed err=\"{e}\""));
@@ -98,7 +117,7 @@ pub(super) fn load() -> Option<ort::environment::EnvironmentBuilder> {
 }
 
 /// Downloads the engine, tries it on this computer and leaves it ready.
-pub async fn download(progress: &Transfer) -> Result<(), String> {
+pub async fn download(progress: &Transfer, in_use: &[String]) -> Result<(), String> {
     let wheel = progress
         .run(async {
             let res = transfer::client()?.get(URL).send().await;
@@ -111,9 +130,7 @@ pub async fn download(progress: &Transfer) -> Result<(), String> {
         })
         .await?;
     genuine(&wheel)?;
-    install(&dir(), &wheel, |dll| {
-        try_out(dll).and_then(|()| progress.check())
-    })?;
+    install(&dir(), &wheel, |dll| try_out(dll, in_use, progress))?;
     READY.store(true, Relaxed);
     Ok(())
 }
@@ -165,10 +182,15 @@ fn sweep_in(dir: &Path) {
     }
 }
 
-fn try_out(dll: &Path) -> Result<(), String> {
+fn try_out(dll: &Path, in_use: &[String], progress: &Transfer) -> Result<(), String> {
+    progress.check()?;
     let exe = std::env::current_exe().map_err(err)?;
-    let args = [FLAG.to_owned(), dll.display().to_string()];
-    let ran = crate::wifi::run_command(&exe.to_string_lossy(), &args, Duration::from_secs(120));
+    let mut command = crate::proc::command(exe);
+    command.arg(FLAG).arg(dll).args(in_use);
+    command.stdin(std::process::Stdio::piped());
+    let ran = crate::wifi::run_until(command, LIMIT, &|| progress.check().is_err());
+    // Stopped on purpose is not a failure of the card.
+    progress.check()?;
     match ran {
         Ok(end) if end.code == 0 => {
             crate::logbuf::info("detect", &format!("gpu_works {}", end.stdout.trim()));
@@ -183,9 +205,31 @@ fn try_out(dll: &Path) -> Result<(), String> {
     }
 }
 
+/// The one who asked for the trial holds the other end of its input while it waits. If
+/// Cometa closes, or dies, nobody else would end a trial that hangs on a bad driver.
+fn end_with_parent() {
+    std::thread::spawn(|| {
+        let _ = std::io::Read::read(&mut std::io::stdin(), &mut [0]);
+        std::process::exit(2);
+    });
+}
+
+/// The models in use, or the default one, each with a picture of its own: an engine that
+/// cannot run one of them is not for this computer.
+fn runs(catalog: &Catalog, in_use: &[String]) -> Result<String, String> {
+    let chosen = in_use.iter().filter_map(|id| catalog.by_id(id));
+    let mut models: Vec<_> = chosen.filter(|model| model.is_available()).collect();
+    if models.is_empty() {
+        models.extend(catalog.default());
+    }
+    let lines: Result<Vec<_>, _> = models.into_iter().map(super::blank_frame).collect();
+    Ok(lines?.join("; "))
+}
+
 /// What the process of the trial does: a picture through the same path as the video, and
-/// then the model of this computer, if it has one.
-pub fn check(dll: &Path) -> Result<String, String> {
+/// then the models that are used on this computer, if it has them.
+pub fn check(dll: &Path, in_use: &[String]) -> Result<String, String> {
+    end_with_parent();
     std::env::set_var("ORT_DYLIB_PATH", dll);
     let model = tempfile::NamedTempFile::new().map_err(err)?;
     let model = model.into_temp_path();
@@ -198,7 +242,9 @@ pub fn check(dll: &Path) -> Result<String, String> {
         return Err(format!("provider={}", detector.provider()));
     }
     sees(&detector)?;
-    Ok(super::selftest_line())
+    // One session at a time: two of DirectML can take down the driver of an integrated card.
+    drop(detector);
+    runs(&Catalog::load(), in_use)
 }
 
 /// One box in a white picture and none in a black one.
@@ -379,6 +425,74 @@ mod tests {
         ] {
             assert_eq!(state_of(ready, runs), state, "{ready} {runs:?}");
         }
+    }
+
+    #[test]
+    fn a_directml_library_left_behind_is_not_a_choice() {
+        let home = tempfile::tempdir().unwrap();
+        let engine = home.path().join(DLL);
+        std::fs::write(home.path().join("DirectML.dll"), b"x").unwrap();
+        // An update brings back the one of the processor, which does not ask for it.
+        std::fs::write(&engine, b"MZ\0KERNEL32.dll\0").unwrap();
+        assert!(!uses_directml(&engine));
+        std::fs::write(&engine, b"MZ\0DIRECTML.dll\0KERNEL32.dll\0").unwrap();
+        assert!(uses_directml(&engine));
+        std::fs::remove_file(home.path().join("DirectML.dll")).unwrap();
+        assert!(!uses_directml(&engine));
+    }
+
+    #[test]
+    fn the_trial_ends_if_cometa_goes_away() {
+        // This test is also the trial it asks for.
+        if std::env::var_os("COMETA_TEST_TRIAL").is_some() {
+            end_with_parent();
+            std::thread::sleep(Duration::from_secs(60));
+            return;
+        }
+        let mut command = crate::proc::command(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--exact",
+                "detect::gpu::tests::the_trial_ends_if_cometa_goes_away",
+            ])
+            .env("COMETA_TEST_TRIAL", "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null());
+        let mut child = command.spawn().unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(child.try_wait().unwrap().is_none(), "it works while asked");
+        drop(child.stdin.take());
+        let gone = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() && gone.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let end = child.try_wait().unwrap();
+        let _ = child.kill();
+        assert_eq!(end.and_then(|end| end.code()), Some(2), "still there");
+    }
+
+    #[test]
+    fn a_model_in_use_that_does_not_run_fails_the_trial() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("broken.onnx");
+        std::fs::write(&path, b"not a model").unwrap();
+        let spec = super::super::manifest::builtin_manifest().models.remove(0);
+        let id = spec.id.clone();
+        let catalog = super::super::Catalog {
+            models: vec![super::super::Discovered {
+                spec,
+                path,
+                available: super::super::manifest::Availability::Available,
+            }],
+            warning: String::new(),
+        };
+        assert!(runs(&catalog, &[id]).is_err());
+        // With no models at all there is nothing to try.
+        let none = super::super::Catalog {
+            models: Vec::new(),
+            warning: String::new(),
+        };
+        assert!(runs(&none, &[]).is_ok());
     }
 
     #[test]

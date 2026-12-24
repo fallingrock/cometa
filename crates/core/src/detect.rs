@@ -1926,26 +1926,29 @@ impl Drop for DetectionService {
     }
 }
 
-/// Una inferencia sobre un frame sintético para `--selftest`; nunca falla el dev sin modelo.
+/// Una inferencia de este modelo sobre un frame sintético.
+fn blank_frame(entry: &Discovered) -> Result<String, String> {
+    let det = OnnxDetector::from_spec(&entry.spec, entry.path.clone());
+    if !det.load() {
+        return Err(det.reason());
+    }
+    let frame = vec![0u8; 1920 * 1080 * 3];
+    let t0 = Instant::now();
+    det.detect(&frame, 1920, 1080, 0.25)?;
+    Ok(format!(
+        "det {} {:.0} ms",
+        det.provider(),
+        t0.elapsed().as_secs_f64() * 1000.0
+    ))
+}
+
+/// La del modelo por defecto, para `--selftest`; nunca falla el dev sin modelo.
 pub fn selftest_line() -> String {
     let catalog = Catalog::load();
     let Some(entry) = catalog.default() else {
         return "det no disponible (sin modelo compatible instalado)".into();
     };
-    let det = OnnxDetector::from_spec(&entry.spec, entry.path.clone());
-    if !det.load() {
-        return format!("det no disponible ({})", det.reason());
-    }
-    let frame = vec![0u8; 1920 * 1080 * 3];
-    let t0 = Instant::now();
-    match det.detect(&frame, 1920, 1080, 0.25) {
-        Ok(_) => format!(
-            "det {} {:.0} ms",
-            det.provider(),
-            t0.elapsed().as_secs_f64() * 1000.0
-        ),
-        Err(e) => format!("det no disponible ({e})"),
-    }
+    blank_frame(entry).unwrap_or_else(|e| format!("det no disponible ({e})"))
 }
 
 #[cfg(test)]

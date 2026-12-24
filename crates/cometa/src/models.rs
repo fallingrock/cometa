@@ -244,15 +244,15 @@ impl Library {
         });
     }
 
-    /// The engine that uses the graphics card. It has to work here before it stays.
-    pub(crate) fn download_gpu(&mut self) {
+    /// The engine that uses the graphics card. It has to run the models in use before it stays.
+    pub(crate) fn download_gpu(&mut self, in_use: Vec<String>) {
         if self.busy() || (self.gpu)() != Some(Gpu::Off) {
             return;
         }
         let transfer = Arc::new(Transfer::default());
         self.transfer = transfer.clone();
         self.start(Kind::Gpu, move || {
-            io()?.block_on(gpu::download(&transfer))?;
+            io()?.block_on(gpu::download(&transfer, &in_use))?;
             Ok((None, "Tarjeta gráfica lista"))
         });
     }

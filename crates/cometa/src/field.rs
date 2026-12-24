@@ -50,7 +50,9 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         for _ in 0..20 {
             let all: Vec<_> = std::thread::scope(|scope| {
-                let jobs: Vec<_> = (0..4).map(|_| scope.spawn(|| unpack(home.path()))).collect();
+                let jobs: Vec<_> = (0..4)
+                    .map(|_| scope.spawn(|| unpack(home.path())))
+                    .collect();
                 jobs.into_iter().map(|job| job.join().unwrap()).collect()
             });
             assert!(all.iter().all(Result::is_ok), "{all:?}");

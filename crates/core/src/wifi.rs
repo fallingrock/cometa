@@ -240,13 +240,20 @@ pub(crate) fn run_command(
     args: &[String],
     timeout: Duration,
 ) -> std::io::Result<CmdResult> {
-    use std::process::Stdio;
     let mut command = crate::proc::command(program);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    command.args(args).stdin(std::process::Stdio::null());
+    run_until(command, timeout, &|| false)
+}
+
+/// Runs it to the end, or until `timeout` or `stop` say enough.
+pub(crate) fn run_until(
+    mut command: std::process::Command,
+    timeout: Duration,
+    stop: &dyn Fn() -> bool,
+) -> std::io::Result<CmdResult> {
+    use std::process::Stdio;
+    let program = command.get_program().to_string_lossy().into_owned();
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn()?;
     // Drenar los pipes mientras corre: con stdout lleno el hijo se bloquearía y
     // wait_with_output() tras try_wait() podría no volver nunca.
@@ -271,15 +278,18 @@ pub(crate) fn run_command(
         match child.try_wait()? {
             Some(status) => break status,
             None => {
-                if Instant::now() >= deadline {
+                let stopped = stop();
+                if stopped || Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
                     let _ = stdout_reader.join();
                     let _ = stderr_reader.join();
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::TimedOut,
-                        format!("{program} timeout"),
-                    ));
+                    let (kind, why) = if stopped {
+                        (std::io::ErrorKind::Interrupted, "stopped")
+                    } else {
+                        (std::io::ErrorKind::TimedOut, "timeout")
+                    };
+                    return Err(std::io::Error::new(kind, format!("{program} {why}")));
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -2042,6 +2052,23 @@ mod corewlan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_is_stopped_when_asked() {
+        // This test is also the command it runs.
+        if std::env::var_os("COMETA_TEST_SLEEP").is_some() {
+            std::thread::sleep(Duration::from_secs(60));
+            return;
+        }
+        let mut command = crate::proc::command(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "wifi::tests::a_command_is_stopped_when_asked"])
+            .env("COMETA_TEST_SLEEP", "1");
+        let asked = Instant::now();
+        let stop = || asked.elapsed() > Duration::from_millis(200);
+        let end = run_until(command, Duration::from_secs(5), &stop);
+        assert_eq!(end.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+    }
     use std::sync::atomic::AtomicUsize;
 
     /// Los tests de netsh comparten overrides estáticos: serializarlos.

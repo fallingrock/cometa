@@ -101,7 +101,8 @@ fn run() -> i32 {
     }
     if raw.first().map(String::as_str) == Some(gpu::FLAG) {
         let dll = raw.get(1).map_or("", String::as_str);
-        let tried = gpu::check(std::path::Path::new(dll));
+        let in_use = raw.get(2..).unwrap_or_default();
+        let tried = gpu::check(std::path::Path::new(dll), in_use);
         let (Ok(line) | Err(line)) = &tried;
         println!("{line}");
         return i32::from(tried.is_err());

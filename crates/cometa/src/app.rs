@@ -886,6 +886,10 @@ impl CometaApp {
             self.fullscreen_applied = true;
             self.host.window(ShellEvent::Fullscreen(true));
         }
+        // The engine of the graphics card is not tried beside an aircraft, however it connected.
+        if matches!(self.library.job(), Some(crate::models::Kind::Gpu)) && models::blocked(self) {
+            self.library.cancel();
+        }
         if let Some(result) = self.library.poll() {
             match result {
                 Ok((selected, note)) => {
@@ -7834,5 +7838,22 @@ pub(crate) mod interaction {
         for secret in ["Sup3rSecret", "HomeNet", "40.123456", "-3.654321"] {
             assert!(!package.contains(secret), "leaked {secret} in {package}");
         }
+    }
+
+    #[test]
+    fn the_engine_of_the_graphics_card_is_not_tried_beside_an_aircraft() {
+        let mut app = isolated_app();
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        app.library.start(crate::models::Kind::Gpu, move || {
+            let _ = wait.recv();
+            Err("stop".into())
+        });
+        let transfer = app.library.transfer.clone();
+        app.pre_frame();
+        assert!(transfer.check().is_ok(), "on the ground it goes on");
+        app.snapshot.stage = Stage::Connecting;
+        app.pre_frame();
+        assert!(transfer.check().is_err());
+        drop(stop);
     }
 }
