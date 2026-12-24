@@ -24,7 +24,7 @@ Cometa se distribuye bajo **GPL-3.0-only** (ver `LICENSE`). Usa este software y 
 - **FFmpeg 9.1 para Windows**, compilación «win64-gpl-shared» de BtbN (https://github.com/BtbN/FFmpeg-Builds). Es **GPL**; su código está en https://github.com/FFmpeg/FFmpeg y la compilación exacta se fija en `.github/workflows/build-artifact.yml`. El paquete portátil usa esas DLL e incluye su licencia.
 - **FFmpeg 9.1 para Mac**. Bibliotecas dinámicas bajo LGPL 2.1 o posterior. `Cometa.app/Contents/Resources/Licenses` contiene el código fuente original, la licencia, las instrucciones de compilación y el parche de `avfoundation` aplicado (`FFmpeg-patches.txt`). This software is based in part on the work of the Independent JPEG Group.
 - **ONNX Runtime 1.32.0** para CPU, MIT, © Microsoft Corporation. El [paquete oficial](https://pypi.org/project/onnxruntime/1.32.0/) se verifica por SHA-256. Los paquetes incluyen la licencia y los avisos de terceros.
-- **DirectML** (`DirectML.dll`). Opcional, se obtiene aparte bajo la licencia de Microsoft del paquete NuGet `Microsoft.AI.DirectML`.
+- **DirectML**, © Microsoft Corporation, no se incluye. En Windows, si lo pides en **Visión › Tarjeta gráfica**, Cometa descarga [onnxruntime-directml 1.24.4](https://pypi.org/project/onnxruntime-directml/1.24.4/) y comprueba su SHA-256. `DirectML.dll` tiene [su propia licencia](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4/License) y el ONNX Runtime que lo usa es MIT.
 
 ## Mapas y terreno
 

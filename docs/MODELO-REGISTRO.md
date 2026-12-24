@@ -87,7 +87,7 @@ El manifiesto conserva los dos hashes antiguos para que las instalaciones previa
 4. Una segunda variante queda sin usar mientras haya otra elegida y disponible. **Usar esta variante** comprueba el archivo antes de cambiar.
 5. **Comprobar el archivo** vuelve a verificar ese modelo, también sus variantes sin usar. Si falla, pulsa **Descargar de nuevo**.
 
-Cometa intenta usar la tarjeta gráfica, con DirectML en Windows y CoreML en Mac, y si no puede recurre a la CPU. En Mac, RF-DETR, DeepForest y los modelos que clasifican fotos van siempre por CPU. La ficha dice qué motor ha usado.
+Cometa intenta usar la tarjeta gráfica, con DirectML en Windows ([se descarga aparte](instalar.md#visión-con-la-tarjeta-gráfica-en-windows)) y CoreML en Mac, y si no puede recurre a la CPU. En Mac, RF-DETR, DeepForest y los modelos que clasifican fotos van siempre por CPU. La ficha dice qué motor ha usado.
 
 ## Añade tu modelo
 

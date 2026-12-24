@@ -58,6 +58,8 @@ Sí, en **Ajustes › Sistema**, **Tamaño de la interfaz**, hasta donde quepa e
 
 El vídeo del dron empieza por CPU. A la vez, Windows y Mac prueban la GPU y solo cambian si da abasto. Para forzar CPU, abre Cometa con `--sw-decode` o define `COMETA_FORCE_SW=1`.
 
+La visión es aparte. En Mac, los modelos YOLO usan la gráfica. En Windows va por CPU hasta que [descargas la pieza de la tarjeta gráfica](instalar.md#visión-con-la-tarjeta-gráfica-en-windows).
+
 ### Visión dice que no está disponible
 
 Los instaladores traen ONNX Runtime; los modelos se descargan aparte en **Visión › Modelos**. Si un modelo falla, ábrelo y usa **Comprobar el archivo** o **Probar con una foto**. El térmico BAMBI hay que importarlo con **Importar un modelo ONNX**. Más en [vision.md](vision.md).

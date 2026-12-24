@@ -25,6 +25,7 @@ Sobre el vídeo salen las cajas. Debajo ves cuántas cosas hay de cada tipo, si 
 | **Qué buscar** | **Vigilancia**, **Censo** o **Incendio** | Vigilancia |
 | **Confianza mínima** | De 5 % a 95 %, en pasos de 5. Más baja: más cajas y más errores | 25 % |
 | **Modelos en uso** | Con varios compatibles, activa o quita cada uno. Las cajas se suman y cada modelo analiza menos imágenes | según lo descargado |
+| **Tarjeta gráfica** | Solo en Windows: descarga, prueba o quita la pieza con la que la visión usa la gráfica. [Cómo va](instalar.md#visión-con-la-tarjeta-gráfica-en-windows) | sin descargar |
 | **Aviso sonoro** | Suena al ver algo nuevo. Los sonidos generales se ajustan en **Ajustes › Seguridad** | activado |
 | **Vibrar el mando** | Vibra al ver algo nuevo, si el mando puede | activado |
 | **Marcar avistamiento** | Guarda la foto del momento con las cajas | necesita vídeo real |
@@ -116,7 +117,7 @@ En el simulador, abre la **Pausa** (**Esc**) y pulsa **Ejemplos de visión**. Ha
 | Modelos | `models/` junto al ejecutable; en la app de macOS, en la carpeta de datos de Cometa. Se cambia con `COMETA_MODELS_DIR` |
 | ONNX Runtime | Incluido en la instalación. Se puede indicar otro con `ORT_DYLIB_PATH` |
 
-El motor intenta usar la GPU, con DirectML en Windows y CoreML en Mac, y, si no puede, la CPU. En Windows, la descarga trae la versión de CPU: [cómo poner la de DirectML](instalar.md#visión-con-la-tarjeta-gráfica-en-windows). La ficha y **Modelos en uso** dicen cuál está usando. El [formato del modelo y del manifiesto](MODELO-REGISTRO.md#añade-tu-modelo) está en el registro.
+El motor intenta usar la GPU, con DirectML en Windows y CoreML en Mac, y, si no puede, la CPU. En Windows, DirectML [se descarga desde Cometa](instalar.md#visión-con-la-tarjeta-gráfica-en-windows); hasta entonces analiza la CPU. La ficha y **Modelos en uso** dicen cuál está usando. El [formato del modelo y del manifiesto](MODELO-REGISTRO.md#añade-tu-modelo) está en el registro.
 
 ## English: quick start
 

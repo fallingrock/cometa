@@ -61,17 +61,19 @@ The separate `cometa.exe` is for the updater. Use it only if you know which libr
    }
    ```
 
-3. Put next to it the DLLs from the `bin` folder of [BtbN’s FFmpeg 9.1](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip) (its SHA-256 is in the [build workflow](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml)). Vision also needs `onnxruntime.dll`, or [the DirectML version](#vision-on-the-graphics-card-on-windows) to use the graphics card. `ORT_DYLIB_PATH` can point elsewhere.
+3. Put next to it the DLLs from the `bin` folder of [BtbN’s FFmpeg 9.1](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip) (its SHA-256 is in the [build workflow](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml)). Vision also needs `onnxruntime.dll`. `ORT_DYLIB_PATH` can point elsewhere.
 
 ## Vision on the graphics card, on Windows
 
-Setup and the ZIP bring the processor version of ONNX Runtime, so vision does not use the graphics card. To use it:
+Setup and the ZIP bring the engine that uses the processor. For vision to use the graphics card you need a downloaded model and no drone connected:
 
-1. Download [onnxruntime-directml 1.24.4](https://pypi.org/project/onnxruntime-directml/1.24.4/#files), the file that ends in `cp312-cp312-win_amd64.whl` (25 MB). It is a ZIP: change its extension to `.zip` and open it.
-2. Quit Cometa and copy `onnxruntime.dll`, `onnxruntime_providers_shared.dll` and `DirectML.dll` from `onnxruntime\capi` to the folder of `cometa.exe`. With Setup it is `%LOCALAPPDATA%\Programs\Cometa`.
-3. Open Cometa and press **Time the speed** on the card of a model. The result says “using DirectML”; if it is still on the processor, it says “using DirectML → CPU”.
+1. In **Vision › Live**, scroll down to **Graphics card** and press **Download** (25 MB). Cometa checks the file and tries the engine in a process of its own. If it does not work on your computer, Cometa deletes it and vision stays on the processor.
+2. If **Restart now** appears, press it. **Models in use** then says “DirectML”.
+3. Try vision in the simulator before flying with it.
 
-Updating from the app keeps those files. If you run Setup again, repeat step 2.
+It is [onnxruntime-directml 1.24.4](https://pypi.org/project/onnxruntime-directml/1.24.4/#files), by Microsoft. The package does not bring it because DirectML has [its own licence](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4/License). Updating or reinstalling Cometa keeps it, and **Remove** deletes it. It is in `%LOCALAPPDATA%\cometa-rs\directml`: if Cometa ever closes when you turn vision on, delete that folder.
+
+On a computer with no connection you can add it by hand. The file that ends in `cp312-cp312-win_amd64.whl` is a ZIP: copy `onnxruntime.dll` and `DirectML.dll` from `onnxruntime\capi` to the folder of `cometa.exe`. With those files in place, the button does not appear.
 
 ## First start
 

@@ -70,19 +70,20 @@ Esto detecta una descarga dañada. La firma la comprueba el actualizador con la 
 | --- | --- | --- |
 | DLL de la carpeta `bin` de [FFmpeg 9.1 de BtbN](https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip) | Vídeo y grabaciones | Sí |
 | `onnxruntime.dll` | Visión | No |
-| `onnxruntime.dll` de DirectML y `DirectML.dll` | [Visión con la tarjeta gráfica](#visión-con-la-tarjeta-gráfica-en-windows) | No |
 
 El SHA-256 del ZIP de FFmpeg está en el [flujo de compilación](https://github.com/josete734/cometa/blob/main/.github/workflows/build-artifact.yml). Sin `onnxruntime.dll`, Cometa arranca y Visión dice por qué no está disponible. La variable `ORT_DYLIB_PATH` permite tenerla en otra ruta.
 
 ## Visión con la tarjeta gráfica en Windows
 
-El instalador y el ZIP traen el ONNX Runtime de procesador, así que la visión no usa la tarjeta gráfica. Para que la use:
+El instalador y el ZIP traen el motor que usa el procesador. Para que la visión use la tarjeta gráfica hacen falta un modelo descargado y ningún dron conectado:
 
-1. Descarga [onnxruntime-directml 1.24.4](https://pypi.org/project/onnxruntime-directml/1.24.4/#files), el archivo que acaba en `cp312-cp312-win_amd64.whl` (25 MB). Es un ZIP: cámbiale la extensión a `.zip` y ábrelo.
-2. Cierra Cometa y copia de `onnxruntime\capi` los archivos `onnxruntime.dll`, `onnxruntime_providers_shared.dll` y `DirectML.dll` a la carpeta de `cometa.exe`. Con el instalador es `%LOCALAPPDATA%\Programs\Cometa`.
-3. Abre Cometa y, en la ficha de un modelo, pulsa **Medir la velocidad**. El resultado dice «con DirectML»; si sigue en el procesador, dice «con DirectML → CPU».
+1. En **Visión › En directo**, baja hasta **Tarjeta gráfica** y pulsa **Descargar** (25 MB). Cometa comprueba el archivo y prueba la pieza en un proceso aparte. Si no funciona en tu equipo, la borra y la visión sigue en el procesador.
+2. Si aparece **Reiniciar ahora**, púlsalo. **Modelos en uso** pasa a decir «DirectML».
+3. Prueba la visión en el simulador antes de volar con ella.
 
-Actualizar desde la aplicación conserva esos archivos. Si vuelves a ejecutar el instalador, repite el paso 2.
+Es [onnxruntime-directml 1.24.4](https://pypi.org/project/onnxruntime-directml/1.24.4/#files), de Microsoft. No viene en el paquete porque DirectML tiene [su propia licencia](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4/License). Actualizar o reinstalar Cometa la conserva y **Quitar** la borra. Está en `%LOCALAPPDATA%\cometa-rs\directml`: si Cometa se cerrase al encender la visión, borra esa carpeta.
+
+En un equipo sin conexión se puede poner a mano. El archivo que acaba en `cp312-cp312-win_amd64.whl` es un ZIP: copia `onnxruntime.dll` y `DirectML.dll`, de `onnxruntime\capi`, a la carpeta de `cometa.exe`. Con esas DLL a mano, el botón no sale.
 
 ## Primer arranque
 

@@ -53,6 +53,7 @@ docs/                 documentación
 | `mp4` | Codificador H.264 (respaldo MPEG-4) con tiempos variables compartidos por ambas pistas |
 | `decode` | Decodificación FFmpeg (D3D11VA en Windows y VideoToolbox en Mac, con fallback a software), escalado y remux a MP4 |
 | `detect`, `detect/manifest`, `detect/modes` | Detección ONNX Runtime, catálogo de modelos, modos de visión |
+| `detect/gpu` | Solo Windows: descarga de PyPI el ONNX Runtime con DirectML, comprueba su SHA-256 y lo prueba en otro proceso (`--try-gpu`) antes de usarlo. Va en la carpeta `directml` de los datos; sin el archivo `ready` no cuenta. |
 | `detect/library`, `detect/library/weights` | Biblioteca local de modelos. Descarga desde Hugging Face y desde GitHub para las conversiones de MegaDetector V6 MIT y RF-DETR Medium que publica Cometa. Comprueba el tamaño y el SHA-256. |
 | `encounters`, `sightings` | Confirmación de avistamientos (3 de 5) y guardado de foto + JSON |
 | `forest` | Análisis forestal offline (subcomando `cometa forest`) |
