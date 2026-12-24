@@ -609,20 +609,18 @@ fn run_event_loop(
 pub fn running_gamepad_hogs() -> Vec<String> {
     #[cfg(windows)]
     {
-        match crate::proc::command("tasklist")
-            .args(["/FO", "CSV", "/NH"])
-            .output()
-        {
-            Ok(o) if o.status.success() => {
-                let text = String::from_utf8_lossy(&o.stdout).to_lowercase();
-                if text.contains("\"steam.exe\"") {
-                    vec!["Steam".to_string()]
-                } else {
-                    Vec::new()
-                }
-            }
-            _ => Vec::new(),
-        }
+        // Asking Windows takes a few milliseconds; `tasklist` was a new program every 5 s.
+        let mut system = sysinfo::System::new();
+        system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::All,
+            true,
+            sysinfo::ProcessRefreshKind::nothing(),
+        );
+        let steam = system
+            .processes()
+            .values()
+            .any(|p| p.name().eq_ignore_ascii_case("steam.exe"));
+        steam.then(|| "Steam".to_string()).into_iter().collect()
     }
     #[cfg(not(windows))]
     {
