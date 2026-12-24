@@ -21,7 +21,7 @@ oem_cp = "0.1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "sync"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-ort = { version = "2.0.0-rc.15", default-features = false, features = ["load-dynamic", "ndarray", "directml"] }
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["load-dynamic", "ndarray", "directml", "coreml"] }
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
 rfd = "0.15"
 ab_glyph = "0.2"

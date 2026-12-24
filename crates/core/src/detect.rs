@@ -1,9 +1,9 @@
 //! Detección de fauna en vivo (solo informativa: nunca toca el vuelo ni el hilo de la UI).
 //!
 //! Port de `ally_neo/detect.py` (Cometa 1.7.2). El modelo (YOLO26m afinado en BAMBI,
-//! ONNX fp16, 1 clase) corre con ONNX Runtime vía `ort` (DirectML en Windows, CPU si no).
+//! ONNX fp16, 1 clase) corre con ONNX Runtime vía `ort` (DirectML en Windows, CoreML en Mac, CPU si no).
 //! Un hilo propio lee el último frame completo a 12 Hz y publica (cajas, instante, fps).
-//! Cualquier fallo (sin DLL, sin modelo, error de DirectML) deja la detección «no disponible».
+//! Cualquier fallo (sin DLL, sin modelo, error del motor) deja la detección «no disponible».
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -621,7 +621,7 @@ impl RfHealth {
     }
 }
 
-/// Detector ONNX: carga perezosa, DirectML con degradación a CPU (como el original).
+/// Detector ONNX: carga perezosa, DirectML o CoreML con degradación a CPU (como el original).
 pub struct OnnxDetector {
     pub path: PathBuf,
     output: Output,
@@ -732,13 +732,28 @@ impl OnnxDetector {
         true
     }
 
+    /// The engine to try before the processor.
+    fn accelerator(&self) -> Option<&'static str> {
+        const COREML: &str = "CoreMLExecutionProvider";
+        if cfg!(windows) {
+            return (self.rf_plan() != RfPlan::Cpu).then_some("DmlExecutionProvider");
+        }
+        // CoreML takes half a minute to open RF-DETR and cannot open DeepForest. A model
+        // that opened and then failed on an image is loaded again on the processor.
+        (cfg!(target_os = "macos")
+            && self.rf.is_none()
+            && self.output != Output::DeepForest
+            && *crate::sync::lock(&self.provider) != COREML)
+            .then_some(COREML)
+    }
+
     fn open_session(
         &self,
         env: &ort::environment::Environment,
-        directml: bool,
+        accelerated: bool,
     ) -> Result<ort::session::Session, String> {
         let builder = ort::session::Session::builder(env).map_err(|e| e.to_string())?;
-        let mut builder = if directml {
+        let mut builder = if accelerated && cfg!(windows) {
             let builder = if self.rf_plan() == RfPlan::Unfused {
                 builder
                     .with_config_entry("ep.dml.disable_graph_fusion", "1")
@@ -768,11 +783,24 @@ impl OnnxDetector {
             } else {
                 2
             };
-            builder
+            let builder = builder
                 .with_intra_threads(threads)
                 .map_err(|e| e.to_string())?
                 .with_intra_op_spinning(false)
-                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            if accelerated {
+                use ort::ep::coreml::{ComputeUnits, ModelFormat};
+                // Not the neural engine: it is as fast, but it rounds more and loses boxes
+                // that the processor and the graphics card see.
+                let gpu = ort::ep::CoreML::default()
+                    .with_model_format(ModelFormat::MLProgram)
+                    .with_compute_units(ComputeUnits::CPUAndGPU);
+                builder
+                    .with_execution_providers([gpu.build().error_on_failure()])
+                    .map_err(|e| e.to_string())?
+            } else {
+                builder
+            }
         };
         // Two sessions compiling at once on the same iGPU (preload + trial) double the
         // memory spike next to a live Run(): one at a time, like inference.
@@ -783,7 +811,7 @@ impl OnnxDetector {
     }
 
     /// A failed Run (GPU memory, lost device) marks the session for reload: the next
-    /// load() opens it again, trying DirectML and then the CPU.
+    /// load() opens it again, trying the accelerator and then the CPU.
     fn run_failed(&self, e: impl std::fmt::Display) -> String {
         self.loaded.store(false, Ordering::Relaxed);
         let msg = e.to_string();
@@ -805,8 +833,8 @@ impl OnnxDetector {
         *crate::sync::lock(&self.sess) = None;
         // ONNX Runtime por carga dinámica: la DLL va junto al .exe (o ORT_DYLIB_PATH).
         let env = ort_env()?;
-        let warmup = |dml: bool| -> Result<ort::session::Session, String> {
-            let mut session = self.open_session(&env, dml)?;
+        let warmup = |accelerated: bool| -> Result<ort::session::Session, String> {
+            let mut session = self.open_session(&env, accelerated)?;
             let side = self.imgsz as usize;
             let blank = ort::value::Tensor::from_array((
                 [1usize, 3, side, side],
@@ -820,7 +848,7 @@ impl OnnxDetector {
                     .run(ort::inputs![blank.view()])
                     .map_err(|e| e.to_string())?;
                 // Ignore shader compilation, time in the queue and decoding.
-                if dml && i > 0 && self.rf_late(start.elapsed()) {
+                if accelerated && i > 0 && self.rf_late(start.elapsed()) {
                     return Err("RF-DETR exceeded the frame deadline".into());
                 }
                 if self.output == Output::DeepForest {
@@ -845,11 +873,14 @@ impl OnnxDetector {
         };
         let (sess, provider) = loop {
             let plan = self.rf_plan();
-            if cfg!(windows) && plan != RfPlan::Cpu {
+            if let Some(name) = self.accelerator() {
                 match warmup(true) {
-                    Ok(s) => break (s, "DmlExecutionProvider"),
+                    Ok(s) => break (s, name),
                     Err(_) if self.rf_plan() != plan => continue,
-                    Err(e) => crate::logbuf::warn("detect", &format!("directml_failed err={e}")),
+                    Err(e) => crate::logbuf::warn(
+                        "detect",
+                        &format!("accelerator_failed name={name} err={e}"),
+                    ),
                 }
             }
             break (warmup(false)?, "CPUExecutionProvider");
@@ -1986,6 +2017,31 @@ mod tests {
             assert!(!health.observe(slow));
         }
         assert_eq!(health.plan, RfPlan::Cpu);
+    }
+
+    #[test]
+    fn the_engine_is_chosen_by_model() {
+        const COREML: &str = "CoreMLExecutionProvider";
+        let open = |id| {
+            let models = manifest::builtin_manifest().models;
+            let spec = models.into_iter().find(|m| m.id == id).unwrap();
+            OnnxDetector::from_spec(&spec, "model.onnx".into())
+        };
+        let engine = |on_mac: Option<&'static str>| {
+            if cfg!(windows) {
+                Some("DmlExecutionProvider")
+            } else {
+                on_mac.filter(|_| cfg!(target_os = "macos"))
+            }
+        };
+        let yolo = open("yolo26n-coco");
+        assert_eq!(yolo.accelerator(), engine(Some(COREML)));
+        for id in ["rfdetr-medium", "forest-crowns"] {
+            assert_eq!(open(id).accelerator(), engine(None), "{id}");
+        }
+        // It opened on CoreML and then failed on an image.
+        *crate::sync::lock(&yolo.provider) = COREML.into();
+        assert_eq!(yolo.accelerator(), engine(None));
     }
 
     #[test]

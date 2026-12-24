@@ -116,7 +116,7 @@ En el simulador, abre la **Pausa** (**Esc**) y pulsa **Ejemplos de visión**. Ha
 | Modelos | `models/` junto al ejecutable; en la app de macOS, en la carpeta de datos de Cometa. Se cambia con `COMETA_MODELS_DIR` |
 | ONNX Runtime | Incluido en la instalación. Se puede indicar otro con `ORT_DYLIB_PATH` |
 
-En Windows el motor intenta usar la GPU (DirectML) y, si no puede, la CPU. La ficha y **Modelos en uso** dicen cuál está usando. El [formato del modelo y del manifiesto](MODELO-REGISTRO.md#añade-tu-modelo) está en el registro.
+El motor intenta usar la GPU, con DirectML en Windows y CoreML en Mac, y, si no puede, la CPU. La ficha y **Modelos en uso** dicen cuál está usando. El [formato del modelo y del manifiesto](MODELO-REGISTRO.md#añade-tu-modelo) está en el registro.
 
 ## English: quick start
 
