@@ -743,7 +743,6 @@ dependencies = [
 name = "cometa-core"
 version = "2.0.0"
 dependencies = [
- "ab_glyph",
  "ai",
  "btleplug",
  "bytes",
@@ -754,7 +753,6 @@ dependencies = [
  "flate2",
  "fs2",
  "futures",
- "futures-core",
  "gilrs",
  "hidapi",
  "image",

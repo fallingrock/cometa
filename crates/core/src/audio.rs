@@ -54,20 +54,6 @@ impl AlertCue {
             Self::Traffic => &[(987.77, 70), (0.0, 50), (987.77, 70)],
         }
     }
-
-    pub fn filename(self) -> &'static str {
-        match self {
-            Self::Takeoff => "cometa-takeoff.wav",
-            Self::Landing => "cometa-landing.wav",
-            Self::Fauna => "cometa-fauna.wav",
-            Self::LowBattery => "cometa-lowbatt.wav",
-            Self::LinkLost => "cometa-linklost.wav",
-            Self::LinkPoor => "cometa-linkpoor.wav",
-            Self::VideoPoor => "cometa-videopoor.wav",
-            Self::Terrain => "cometa-terrain.wav",
-            Self::Traffic => "cometa-traffic.wav",
-        }
-    }
 }
 
 /// Sintetiza el WAV PCM 16-bit mono (22 050 Hz) de un aviso con volumen `0.0..=1.0`.
@@ -144,11 +130,6 @@ pub fn dispatch(cue: AlertCue, volume: f32) -> Dispatch {
         Ok(_) => Dispatch::Submitted(result),
         Err(_) => Dispatch::Failed,
     }
-}
-
-/// Reproduce un aviso sin bloquear la UI. Silencioso en tests o si `COMETA_NO_AUDIO=1`.
-pub fn play(cue: AlertCue, volume: f32) {
-    let _ = dispatch(cue, volume);
 }
 
 #[cfg(windows)]
