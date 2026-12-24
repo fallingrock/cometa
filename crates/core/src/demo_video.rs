@@ -229,7 +229,7 @@ mod engine {
                     .position
                     .store((pts.max(0.0) * 1000.0) as u64, Ordering::Relaxed);
                 *crate::sync::lock(&worker.frame_slot) = Some(crate::video::RgbFrame {
-                    rgb: data,
+                    rgb: data.into(),
                     width: rgb.width(),
                     height: rgb.height(),
                 });
@@ -254,7 +254,7 @@ mod engine {
                 }
             }
             *crate::sync::lock(&worker.frame_slot) = Some(crate::video::RgbFrame {
-                rgb,
+                rgb: rgb.into(),
                 width: w,
                 height: h,
             });

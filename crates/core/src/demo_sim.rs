@@ -1619,7 +1619,7 @@ pub fn render(p: &Pose, w: u32, h: u32, photo: Option<&Photo>, world: Option<&Wo
     let photo = photo.and_then(|ph| ph.around(p.home));
     let Some(mut px) = Pixmap::new(w, h) else {
         return RgbFrame {
-            rgb: vec![0; (w * h * 3) as usize],
+            rgb: vec![0; (w * h * 3) as usize].into(),
             width: w,
             height: h,
         };
@@ -1654,9 +1654,9 @@ pub fn render(p: &Pose, w: u32, h: u32, photo: Option<&Photo>, world: Option<&Wo
         .0
         .iter()
         .flat_map(|c| [c[0], c[1], c[2]])
-        .collect();
+        .collect::<Vec<_>>();
     RgbFrame {
-        rgb,
+        rgb: rgb.into(),
         width: w,
         height: h,
     }

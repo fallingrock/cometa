@@ -4535,8 +4535,7 @@ impl CometaApp {
             *lock(&self.detect_frame) = None;
             self.reset_detection_tracking();
         }
-        self.stream
-            .submit_rgb(&frame.rgb, frame.width, frame.height);
+        self.stream.submit(&frame);
         self.last_rgb = Some(frame);
         let reading = crate::record::frame_reading(self, now);
         self.frame_position = reading.and_then(|r| r.sample.gps).map(|[a, b]| (a, b));
@@ -5290,7 +5289,7 @@ impl CometaApp {
             .unwrap_or_default();
         let pos = self.frame_position;
         store.save_with_model(
-            frame.rgb.clone(),
+            frame.rgb.to_vec(),
             frame.width,
             frame.height,
             boxes,
@@ -5641,7 +5640,7 @@ pub(crate) mod interaction {
 
     fn show_camera_frame(app: &mut CometaApp, value: u8) {
         *lock(&app.video_worker().unwrap().frame_slot) = Some(RgbFrame {
-            rgb: vec![value; 16 * 12 * 3],
+            rgb: vec![value; 16 * 12 * 3].into(),
             width: 16,
             height: 12,
         });
@@ -5656,7 +5655,7 @@ pub(crate) mod interaction {
         assert!(cometa_core::detect::latest_frame(&slot).is_none());
         app.publish_rgb(
             RgbFrame {
-                rgb: vec![9; 16 * 12 * 3],
+                rgb: vec![9; 16 * 12 * 3].into(),
                 width: 16,
                 height: 12,
             },
@@ -5680,7 +5679,7 @@ pub(crate) mod interaction {
         osd.lon = -23.;
         osd.height_m = 4.;
         let frame = |value| RgbFrame {
-            rgb: vec![value; 16 * 12 * 3],
+            rgb: vec![value; 16 * 12 * 3].into(),
             width: 16,
             height: 12,
         };
@@ -5902,7 +5901,7 @@ pub(crate) mod interaction {
                 Some(RgbFrame {
                     width: 320,
                     height: 180,
-                    rgb: vec![es[0]; 320 * 180 * 3],
+                    rgb: vec![es[0]; 320 * 180 * 3].into(),
                 })
             }
             fn last_full_frame(&mut self) -> Option<RgbFrame> {
@@ -6075,7 +6074,7 @@ pub(crate) mod interaction {
                 RgbFrame {
                     width: 320,
                     height: 180,
-                    rgb: vec![intensity; 320 * 180 * 3],
+                    rgb: vec![intensity; 320 * 180 * 3].into(),
                 },
                 received,
             );

@@ -338,7 +338,9 @@ fn render_in(m: &Mission, cache: &Path, code: &str) -> Vec<u8> {
     for (i, f) in m.photos.iter().take(3).enumerate() {
         let x = LEFT + i as f64 * 174.;
         if let Ok(image) = crate::models::open_image(&f.path) {
-            if let Some(rgb) = image::RgbImage::from_raw(image.width, image.height, image.rgb) {
+            if let Some(rgb) =
+                image::RgbImage::from_raw(image.width, image.height, image.rgb.into_vec())
+            {
                 let thumb = image::DynamicImage::ImageRgb8(rgb).resize_to_fill(
                     400,
                     225,

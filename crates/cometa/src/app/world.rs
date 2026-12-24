@@ -116,7 +116,8 @@ fn rgb(rgba: &[u8]) -> RgbFrame {
             .0
             .iter()
             .flat_map(|[r, g, b, _]| [*r, *g, *b])
-            .collect(),
+            .collect::<Vec<_>>()
+            .into(),
         width: FPV_SIZE.0,
         height: FPV_SIZE.1,
     }

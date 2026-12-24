@@ -237,9 +237,9 @@ impl Stream {
         Ok(())
     }
 
-    pub fn submit_rgb(&mut self, rgb: &[u8], width: u32, height: u32) {
+    pub fn submit(&mut self, frame: &cometa_core::video::RgbFrame) {
         if let Some(emit) = &self.emit {
-            emit.push_rgb(rgb, width, height);
+            emit.push_rgb(&frame.rgb, frame.width, frame.height);
         }
     }
 
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(err, Err("needs_consent"));
         assert!(stream.emit_phase().is_none());
         assert!(!stream.live());
-        stream.submit_rgb(&[], 0, 0);
+        stream.submit(&cometa_core::demo::gradient_frame(2, 2));
     }
 
     #[test]
@@ -497,7 +497,7 @@ mod tests {
     fn a_picture_of_odd_size_reaches_the_publisher() {
         let mut stream = Stream::default();
         stream.arm_loopback(true, 65000, "live", "testkey").unwrap();
-        stream.submit_rgb(&vec![0; 1172 * 733 * 3], 1172, 733);
+        stream.submit(&cometa_core::demo::gradient_frame(1172, 733));
         assert_eq!(stream.emit_metrics().unwrap().dropped_invalid, 0);
     }
 }

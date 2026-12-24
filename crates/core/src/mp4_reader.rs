@@ -3,17 +3,18 @@
 //! con la feature `ffmpeg` decodifica fotogramas RGB al instante pedido.
 
 use crate::replay::{load_csv, ReplayData, ReplaySample};
+use crate::video::Pixels;
 use std::path::{Path, PathBuf};
 
 /// Bound the timestamps and metadata kept for one selected recording.
 pub const MAX_TIMELINE_ROWS: usize = 500_000;
 
-/// Fotograma RGB decodificado.
+/// Fotograma decodificado.
 #[derive(Debug, Clone)]
 pub struct VideoFrame {
     pub width: u32,
     pub height: u32,
-    pub rgb: Vec<u8>,
+    pub rgb: Pixels,
     pub time_s: f64,
 }
 
@@ -103,7 +104,7 @@ mod tests {
         let frame = VideoFrame {
             width: 2,
             height: 1,
-            rgb: vec![1, 2, 3, 4, 5, 6],
+            rgb: vec![1, 2, 3, 4, 5, 6].into(),
             time_s: 0.5,
         };
         let pixels = frame.rgb.as_ptr();

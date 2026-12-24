@@ -269,6 +269,10 @@ pub fn video_target_size(w: u32, h: u32, cw: u32, ch: u32, fill: bool) -> Option
     };
     // The page scales up on the graphics card. More pixels would only travel.
     let scale = scale.min(1.0);
+    // And it shrinks them too: up to half, one pixel out of four never blurs nor jags.
+    if scale >= 0.5 && w <= 1920 && h <= 1080 {
+        return None;
+    }
     let tw = ((w as f64 * scale).round() as u32).max(1);
     let th = ((h as f64 * scale).round() as u32).max(1);
     if tw.abs_diff(w) <= 2 && th.abs_diff(h) <= 2 {
@@ -612,15 +616,22 @@ mod tests {
     fn video_target_fits_and_never_enlarges() {
         // Ampliar es cosa de la página.
         assert_eq!(video_target_size(640, 360, 2000, 1000, false), None);
-        // Frame grande a ventana pequeña: reduce manteniendo aspecto.
+        // Reducir hasta la mitad, también.
+        assert_eq!(video_target_size(1920, 1080, 960, 540, false), None);
+        // Más pequeña: reduce manteniendo aspecto.
         assert_eq!(
-            video_target_size(1920, 1080, 960, 540, false),
-            Some((960, 540))
+            video_target_size(1920, 1080, 640, 360, false),
+            Some((640, 360))
         );
         // Fill recorta: usa el mayor factor.
         assert_eq!(
-            video_target_size(1920, 1080, 960, 720, true),
-            Some((1280, 720))
+            video_target_size(1920, 1080, 640, 480, true),
+            Some((853, 480))
+        );
+        // Por encima de 1080p la página recibe una reducción.
+        assert_eq!(
+            video_target_size(3840, 2160, 1920, 1080, false),
+            Some((1920, 1080))
         );
         // Mismo tamaño (±2): no se pide escalado.
         assert_eq!(video_target_size(1920, 1080, 1920, 1080, false), None);

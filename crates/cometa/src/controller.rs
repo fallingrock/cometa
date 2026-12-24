@@ -1611,7 +1611,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("foto.png");
         let frame = RgbFrame {
-            rgb: vec![10u8, 20, 30, 40, 50, 60, 70, 80, 90, 1, 2, 3],
+            rgb: vec![10u8, 20, 30, 40, 50, 60, 70, 80, 90, 1, 2, 3].into(),
             width: 2,
             height: 2,
         };
@@ -1629,7 +1629,7 @@ mod tests {
         let path = dir.join("foto.png");
         // 2x2 needs 12 bytes: must be an error, not a panic that kills the thread.
         let frame = RgbFrame {
-            rgb: vec![1, 2, 3],
+            rgb: vec![1, 2, 3].into(),
             width: 2,
             height: 2,
         };
@@ -1638,7 +1638,7 @@ mod tests {
         let blocked = dir.join("bloqueada.png");
         std::fs::create_dir(&blocked).unwrap();
         let good = RgbFrame {
-            rgb: vec![9; 12],
+            rgb: vec![9; 12].into(),
             width: 2,
             height: 2,
         };

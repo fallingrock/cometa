@@ -90,7 +90,7 @@ pub fn gradient_frame(w: u32, h: u32) -> RgbFrame {
         }
     }
     RgbFrame {
-        rgb,
+        rgb: rgb.into(),
         width: w,
         height: h,
     }

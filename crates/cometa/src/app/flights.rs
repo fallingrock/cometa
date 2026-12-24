@@ -98,7 +98,7 @@ fn json_loan(value: &impl serde::Serialize) -> Option<Loan> {
 fn picture(path: &Path, thumb: bool) -> Option<Vec<u8>> {
     check_path(path, false).ok()?;
     let frame = crate::models::open_image(path).ok()?;
-    let image = image::RgbImage::from_raw(frame.width, frame.height, frame.rgb)?;
+    let image = image::RgbImage::from_raw(frame.width, frame.height, frame.rgb.into_vec())?;
     let image = image::DynamicImage::ImageRgb8(image);
     let image = if thumb {
         image.resize_to_fill(320, 180, image::imageops::FilterType::Triangle)

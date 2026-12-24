@@ -896,7 +896,7 @@ mod engine {
         let mut rgb = ffmpeg::frame::Video::empty();
         scaler.as_mut()?.run(frame, &mut rgb).ok()?;
         Some(crate::video::RgbFrame {
-            rgb: crate::video::packed_rgb(&rgb)?,
+            rgb: crate::video::packed_rgb(&rgb)?.into(),
             width: w,
             height: h,
         })

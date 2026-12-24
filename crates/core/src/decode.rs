@@ -6,9 +6,10 @@
 //!   - Los chunks del reensamblador son unidades de acceso completas (con AUD): se
 //!     envían como un packet y se drena receive_frame (FFmpeg trocea los NAL internamente;
 //!     ffmpeg-next 9 no expone av_parser, y el chunk ya viene alineado a frame).
-//!   - Se decodifica TODO (la cadena de referencias lo exige) y solo se convierte el
-//!     frame más reciente a RGB24; el nativo se guarda para la foto bajo demanda.
-//!   - YUV→RGB24 + escalado en una pasada de swscale. Sin matriz VUI (unspecified) y
+//!   - Se decodifica TODO (la cadena de referencias lo exige) y solo sale el frame más
+//!     reciente, con sus planos; el nativo se guarda para la foto bajo demanda.
+//!   - YUV→RGB24 solo cuando alguien lee los píxeles o hay que reducir: entonces, con el
+//!     escalado en la misma pasada de swscale. Sin matriz VUI (unspecified) y
 //!     HD (>=1280 o >576): BT.709; si el stream la declara, se respeta.
 //!   - Escalado normal: BICUBIC | FULL_CHR_H_INT | ACCURATE_RND; rápido: FAST_BILINEAR.
 //!   - remux_to_mp4: copia el .hevc crudo a .mp4 sin recodificar, pts sintéticos a
@@ -22,6 +23,7 @@ use std::sync::{atomic::Ordering, Arc};
 use crate::video::strip_hevc_sei;
 #[cfg(feature = "ffmpeg")]
 use crate::video::Decoder;
+use crate::video::Planes;
 #[cfg(feature = "ffmpeg")]
 use crate::video::RgbFrame;
 #[cfg(feature = "ffmpeg")]
@@ -105,7 +107,7 @@ impl HwDecode {
 
 /// Clave del cache de scaler: dimensiones/formato de origen, destino, rápido, matriz y rango.
 #[cfg(feature = "ffmpeg")]
-type ScalerKey = (u32, u32, i32, u32, u32, bool, i32, i32);
+type ScalerKey = (u32, u32, i32, u32, u32, bool, i32, bool);
 
 /// El scaler de swscale contiene un puntero crudo (no Send por defecto). Solo lo usa
 /// el hilo de decode, que lo crea y lo consume: enviarlo entre hilos es seguro.
@@ -271,7 +273,7 @@ impl HevcDecoder {
         }
     }
 
-    /// Ruta elegida. VideoStats::hw_mode confirma la última salida RGB.
+    /// Ruta elegida. VideoStats::hw_mode confirma la última imagen entregada.
     pub fn hw(&self) -> HwDecode {
         self.hw
     }
@@ -504,8 +506,9 @@ impl HevcDecoder {
         Ok(true)
     }
 
-    /// YUV→RGB24 (+escalado) en una pasada de swscale, con la matriz del stream o
-    /// BT.709 en HD sin especificar (convención de mpv/navegadores, como el original).
+    /// The planes as they are at the native size, and otherwise RGB24 scaled in one pass
+    /// of swscale. The matrix is that of the stream, or BT.709 when HD does not say
+    /// (convención de mpv/navegadores, como el original).
     fn convert(
         &mut self,
         frame: &ffmpeg::frame::Video,
@@ -516,108 +519,162 @@ impl HevcDecoder {
         if dw == 0 || dh == 0 || sw == 0 || sh == 0 {
             return None;
         }
-        let cs = frame.color_space();
-        let hd = sw >= 1280 || sh > 576;
-        let cs_override: i32 = if cs == ffmpeg::color::Space::Unspecified {
-            if hd {
-                1 // AVCOL_SPC_BT709
-            } else {
-                -1 // default de swscale (BT.601), como PyAV sin src_colorspace
-            }
+        let matrix = match frame.color_space() {
+            ffmpeg::color::Space::Unspecified if sw >= 1280 || sh > 576 => 1, // BT.709
+            ffmpeg::color::Space::Unspecified => 5, // BT.601, como PyAV sin src_colorspace
+            known => ffmpeg::ffi::AVColorSpace::from(known) as i32,
+        };
+        let full_range = frame.color_range() == ffmpeg::color::Range::JPEG;
+        let planes = ((dw, dh) == (sw, sh)).then(|| Planes::of(frame, matrix, full_range));
+        let rgb = if let Some(planes) = planes.flatten() {
+            planes.into()
         } else {
-            let raw: ffmpeg::ffi::AVColorSpace = cs.into();
-            raw as i32
+            to_rgb24(&mut self.scaler, frame, (dw, dh, fast), matrix, full_range)
+                .map_err(|e| {
+                    self.record_error(&format!("swscale: {e}"));
+                    // Un cambio de geometría invalida el cache: reintentar en el próximo frame.
+                    self.scaler = None;
+                })
+                .ok()?
+                .into()
         };
-        let src_range: i32 = if frame.color_range() == ffmpeg::color::Range::JPEG {
-            1
-        } else {
-            0
-        };
-        // La GPU entrega NV12 y, en x86, la conversión directa solo existe desde planos.
-        let planes;
-        let frame = if frame.format() == ffmpeg::format::Pixel::NV12 && (dw, dh) == (sw, sh) {
-            planes = to_planes(frame)
-                .map_err(|e| self.record_error(&format!("swscale: {e:?}")))
-                .ok()?;
-            &planes
-        } else {
-            frame
-        };
-        let fmt: ffmpeg::ffi::AVPixelFormat = frame.format().into();
-        let key: ScalerKey = (sw, sh, fmt as i32, dw, dh, fast, cs_override, src_range);
-        let need_new = match &self.scaler {
-            Some((k, _)) => *k != key,
-            None => true,
-        };
-        if need_new {
-            use ffmpeg::software::scaling::{flag::Flags, Context};
-            let flags = if fast {
-                Flags::FAST_BILINEAR
-            } else if (dw, dh) == (sw, sh) {
-                // Sin escalar hay una conversión directa, 40 veces más rápida y a 49 dB de
-                // la exacta. ACCURATE_RND la desactiva.
-                Flags::BICUBIC | Flags::FULL_CHR_H_INT
-            } else {
-                // Sin FULL_CHR_H_INT|ACCURATE_RND, al reducir ~0,5x swscale oscurece
-                // ~2 niveles y emborrona la croma (verificado en el original).
-                Flags::BICUBIC | Flags::FULL_CHR_H_INT | Flags::ACCURATE_RND
-            };
-            let scaler = Context::get(
-                frame.format(),
-                sw,
-                sh,
-                ffmpeg::format::Pixel::RGB24,
-                dw,
-                dh,
-                flags,
-            )
-            .map_err(|e| format!("scaler: {e:?}"))
-            .ok()?;
-            if cs_override >= 0 || src_range != 0 {
-                unsafe {
-                    let sws = scaler.as_ptr() as *mut ffmpeg::ffi::SwsContext;
-                    let cs_coeff = if cs_override >= 0 { cs_override } else { 5 };
-                    let inv = ffmpeg::ffi::sws_getCoefficients(cs_coeff);
-                    let dst = ffmpeg::ffi::sws_getCoefficients(5); // SWS_CS_DEFAULT (salida RGB full range)
-                    ffmpeg::ffi::sws_setColorspaceDetails(
-                        sws,
-                        inv,
-                        src_range,
-                        dst,
-                        1,
-                        0,
-                        1 << 16,
-                        1 << 16,
-                    );
-                }
-            }
-            self.scaler = Some((key, SendScaler(scaler)));
-        }
-        let (_, SendScaler(scaler)) = self.scaler.as_mut().unwrap();
-        let mut out = ffmpeg::frame::Video::empty();
-        if let Err(e) = scaler.run(frame, &mut out) {
-            self.record_error(&format!("swscale: {e:?}"));
-            // Un cambio de geometría invalida el cache: reintentar en el próximo frame.
-            self.scaler = None;
-            return None;
-        }
-        let stride = out.stride(0);
-        let data = out.data(0);
-        let row = (dw * 3) as usize;
-        let mut rgb = Vec::with_capacity(row * dh as usize);
-        for y in 0..dh as usize {
-            let start = y * stride;
-            if start + row > data.len() {
-                self.record_error("swscale: plano RGB corto");
-                return None;
-            }
-            rgb.extend_from_slice(&data[start..start + row]);
-        }
         Some(RgbFrame {
             rgb,
             width: dw,
             height: dh,
         })
+    }
+}
+
+#[cfg(feature = "ffmpeg")]
+fn to_rgb24(
+    cache: &mut Option<(ScalerKey, SendScaler)>,
+    frame: &ffmpeg::frame::Video,
+    (dw, dh, fast): (u32, u32, bool),
+    matrix: i32,
+    full_range: bool,
+) -> Result<Vec<u8>, String> {
+    use ffmpeg::software::scaling::{flag::Flags, Context};
+    let (sw, sh) = (frame.width(), frame.height());
+    let fmt: ffmpeg::ffi::AVPixelFormat = frame.format().into();
+    let key: ScalerKey = (sw, sh, fmt as i32, dw, dh, fast, matrix, full_range);
+    if cache.as_ref().is_none_or(|(k, _)| *k != key) {
+        let flags = if fast {
+            Flags::FAST_BILINEAR
+        } else if (dw, dh) == (sw, sh) {
+            // Sin escalar hay una conversión directa, 40 veces más rápida y a 49 dB de
+            // la exacta. ACCURATE_RND la desactiva.
+            Flags::BICUBIC | Flags::FULL_CHR_H_INT
+        } else {
+            // Sin FULL_CHR_H_INT|ACCURATE_RND, al reducir ~0,5x swscale oscurece
+            // ~2 niveles y emborrona la croma (verificado en el original).
+            Flags::BICUBIC | Flags::FULL_CHR_H_INT | Flags::ACCURATE_RND
+        };
+        let rgb = ffmpeg::format::Pixel::RGB24;
+        let mut scaler =
+            Context::get(frame.format(), sw, sh, rgb, dw, dh, flags).map_err(|e| e.to_string())?;
+        // SAFETY: the new context has no other owner, and both tables are static.
+        unsafe {
+            ffmpeg::ffi::sws_setColorspaceDetails(
+                scaler.as_mut_ptr(),
+                ffmpeg::ffi::sws_getCoefficients(matrix),
+                i32::from(full_range),
+                ffmpeg::ffi::sws_getCoefficients(5), // SWS_CS_DEFAULT (salida RGB full range)
+                1,
+                0,
+                1 << 16,
+                1 << 16,
+            );
+        }
+        *cache = Some((key, SendScaler(scaler)));
+    }
+    let (_, SendScaler(scaler)) = cache.as_mut().ok_or("scaler")?;
+    let mut out = ffmpeg::frame::Video::empty();
+    scaler.run(frame, &mut out).map_err(|e| e.to_string())?;
+    crate::video::packed_rgb(&out).ok_or_else(|| "plano RGB corto".into())
+}
+
+#[cfg(feature = "ffmpeg")]
+impl Planes {
+    /// `None` when the page could not paint them: other layouts and matrices, or odd sizes.
+    pub(crate) fn of(frame: &ffmpeg::frame::Video, matrix: i32, full_range: bool) -> Option<Self> {
+        use ffmpeg::format::Pixel;
+        let (w, h) = (frame.width() as usize, frame.height() as usize);
+        let split = matches!(frame.format(), Pixel::YUV420P | Pixel::YUVJ420P);
+        if !(split || frame.format() == Pixel::NV12) || (w | h) % 2 != 0 {
+            return None;
+        }
+        let matrix = u8::try_from(matrix)
+            .ok()
+            .filter(|m| [1, 5, 6, 9].contains(m))?;
+        let rows = |plane: usize| frame.data(plane).chunks_exact(frame.stride(plane));
+        let mut bytes = Vec::with_capacity(w * h * 3 / 2);
+        for row in rows(0).take(h) {
+            bytes.extend_from_slice(row.get(..w)?);
+        }
+        if split {
+            for (u, v) in rows(1).zip(rows(2)).take(h / 2) {
+                let from = bytes.len();
+                bytes.resize(from + w, 0);
+                let pairs = u.get(..w / 2)?.iter().zip(v.get(..w / 2)?);
+                for (pair, (u, v)) in bytes[from..].as_chunks_mut().0.iter_mut().zip(pairs) {
+                    *pair = [*u, *v];
+                }
+            }
+        } else {
+            for row in rows(1).take(h / 2) {
+                bytes.extend_from_slice(row.get(..w)?);
+            }
+        }
+        (bytes.len() == w * h * 3 / 2).then_some(Self {
+            bytes,
+            width: frame.width(),
+            height: frame.height(),
+            matrix,
+            full_range,
+        })
+    }
+}
+
+impl Planes {
+    /// Empty if it cannot be: whoever reads pixels already checks how many there are.
+    pub(crate) fn to_rgb(&self) -> Vec<u8> {
+        #[cfg(feature = "ffmpeg")]
+        {
+            // Swscale converts directly from three planes, not from NV12.
+            let format = ffmpeg::format::Pixel::YUV420P;
+            let mut frame = ffmpeg::frame::Video::new(format, self.width, self.height);
+            let (w, h) = (self.width as usize, self.height as usize);
+            let (luma, chroma) = self.bytes.split_at(w * h);
+            let pitch = frame.stride(0);
+            for (to, from) in frame.data_mut(0).chunks_mut(pitch).zip(luma.chunks(w)) {
+                to[..w].copy_from_slice(from);
+            }
+            for plane in [1, 2] {
+                let pitch = frame.stride(plane);
+                for (to, from) in frame
+                    .data_mut(plane)
+                    .chunks_mut(pitch)
+                    .zip(chroma.chunks(w))
+                {
+                    for (to, pair) in to.iter_mut().zip(from.as_chunks::<2>().0) {
+                        *to = pair[plane - 1];
+                    }
+                }
+            }
+            let native = (self.width, self.height, false);
+            to_rgb24(
+                &mut None,
+                &frame,
+                native,
+                self.matrix.into(),
+                self.full_range,
+            )
+            .inspect_err(|e| eprintln!("[video] swscale: {e}"))
+            .unwrap_or_default()
+        }
+        #[cfg(not(feature = "ffmpeg"))]
+        Vec::new()
     }
 }
 
@@ -728,7 +785,7 @@ impl Decoder for HevcDecoder {
         self.decoder.as_ref()?;
         let rgb = rgb?;
         // A configured device is not proof of hardware decoding. Report the
-        // path only once a transferred image has reached usable RGB.
+        // path only once a transferred image has come out.
         if last_on_gpu {
             stats.frames_gpu.fetch_add(1, Ordering::Relaxed);
         }
@@ -748,15 +805,6 @@ impl Decoder for HevcDecoder {
 
 /// FFmpeg reopens the staging file by name. Never use the final MP4 as
 /// a reservation or reuse a partial recording from an earlier process.
-#[cfg(feature = "ffmpeg")]
-fn to_planes(nv12: &ffmpeg::frame::Video) -> Result<ffmpeg::frame::Video, ffmpeg::Error> {
-    use ffmpeg::software::scaling::{flag::Flags, Context};
-    let (w, h, planar) = (nv12.width(), nv12.height(), ffmpeg::format::Pixel::YUV420P);
-    let mut out = ffmpeg::frame::Video::empty();
-    Context::get(nv12.format(), w, h, planar, w, h, Flags::POINT)?.run(nv12, &mut out)?;
-    Ok(out)
-}
-
 #[cfg(feature = "ffmpeg")]
 fn stage_remux(
     dst: PathBuf,
@@ -884,44 +932,29 @@ fn remux(src: &Path, dst: PathBuf, fps: u32) -> Result<PathBuf, String> {
     }
 }
 
-/// Selftest: coste de pasar un 1080p a RGB a tamaño de canvas (normal y rápido).
+/// Selftest: coste de pasar un 1080p a RGB, entero (una foto, la IA) y para una ventana
+/// pequeña.
 pub fn video_convert_check() -> Result<String, String> {
     #[cfg(feature = "ffmpeg")]
     {
-        use ffmpeg::software::scaling::{flag::Flags, Context};
         init_ffmpeg();
-        let frame = ffmpeg::frame::Video::new(ffmpeg::format::Pixel::YUV420P, 1920, 1080);
-        let mut times = [0.0f64; 2];
-        for (i, fast) in [false, true].into_iter().enumerate() {
-            let flags = if fast {
-                Flags::FAST_BILINEAR
-            } else {
-                Flags::BICUBIC | Flags::FULL_CHR_H_INT | Flags::ACCURATE_RND
-            };
-            let Ok(mut scaler) = Context::get(
-                frame.format(),
-                1920,
-                1080,
-                ffmpeg::format::Pixel::RGB24,
-                1030,
-                579,
-                flags,
-            ) else {
-                return Err("rgb: no se pudo crear el scaler".into());
-            };
-            let mut out = ffmpeg::frame::Video::empty();
-            scaler.run(&frame, &mut out).map_err(|e| e.to_string())?;
+        let frame = ffmpeg::frame::Video::new(ffmpeg::format::Pixel::NV12, 1920, 1080);
+        let planes = Planes::of(&frame, 1, false).ok_or("nv12")?;
+        let mut scaler = None;
+        let ms = |run: &mut dyn FnMut() -> Result<Vec<u8>, String>| -> Result<f64, String> {
+            run()?; // the first one prepares the tables
             let t0 = std::time::Instant::now();
             for _ in 0..10 {
-                let mut out = ffmpeg::frame::Video::empty();
-                scaler.run(&frame, &mut out).map_err(|e| e.to_string())?;
+                run()?;
             }
-            times[i] = t0.elapsed().as_secs_f64() * 100.0; // ms por frame
-        }
-        Ok(format!(
-            "rgb 1080p->1030x579 {:.1} ms (rapido {:.1} ms)",
-            times[0], times[1]
-        ))
+            Ok(t0.elapsed().as_secs_f64() * 100.0)
+        };
+        let whole = ms(&mut || match planes.to_rgb() {
+            rgb if rgb.is_empty() => Err("rgb".into()),
+            rgb => Ok(rgb),
+        })?;
+        let small = ms(&mut || to_rgb24(&mut scaler, &frame, (640, 360, false), 1, false))?;
+        Ok(format!("rgb 1080p {whole:.1} ms (a 640x360 {small:.1} ms)"))
     }
     #[cfg(not(feature = "ffmpeg"))]
     {
@@ -1202,6 +1235,47 @@ mod tests {
             .expect("frame rápido");
         assert_eq!(fast.rgb.len(), 160 * 120 * 3);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn planes_are_the_same_from_any_decoder_and_become_rgb_only_when_read() {
+        use ffmpeg::format::Pixel;
+        // What a card leaves (NV12) and what the processor does (three planes).
+        let picture = |format, chroma: &[&[u8]]| {
+            let mut frame = ffmpeg::frame::Video::new(format, 4, 2);
+            for (plane, rows) in [&[1u8, 2, 3, 4, 5, 6, 7, 8][..]]
+                .iter()
+                .chain(chroma)
+                .enumerate()
+            {
+                let (width, pitch) = (if plane == 0 { 4 } else { rows.len() }, frame.stride(plane));
+                for (to, from) in frame
+                    .data_mut(plane)
+                    .chunks_mut(pitch)
+                    .zip(rows.chunks(width))
+                {
+                    to[..width].copy_from_slice(from);
+                }
+            }
+            Planes::of(&frame, 1, false)
+        };
+        let split = picture(Pixel::YUV420P, &[&[90, 91], &[200, 201]]).unwrap();
+        let joined = picture(Pixel::NV12, &[&[90, 200, 91, 201]]).unwrap();
+        assert_eq!(split.bytes, [1, 2, 3, 4, 5, 6, 7, 8, 90, 200, 91, 201]);
+        assert_eq!(split.bytes, joined.bytes);
+        // The page does not know how to paint the rest.
+        assert!(picture(Pixel::YUV422P, &[&[0; 2], &[0; 2]]).is_none());
+        let odd = ffmpeg::frame::Video::new(Pixel::YUV420P, 3, 2);
+        assert!(Planes::of(&odd, 1, false).is_none());
+        let even = ffmpeg::frame::Video::new(Pixel::YUV420P, 4, 2);
+        assert!(Planes::of(&even, 7, false).is_none());
+
+        let pixels = crate::video::Pixels::from(split);
+        assert_eq!(pixels.held(), 12);
+        assert_eq!(pixels.len(), 4 * 2 * 3);
+        assert_eq!(pixels.held(), 12 + 24);
+        assert_eq!(pixels.planes().unwrap().matrix, 1);
+        assert_eq!(pixels.clone().into_vec(), *pixels);
     }
 
     fn reference_loss_fixture() -> Option<Vec<u8>> {
@@ -1588,8 +1662,8 @@ mod tests {
     #[test]
     fn convert_check_reports_timings() {
         let s = video_convert_check().unwrap();
-        assert!(s.starts_with("rgb 1080p->1030x579"), "s={s}");
-        assert!(s.contains("rapido"));
+        assert!(s.starts_with("rgb 1080p "), "s={s}");
+        eprintln!("{s}");
     }
 
     #[test]

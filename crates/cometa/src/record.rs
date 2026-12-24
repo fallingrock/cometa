@@ -243,10 +243,10 @@ struct Pair {
     /// Slots charged to `pending` for this queue entry.
     cost: usize,
 }
-// One queued 1080p or larger image costs two slots, so the encoder
+// One queued image of more than 3 MiB costs two slots, so the encoder
 // still holds at most four of them. Small frames can absorb a longer burst.
 fn slots(frame: &RgbFrame) -> usize {
-    if frame.rgb.capacity() <= 3 * 1024 * 1024 {
+    if frame.rgb.held() <= 3 * 1024 * 1024 {
         1
     } else {
         2
@@ -1052,7 +1052,7 @@ mod tests {
             let frame = Arc::new(RgbFrame {
                 width: 1,
                 height: 1,
-                rgb: Vec::with_capacity(capacity),
+                rgb: Vec::with_capacity(capacity).into(),
             });
             let (tx, rx) = mpsc::sync_channel(8);
             let mut recorder = Recorder::default();
@@ -1250,7 +1250,7 @@ mod tests {
         let big = Arc::new(RgbFrame {
             width: 8,
             height: 8,
-            rgb,
+            rgb: rgb.into(),
         });
         assert_eq!(slots(&big), 2);
         let sample = || Sample {

@@ -546,7 +546,7 @@ pub fn open_image(path: &std::path::Path) -> Result<cometa_core::video::RgbFrame
     Ok(cometa_core::video::RgbFrame {
         width: img.width(),
         height: img.height(),
-        rgb: img.into_rgb8().into_raw(),
+        rgb: img.into_rgb8().into_raw().into(),
     })
 }
 
@@ -557,7 +557,7 @@ fn demo_frame(bytes: &'static [u8]) -> Result<Arc<RgbFrame>, String> {
     Ok(Arc::new(RgbFrame {
         width: img.width(),
         height: img.height(),
-        rgb: img.into_raw(),
+        rgb: img.into_raw().into(),
     }))
 }
 
@@ -667,12 +667,7 @@ fn benchmark_frame(
     reader: &mut cometa_core::mp4_reader::VideoReader,
     second: usize,
 ) -> Result<RgbFrame, String> {
-    let f = reader.frame_at(second as f64 + 0.5)?;
-    Ok(RgbFrame {
-        rgb: f.rgb,
-        width: f.width,
-        height: f.height,
-    })
+    Ok(reader.frame_at(second as f64 + 0.5)?.into())
 }
 
 fn trial(
@@ -723,7 +718,7 @@ fn trial(
             })
         })
         .collect();
-    let mut image = image::RgbImage::from_raw(frame.width, frame.height, frame.rgb.clone())
+    let mut image = image::RgbImage::from_raw(frame.width, frame.height, frame.rgb.to_vec())
         .ok_or("Imagen no válida")?;
     // Show the square that was actually classified.
     if model.spec.task == detect::Task::Classify {

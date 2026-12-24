@@ -387,7 +387,7 @@ pub(crate) mod tests {
         let frame = Arc::new(RgbFrame {
             width: 64,
             height: 36,
-            rgb: vec![0; 64 * 36 * 3],
+            rgb: vec![0; 64 * 36 * 3].into(),
         });
         app.video_live = true;
         app.last_frame_at = Some(Instant::now());
@@ -396,7 +396,7 @@ pub(crate) mod tests {
         DetectorClasses::set(vec!["persona".into()]);
         let provider = {
             let frame = frame.clone();
-            Arc::new(move || Some((Arc::new(frame.rgb.clone()), 64, 36)))
+            Arc::new(move || Some((Arc::new(frame.rgb.to_vec()), 64, 36)))
         };
         let service = Arc::new(DetectionService::new(provider, vec![Arc::new(Fake)]));
         service.apply(true, 0.25);

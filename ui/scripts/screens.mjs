@@ -1,5 +1,6 @@
 // Every screen with pretend data, in the seven languages and at five sizes:
 // nothing cut, covered or outside, no control without a name and no errors.
+// And the colors of the video, painted by the graphics card, are the exact ones.
 //   pnpm screens [640x400] [text in the address | whole addresses, as in the list below]
 import { createServer } from 'vite'
 import { openChrome, PROBE, READY } from './chrome.mjs'
@@ -190,6 +191,29 @@ const SCREENS = [
   'ground,live&page=connect&family=fpv&dry',
 ]
 
+/** The same picture as each standard writes it, through the code that paints the video. */
+const COLORS = `(async () => {
+  const { playVideo } = await import('/src/bridge/video.ts')
+  const { feed } = await import('/src/bridge/client.ts')
+  const canvas = document.createElement('canvas')
+  playVideo(canvas, 9, () => {})
+  const gl = canvas.getContext('webgl2')
+  const bad = []
+  const paint = (name, matrix, full, pixels, expected) => {
+    feed(Uint8Array.from([0, 0, 0, 0, 4, 0, 2, 0, 9, matrix, full, 0, ...pixels]).buffer)
+    const got = new Uint8Array(4)
+    gl.readPixels(2, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, got)
+    if (expected.some((level, i) => Math.abs(level - got[i]) > 1)) bad.push(name + ' painted ' + got)
+  }
+  const planes = [128, 128, 128, 128, 128, 128, 128, 128, 90, 200, 90, 200]
+  paint('BT.709', 1, 0, planes, [255, 100, 50])
+  paint('BT.601', 6, 0, planes, [245, 87, 54])
+  paint('BT.2020', 9, 0, planes, [251, 91, 49])
+  paint('BT.709 full range', 1, 1, planes, [241, 101, 57])
+  paint('RGB', 0, 0, Array.from({ length: 24 }, (_, i) => i * 10), [60, 70, 80])
+  return bad
+})()`
+
 const isSize = (text) => /^\d+x\d+$/.test(text)
 const sizes = process.argv.slice(2).filter(isSize)
 const asked = process.argv.slice(2).filter((text) => !isSize(text))
@@ -227,6 +251,11 @@ try {
   await look(...queue[0]).catch(() => {})
   found.clear()
   looked = 0
+  const video = await chrome.page(640, 400)
+  await video.ask('Page.navigate', { url: `${base}?mock=ground` })
+  await video.run(READY)
+  for (const problem of await video.run(COLORS)) found.set(problem, [])
+  await video.close()
   await Promise.all(
     Array.from({ length: 4 }, async () => {
       while (queue.length) {

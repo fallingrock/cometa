@@ -1,6 +1,7 @@
 //! Seek only across discontinuities. Keep presentation timestamps and one
 //! look-ahead frame so a pause always selects the image covering that time.
 use super::VideoFrame;
+use crate::video::Planes;
 use ffmpeg_next::{self as ff, codec, format, frame::Video, software::scaling, Packet};
 use ffmpeg_next::{color, ffi, format::Pixel};
 use std::path::Path;
@@ -287,6 +288,25 @@ impl VideoReader {
     }
 }
 
+/// The matrix and whether the range is full.
+fn colors(frame: &Video) -> (i32, bool) {
+    // Old Cometa MPEG-4 recordings use the swscale default, even at HD.
+    // Only override it when the decoded frame actually declares a matrix.
+    let matrix = match frame.color_space() {
+        color::Space::BT709 => ffi::SWS_CS_ITU709,
+        color::Space::BT2020NCL => ffi::SWS_CS_BT2020,
+        color::Space::SMPTE240M => ffi::SWS_CS_SMPTE240M,
+        color::Space::FCC => ffi::SWS_CS_FCC,
+        _ => ffi::SWS_CS_DEFAULT,
+    };
+    let full_range = frame.color_range() == color::Range::JPEG
+        || matches!(
+            frame.format(),
+            Pixel::YUVJ420P | Pixel::YUVJ422P | Pixel::YUVJ444P | Pixel::YUVJ440P | Pixel::YUVJ411P
+        );
+    (matrix, full_range)
+}
+
 struct RgbScaler {
     context: scaling::Context,
     matrix: i32,
@@ -300,27 +320,20 @@ impl RgbScaler {
         if w == 0 || h == 0 || w > 16384 || h > 16384 {
             return Err(BAD_FILE.into());
         }
+        let (matrix, full_range) = colors(frame);
+        // Up to 1080p the page shrinks it and makes the color, from the planes.
+        let planes = (w <= 1920 && h <= 1080).then(|| Planes::of(frame, matrix, full_range));
+        if let Some(planes) = planes.flatten() {
+            return Ok(VideoFrame {
+                width: w,
+                height: h,
+                rgb: planes.into(),
+                time_s: timed.pts,
+            });
+        }
         let ratio = (1280. / w as f64).min(1280. / h as f64).min(1.);
         let width = ((w as f64 * ratio).round() as u32).max(1);
         let height = ((h as f64 * ratio).round() as u32).max(1);
-        // Old Cometa MPEG-4 recordings use the swscale default, even at HD.
-        // Only override it when the decoded frame actually declares a matrix.
-        let matrix = match frame.color_space() {
-            color::Space::BT709 => ffi::SWS_CS_ITU709,
-            color::Space::BT2020NCL => ffi::SWS_CS_BT2020,
-            color::Space::SMPTE240M => ffi::SWS_CS_SMPTE240M,
-            color::Space::FCC => ffi::SWS_CS_FCC,
-            _ => ffi::SWS_CS_DEFAULT,
-        };
-        let full_range = frame.color_range() == color::Range::JPEG
-            || matches!(
-                frame.format(),
-                Pixel::YUVJ420P
-                    | Pixel::YUVJ422P
-                    | Pixel::YUVJ444P
-                    | Pixel::YUVJ440P
-                    | Pixel::YUVJ411P
-            );
         if cache.as_ref().is_none_or(|s| {
             let input = s.context.input();
             input.width != w
@@ -383,7 +396,7 @@ impl RgbScaler {
         Ok(VideoFrame {
             width,
             height,
-            rgb,
+            rgb: rgb.into(),
             time_s: timed.pts,
         })
     }
@@ -458,7 +471,7 @@ mod tests {
 
     #[test]
     fn playback_downscales_tagged_hd_without_a_color_cast() {
-        let mut sample = patch(1920, 1080);
+        let mut sample = patch(2560, 1440);
         sample.frame.set_color_space(Space::BT709);
         sample.frame.set_color_range(Range::MPEG);
         let image = RgbScaler::render(&mut None, &sample).unwrap();

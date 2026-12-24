@@ -217,7 +217,7 @@ mod tests {
         worker.publish_capture_frame(
             fit_rgb(
                 cometa_core::video::RgbFrame {
-                    rgb: vec![4; 12],
+                    rgb: vec![4; 12].into(),
                     width: 2,
                     height: 2,
                 },

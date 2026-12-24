@@ -330,8 +330,14 @@ impl Outbox {
                     // Beyond 1080p the page only throws pixels away.
                     let small = cometa_core::video::fit_rgb_ref(&frame, 1920, 1080);
                     let frame = small.as_ref().unwrap_or(&frame);
-                    let need = frame.width as usize * frame.height as usize * 3;
-                    let Some(pixels) = frame.rgb.get(..need).filter(|_| need > 0) else {
+                    let (pixels, need, matrix, full) = match frame.rgb.planes() {
+                        Some(p) => (&p.bytes, p.bytes.len(), p.matrix, p.full_range),
+                        None => {
+                            let need = frame.width as usize * frame.height as usize * 3;
+                            (&*frame.rgb, need, 0, false)
+                        }
+                    };
+                    let Some(pixels) = pixels.get(..need).filter(|_| need > 0) else {
                         // Never leaves the channel waiting for an answer that cannot come.
                         self.shown(channel as u8, sequence);
                         continue;
@@ -340,7 +346,7 @@ impl Outbox {
                     head.extend_from_slice(&sequence.to_le_bytes());
                     head.extend_from_slice(&(frame.width as u16).to_le_bytes());
                     head.extend_from_slice(&(frame.height as u16).to_le_bytes());
-                    head.extend_from_slice(&[channel as u8, 0, 0, 0]);
+                    head.extend_from_slice(&[channel as u8, matrix, full.into(), 0]);
                     stream.write_all(&head)?;
                     stream.write_all(pixels)?;
                 }
@@ -354,7 +360,8 @@ impl Outbox {
     }
 }
 
-/// Sequence (u32), width and height (u16), channel (u8) and three spare bytes.
+/// Sequence (u32), width and height (u16), channel, matrix of the planes (zero is RGB),
+/// whether they use the full range, and one spare byte.
 const PICTURE_HEAD: usize = 12;
 
 /// Header of an unfragmented server frame. Servers do not mask, so the pixels
@@ -476,7 +483,7 @@ mod tests {
         };
         let frame = |fill| {
             Arc::new(RgbFrame {
-                rgb: vec![fill; 4 * 2 * 3],
+                rgb: vec![fill; 4 * 2 * 3].into(),
                 width: 4,
                 height: 2,
             })
@@ -519,6 +526,27 @@ mod tests {
             panic!()
         };
         assert_eq!(data[PICTURE_HEAD], 79);
+        // The planes of the decoder go as they are, with how to read them.
+        let planes = cometa_core::video::Planes {
+            bytes: (0..12).collect(),
+            width: 4,
+            height: 2,
+            matrix: 1,
+            full_range: true,
+        };
+        out.picture(
+            MAIN,
+            Arc::new(RgbFrame {
+                rgb: planes.into(),
+                width: 4,
+                height: 2,
+            }),
+        );
+        let Message::Binary(data) = page.read().unwrap() else {
+            panic!()
+        };
+        assert_eq!(data[4..11], [4, 0, 2, 0, 0, 1, 1]);
+        assert_eq!(data[PICTURE_HEAD..], (0..12).collect::<Vec<u8>>());
 
         let quiet = Outbox::default();
         quiet.slice("flight", "old".into());

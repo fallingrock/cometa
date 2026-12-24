@@ -306,9 +306,84 @@ pub fn reassemble(pkts: &[(u16, Vec<u8>)], wait_keyframe: bool) -> (Vec<u8>, u64
 
 #[derive(Debug, Clone)]
 pub struct RgbFrame {
-    pub rgb: Vec<u8>,
+    pub rgb: Pixels,
     pub width: u32,
     pub height: u32,
+}
+
+/// Contiguous RGB24. A picture straight from the decoder keeps its planes, which the page
+/// paints as they are, and becomes RGB the first time a photo, a recording or a model reads it.
+#[derive(Debug, Clone, Default)]
+pub struct Pixels {
+    planes: Option<Planes>,
+    rgb: std::sync::OnceLock<Vec<u8>>,
+}
+
+/// NV12: the luma of every pixel, and then a pair of chroma for every four.
+#[derive(Debug, Clone)]
+pub struct Planes {
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    /// Matrix code of the H.273 standard, as in FFmpeg. Never zero, which is RGB.
+    pub matrix: u8,
+    pub full_range: bool,
+}
+
+impl Pixels {
+    pub fn planes(&self) -> Option<&Planes> {
+        self.planes.as_ref()
+    }
+
+    /// The RGB, without copying it.
+    pub fn into_vec(self) -> Vec<u8> {
+        let _ = self.len(); // from here on it is converted
+        self.rgb.into_inner().unwrap_or_default()
+    }
+
+    /// Bytes in memory, without converting anything to find out.
+    pub fn held(&self) -> usize {
+        self.planes.as_ref().map_or(0, |p| p.bytes.capacity())
+            + self.rgb.get().map_or(0, Vec::capacity)
+    }
+}
+
+impl std::ops::Deref for Pixels {
+    type Target = Vec<u8>;
+    fn deref(&self) -> &Vec<u8> {
+        self.rgb
+            .get_or_init(|| self.planes.as_ref().map(Planes::to_rgb).unwrap_or_default())
+    }
+}
+
+impl From<Vec<u8>> for Pixels {
+    fn from(rgb: Vec<u8>) -> Self {
+        Self {
+            planes: None,
+            rgb: rgb.into(),
+        }
+    }
+}
+
+impl From<Planes> for Pixels {
+    fn from(planes: Planes) -> Self {
+        Self {
+            planes: Some(planes),
+            rgb: Default::default(),
+        }
+    }
+}
+
+impl AsRef<[u8]> for Pixels {
+    fn as_ref(&self) -> &[u8] {
+        self
+    }
+}
+
+impl<T: AsRef<[u8]>> PartialEq<T> for Pixels {
+    fn eq(&self, other: &T) -> bool {
+        self[..] == *other.as_ref()
+    }
 }
 
 /// The viewer always paints only `latest`. REC can also consume unread network
@@ -320,7 +395,7 @@ pub struct FrameBatch {
 }
 
 pub const PAIR_FRAME_LIMIT: usize = 8;
-const PAIR_RGB_BYTES: usize = 24 * 1024 * 1024;
+const PAIR_BYTES: usize = 24 * 1024 * 1024;
 
 fn discard_expired(frames: &mut Vec<(RgbFrame, Instant)>, now: Instant, max_age: Duration) -> u64 {
     let before = frames.len();
@@ -363,7 +438,7 @@ impl FrameState {
     ) {
         let stamp = self.received_at.replace(received_at);
         let size = (frame.width, frame.height);
-        let mut used = frame.rgb.capacity();
+        let mut used = frame.rgb.held();
         let Some(previous) = slot.replace(frame) else {
             return;
         };
@@ -375,16 +450,16 @@ impl FrameState {
             self.discard(true);
             return;
         }
-        // Budget allocated RGB bytes, including the new viewer frame.
+        // Budget the bytes in memory, including the new viewer frame.
         // An oversized latest frame remains viewable on its own.
         self.earlier.push((previous, at));
         for (older, _) in &self.earlier {
-            used += older.rgb.capacity();
+            used += older.rgb.held();
         }
         while !self.earlier.is_empty()
-            && (self.earlier.len() >= PAIR_FRAME_LIMIT || used > PAIR_RGB_BYTES)
+            && (self.earlier.len() >= PAIR_FRAME_LIMIT || used > PAIR_BYTES)
         {
-            used -= self.earlier.remove(0).0.rgb.capacity();
+            used -= self.earlier.remove(0).0.rgb.held();
             self.dropped = self.dropped.saturating_add(1);
         }
     }
@@ -413,9 +488,9 @@ pub(crate) fn packed_rgb(frame: &ffmpeg_next::frame::Video) -> Option<Vec<u8>> {
 /// Estadísticas compartidas del decoder (las escribe el hilo de decode, las lee la UI).
 pub struct VideoStats {
     pub frames_decoded: AtomicU64,
-    /// Hardware-transferred pictures successfully converted to RGB.
+    /// Pictures decoded by the graphics card and delivered.
     pub frames_gpu: AtomicU64,
-    /// An RGB frame was ready but a newer one arrived before the UI read it.
+    /// A frame was ready but a newer one arrived before the UI read it.
     pub frames_replaced: AtomicU64,
     /// Picture AUs ignored while waiting for a random access point after a gap.
     pub skipped_until_irap: AtomicU64,
@@ -447,8 +522,8 @@ impl Default for VideoStats {
 pub trait Decoder: Send {
     /// Se perdió parte de la cadena, antes de entregar el siguiente AU.
     fn discontinuity(&mut self) {}
-    /// Decodifica Annex-B (todo, la cadena de referencias lo exige) y convierte solo el
-    /// frame más reciente a RGB24, escalado a `size_for` si se pide (w, h, rápido).
+    /// Decodifica Annex-B (todo, la cadena de referencias lo exige) y entrega solo el
+    /// frame más reciente, escalado a `size_for` si se pide (w, h, rápido).
     fn decode_latest(&mut self, es: &[u8], size_for: Option<(u32, u32, bool)>) -> Option<RgbFrame>;
     /// Último frame a resolución nativa (foto PNG); se convierte solo al pedirlo.
     fn last_full_frame(&mut self) -> Option<RgbFrame>;
@@ -1128,7 +1203,8 @@ pub fn fit_rgb_ref(frame: &RgbFrame, max_w: u32, max_h: u32) -> Option<RgbFrame>
     let need = (frame.width as usize)
         .saturating_mul(frame.height as usize)
         .saturating_mul(3);
-    if frame.rgb.len() < need || (frame.width <= max_w && frame.height <= max_h) {
+    // The size first: reading the pixels of a picture that fits would convert it for nothing.
+    if (frame.width <= max_w && frame.height <= max_h) || frame.rgb.len() < need {
         return None;
     }
     let scale = (max_w as f32 / frame.width as f32).min(max_h as f32 / frame.height as f32);
@@ -1139,6 +1215,7 @@ pub fn fit_rgb_ref(frame: &RgbFrame, max_w: u32, max_h: u32) -> Option<RgbFrame>
     let h = ((frame.height as f32) * scale).floor() as u32;
     let w = w.clamp(1, max_w);
     let h = h.clamp(1, max_h);
+    let rgb = &frame.rgb[..];
     let mut out = vec![0u8; (w as usize) * (h as usize) * 3];
     for y in 0..h {
         let sy = (y as u64 * u64::from(frame.height) / u64::from(h)) as u32;
@@ -1146,11 +1223,11 @@ pub fn fit_rgb_ref(frame: &RgbFrame, max_w: u32, max_h: u32) -> Option<RgbFrame>
             let sx = (x as u64 * u64::from(frame.width) / u64::from(w)) as u32;
             let si = (sy as usize * frame.width as usize + sx as usize) * 3;
             let di = (y as usize * w as usize + x as usize) * 3;
-            out[di..di + 3].copy_from_slice(&frame.rgb[si..si + 3]);
+            out[di..di + 3].copy_from_slice(&rgb[si..si + 3]);
         }
     }
     Some(RgbFrame {
-        rgb: out,
+        rgb: out.into(),
         width: w,
         height: h,
     })
@@ -1380,7 +1457,7 @@ fn solid_frame(width: u32, height: u32, fill: u8) -> RgbFrame {
         .saturating_mul(height as usize)
         .saturating_mul(3);
     RgbFrame {
-        rgb: vec![fill; n],
+        rgb: vec![fill; n].into(),
         width,
         height,
     }
@@ -1517,7 +1594,7 @@ mod tests {
                     return None;
                 }
                 Some(RgbFrame {
-                    rgb: vec![es[0]; 3],
+                    rgb: vec![es[0]; 3].into(),
                     width: 1,
                     height: 1,
                 })
@@ -1698,13 +1775,13 @@ mod tests {
             let frame = RgbFrame {
                 width,
                 height: 1,
-                rgb,
+                rgb: rgb.into(),
             };
             let mut slot = crate::sync::lock(&w.frame_slot);
             crate::sync::lock(&w.frame_state).publish(&mut slot, frame, Instant::now(), &w.stats);
             ptr
         };
-        let size = PAIR_RGB_BYTES / 3;
+        let size = PAIR_BYTES / 3;
         publish(1, size);
         let second = publish(1, size);
         publish(1, size);
@@ -1743,7 +1820,7 @@ mod tests {
                 Some(RgbFrame {
                     width: 1,
                     height: 1,
-                    rgb: vec![es[0]; 3],
+                    rgb: vec![es[0]; 3].into(),
                 })
             }
 
@@ -1813,7 +1890,7 @@ mod tests {
                 RgbFrame {
                     width: 1,
                     height: 1,
-                    rgb: vec![self.latest; 3],
+                    rgb: vec![self.latest; 3].into(),
                 }
             }
         }
@@ -1900,7 +1977,7 @@ mod tests {
         let frame = |value| RgbFrame {
             width: 1,
             height: 1,
-            rgb: vec![value; 3],
+            rgb: vec![value; 3].into(),
         };
         let now = Instant::now();
         w.publish_capture_frame(frame(1), now - Duration::from_secs(2));
@@ -1931,7 +2008,7 @@ mod tests {
         let frame = RgbFrame {
             width: 1,
             height: 1,
-            rgb: vec![1; 3],
+            rgb: vec![1; 3].into(),
         };
         *crate::sync::lock(&w.frame_slot) = Some(frame.clone());
         w.set_pair_buffering(true);
@@ -2126,7 +2203,8 @@ mod tests {
         RgbFrame {
             rgb: (0..w as usize * h as usize * 3)
                 .map(|i| (i.wrapping_mul(31) >> 3) as u8)
-                .collect(),
+                .collect::<Vec<_>>()
+                .into(),
             width: w,
             height: h,
         }

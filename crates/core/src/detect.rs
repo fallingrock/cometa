@@ -1455,7 +1455,7 @@ impl DetectionWorker {
                     return Ok(false);
                 }
                 (
-                    Arc::new(frame.rgb.clone()),
+                    Arc::new(frame.rgb.to_vec()),
                     frame.width,
                     frame.height,
                     metadata,
@@ -1859,7 +1859,7 @@ mod tests {
     #[test]
     fn latest_frame_shares_the_published_arc() {
         let frame = Arc::new(crate::video::RgbFrame {
-            rgb: vec![5; 12],
+            rgb: vec![5; 12].into(),
             width: 2,
             height: 2,
         });
@@ -2163,7 +2163,7 @@ mod tests {
         let source = || {
             (
                 Arc::new(crate::video::RgbFrame {
-                    rgb: vec![0; 64 * 64 * 3],
+                    rgb: vec![0; 64 * 64 * 3].into(),
                     width: 64,
                     height: 64,
                 }),
@@ -2221,7 +2221,7 @@ mod tests {
         fn frame(n: u8) -> (Arc<crate::video::RgbFrame>, FrameMetadata) {
             (
                 Arc::new(crate::video::RgbFrame {
-                    rgb: vec![n; 8 * 8 * 3],
+                    rgb: vec![n; 8 * 8 * 3].into(),
                     width: 8,
                     height: 8,
                 }),

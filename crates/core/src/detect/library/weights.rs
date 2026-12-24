@@ -1103,7 +1103,7 @@ mod tests {
         crate::video::RgbFrame {
             width: img.width(),
             height: img.height(),
-            rgb: img.into_raw(),
+            rgb: img.into_raw().into(),
         }
     }
 

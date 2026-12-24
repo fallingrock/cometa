@@ -293,7 +293,7 @@ mod tests {
         let mut app = isolated_app();
         open(&mut app, flight(4));
         app.player.picture = Some(Arc::new(cometa_core::video::RgbFrame {
-            rgb: vec![0; 3],
+            rgb: vec![0; 3].into(),
             width: 1,
             height: 1,
         }));
