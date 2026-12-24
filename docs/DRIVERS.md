@@ -4,7 +4,7 @@ Qué drones y enlaces maneja Cometa, qué se ha probado de cada uno y cómo enca
 
 [Portada en castellano](../README.es.md) · [English compatibility guide](COMPATIBILITY.md) · [Banco USB](banco-usb.md) · [Pruebas simuladas](SITL.md) · [Arquitectura](arquitectura.md)
 
-Las pruebas con equipos reales son comprobaciones anteriores, en tierra. **La interfaz actual no se ha volado.** MAVLink, la emisión y el banco USB solo se han probado con equipos simulados, y la interfaz no se ha comprobado con mando físico, pantalla táctil, Legion Go ni un Windows real.
+Las pruebas con equipos reales son comprobaciones anteriores, en tierra. **La interfaz actual no se ha volado.** MAVLink, la emisión y el banco USB solo se han probado con equipos simulados. La interfaz sí se ha comprobado en una Legion Go y en un Mac mini M1, con un DJI Neo simulado; falta hacerlo con mando físico y pantalla táctil.
 
 ## Estado de un vistazo
 
