@@ -270,18 +270,21 @@ fn lend(dir: &Path, address: &str) -> Option<Loan> {
     let sheet = atlas::list(dir)
         .into_iter()
         .find(|s| s.export_stem() == id)?;
-    let picture = if forest {
+    let path = if forest {
         let name = format!("exg-{}.png", sheet.export_stem());
-        let path = atlas::default_exports_dir(dir).join("forest").join(name);
-        image::open(path).ok()?.into_rgb8()
+        atlas::default_exports_dir(dir).join("forest").join(name)
     } else {
-        sheet.cached(dir).ok()?
+        sheet.base(dir).with_extension("map")
     };
-    let picture = if picture.width() > LENT_PX {
-        image::imageops::thumbnail(&picture, LENT_PX, LENT_PX)
-    } else {
-        picture
-    };
+    let file = std::fs::read(path).ok()?;
+    if sheet.width <= LENT_PX {
+        return Some(Loan::Bytes(
+            image::guess_format(&file).ok()?.to_mime_type(),
+            file.into(),
+        ));
+    }
+    let picture = image::load_from_memory(&file).ok()?;
+    let picture = image::imageops::thumbnail(&picture.into_rgb8(), LENT_PX, LENT_PX);
     let mut body = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut body, 88)
         .encode_image(&picture)

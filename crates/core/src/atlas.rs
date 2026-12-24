@@ -255,14 +255,14 @@ impl Sheet {
             .all(|(a, b)| (a - b).abs() <= self.span / 2.)
     }
     pub fn cached(&self, dir: &Path) -> Result<image::RgbImage, String> {
+        decode_with(&self.saved(dir)?, self.width.clamp(256, PX_8K))
+    }
+    fn saved(&self, dir: &Path) -> Result<Vec<u8>, String> {
         let path = self.base(dir).with_extension("map");
         if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > MAX {
             return Err("Mapa demasiado grande".into());
         }
-        decode_with(
-            &std::fs::read(path).map_err(|e| e.to_string())?,
-            self.width.clamp(256, PX_8K),
-        )
+        std::fs::read(path).map_err(|e| e.to_string())
     }
     pub async fn fetch(&self, dir: &Path) -> Result<image::RgbImage, String> {
         self.fetch_with(dir, None).await
@@ -514,20 +514,21 @@ pub fn export_sheet(
     out_path: &Path,
     format: SheetFormat,
 ) -> Result<u64, String> {
-    let img = sheet.cached(dir)?;
+    let mut bytes = sheet.saved(dir)?;
+    let img = decode_with(&bytes, sheet.width.clamp(256, PX_8K))?;
     if let Some(parent) = out_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let mut buf = std::io::Cursor::new(Vec::new());
-    img.write_to(
-        &mut buf,
-        match format {
-            SheetFormat::Jpeg => image::ImageFormat::Jpeg,
-            SheetFormat::Png => image::ImageFormat::Png,
-        },
-    )
-    .map_err(|e| e.to_string())?;
-    let bytes = buf.into_inner();
+    let wanted = match format {
+        SheetFormat::Jpeg => image::ImageFormat::Jpeg,
+        SheetFormat::Png => image::ImageFormat::Png,
+    };
+    // Already in that format it goes as it is: compressing it again would lose detail.
+    if image::guess_format(&bytes).ok() != Some(wanted) {
+        bytes.clear();
+        img.write_to(&mut std::io::Cursor::new(&mut bytes), wanted)
+            .map_err(|e| e.to_string())?;
+    }
     let len = bytes.len() as u64;
     std::fs::write(out_path, bytes).map_err(|e| e.to_string())?;
     write_world_sidecars(out_path, sheet)?;
@@ -801,7 +802,7 @@ mod tests {
         assert!(!base.with_extension("map").exists());
         assert!(!base.with_extension("part").exists());
         assert!(delete_sheet(&dir, &s).is_err());
-        // Export re-encodes the cached sheet to PNG and JPEG.
+        // Export copies the cached sheet, and only encodes it to change its format.
         std::fs::write(
             base.with_extension("json"),
             serde_json::to_string(&s).unwrap(),
@@ -818,7 +819,10 @@ mod tests {
         assert_eq!(image::open(&out_png).unwrap().dimensions(), (512, 512));
         let out_jpg = dir.join("exports").join("sheet.jpg");
         export_sheet(&dir, &s, &out_jpg, SheetFormat::Jpeg).unwrap();
-        assert_eq!(image::open(&out_jpg).unwrap().dimensions(), (512, 512));
+        assert_eq!(
+            std::fs::read(&out_jpg).unwrap(),
+            std::fs::read(base.with_extension("map")).unwrap()
+        );
         // EPSG:3857 sidecars: world file + .prj next to each export.
         let px_m = 12_000. / 512.;
         let [cx, cy] = s.center;
