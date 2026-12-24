@@ -503,7 +503,7 @@ fn pack(world: &World, ortho: &[Value], mean: [f32; 3]) -> Vec<u8> {
 /// Where each photo sits, in its own texture coordinates, and the colour of the
 /// ground beyond them.
 fn photos() -> (Vec<Value>, [f32; 3]) {
-    let Some((mosaics, mean)) = demo_ortho::load_gpu_mosaics(HOME) else {
+    let Some(mosaics) = demo_ortho::gpu_mosaics(HOME) else {
         return (Vec::new(), [0.54, 0.52, 0.41]);
     };
     let ortho = mosaics
@@ -516,7 +516,7 @@ fn photos() -> (Vec<Value>, [f32; 3]) {
             })
         })
         .collect();
-    (ortho, mean)
+    (ortho, demo_ortho::GPU_MEAN)
 }
 
 /// `scene/<version>/…` of the page. Built on the server's thread when first asked.

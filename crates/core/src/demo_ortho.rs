@@ -104,17 +104,18 @@ impl Level {
     }
 }
 
-/// Un mosaico decodificado para subirlo a GPU (RGB24, fila 0 al norte).
+/// Dónde queda una foto embebida, para quien la decodifica.
 pub struct GpuMosaic {
-    pub zoom: u8,
     pub width: u32,
     pub height: u32,
-    pub rgb: Vec<u8>,
     /// Posición de `home` en píxeles de foto desde la esquina NO.
     pub home_px: [f64; 2],
     /// Píxeles de foto por metro alrededor de `home`.
     pub px_per_m: f64,
 }
+
+/// Mean colour of the widest photo, in 0..1: the ground beyond it. A test keeps it true.
+pub const GPU_MEAN: [f32; 3] = [0.517, 0.503, 0.446];
 
 /// Posición de `home` y escala sobre un mosaico Web Mercator (256 px/tesela).
 fn geo_for(zoom: u8, col: u32, row: u32, home: [f64; 2]) -> Geo {
@@ -134,29 +135,25 @@ pub fn jpegs() -> [&'static [u8]; 3] {
     [LEVELS[0].3, LEVELS[1].3, LEVELS[2].3]
 }
 
-/// The files behind `load_gpu_mosaics`, finest first, for a renderer that decodes them.
+/// The photos for a renderer that decodes them, finest first. The first one is the clean
+/// one (`demo-ortho-z19-clean.jpg`): no crowns painted on the ground, nor double shadows
+/// under the 3D trees.
 pub fn gpu_jpegs() -> [&'static [u8]; 3] {
     [GPU_Z19_CLEAN, LEVELS[1].3, LEVELS[2].3]
 }
 
-/// Decodifica los mosaicos embebidos (más fino primero) para la GPU, sin construir
-/// mipmaps en CPU, junto al color medio del mosaico más ancho (en 0..1).
-/// El nivel L0 (z19) usa la ortofoto limpia (`demo-ortho-z19-clean.jpg`) para evitar
-/// copas pintadas en el suelo y sombras dobles bajo los árboles 3D.
-pub fn load_gpu_mosaics(home: [f64; 2]) -> Option<(Vec<GpuMosaic>, [f32; 3])> {
+/// Tamaño y posición de cada foto de `gpu_jpegs`, sin decodificarlas.
+pub fn gpu_mosaics(home: [f64; 2]) -> Option<Vec<GpuMosaic>> {
     let mut out = Vec::with_capacity(LEVELS.len());
-    for (idx, &(zoom, col, row, jpeg)) in LEVELS.iter().enumerate() {
-        let bytes = if idx == 0 { GPU_Z19_CLEAN } else { jpeg };
-        let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
-            .ok()?
-            .into_rgb8();
-        let (width, height) = (img.width(), img.height());
+    for (&(zoom, col, row, _), jpeg) in LEVELS.iter().zip(gpu_jpegs()) {
+        let file = std::io::Cursor::new(jpeg);
+        let (width, height) = image::ImageReader::with_format(file, image::ImageFormat::Jpeg)
+            .into_dimensions()
+            .ok()?;
         let g = geo_for(zoom, col, row, home);
         out.push(GpuMosaic {
-            zoom,
             width,
             height,
-            rgb: img.into_raw(),
             home_px: [g.x, g.y],
             px_per_m: g.k,
         });
@@ -164,31 +161,7 @@ pub fn load_gpu_mosaics(home: [f64; 2]) -> Option<(Vec<GpuMosaic>, [f32; 3])> {
     let last = out.last()?;
     let inside = (FADE_PX..f64::from(last.width) - FADE_PX).contains(&last.home_px[0])
         && (FADE_PX..f64::from(last.height) - FADE_PX).contains(&last.home_px[1]);
-    if !inside {
-        return None;
-    }
-    // Muestreo cada 16 píxeles en el mosaico más ancho: <1 ms y mismo tono medio.
-    let mut sum = [0u64; 3];
-    let mut count = 0u64;
-    let stride = 16usize;
-    let w = last.width as usize;
-    let h = last.height as usize;
-    for y in (0..h).step_by(stride) {
-        for x in (0..w).step_by(stride) {
-            let i = (y * w + x) * 3;
-            sum[0] += u64::from(last.rgb[i]);
-            sum[1] += u64::from(last.rgb[i + 1]);
-            sum[2] += u64::from(last.rgb[i + 2]);
-            count += 1;
-        }
-    }
-    let denom = (count.max(1) * 255) as f32;
-    let mean = [
-        sum[0] as f32 / denom,
-        sum[1] as f32 / denom,
-        sum[2] as f32 / denom,
-    ];
-    Some((out, mean))
+    inside.then_some(out)
 }
 
 /// The bundled photo, decoded: about 47 MB, held by the camera feed while it runs.
@@ -435,32 +408,40 @@ mod tests {
         );
     }
 
+    fn pixels(jpeg: &[u8]) -> image::RgbImage {
+        image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg)
+            .expect("embedded photo")
+            .into_rgb8()
+    }
+
     #[test]
     fn gpu_mosaics_match_photo_levels_and_bounds() {
-        let (mosaics, mean) = load_gpu_mosaics(HOME).expect("home on gpu mosaics");
-        assert_eq!(mosaics.len(), 3);
+        let mosaics = gpu_mosaics(HOME).expect("home on gpu mosaics");
         assert_eq!(
             mosaics
                 .iter()
-                .map(|m| (m.zoom, m.width, m.height))
+                .map(|m| (m.width, m.height))
                 .collect::<Vec<_>>(),
-            [(19, 2304, 2304), (17, 1792, 1792), (15, 1792, 1792)]
+            [(2304, 2304), (1792, 1792), (1792, 1792)]
         );
-        for m in &mosaics {
-            assert_eq!(m.rgb.len(), (m.width * m.height * 3) as usize);
-            assert!(m.px_per_m > 0.0);
+        assert!(mosaics.iter().all(|m| m.px_per_m > 0.0));
+        assert!(gpu_mosaics([40.4172, -3.7040]).is_none());
+
+        let widest = pixels(gpu_jpegs()[2]);
+        let sum = widest.pixels().fold([0u64; 3], |sum, p| {
+            std::array::from_fn(|c| sum[c] + u64::from(p[c]))
+        });
+        let mean = sum.map(|s| s as f32 / (widest.width() * widest.height()) as f32 / 255.0);
+        for (now, known) in mean.iter().zip(GPU_MEAN) {
+            assert!((now - known).abs() < 0.002, "GPU_MEAN should be {mean:?}");
         }
-        assert!(mean.iter().all(|&c| (0.0..=1.0).contains(&c)));
-        assert!(load_gpu_mosaics([40.4172, -3.7040]).is_none());
     }
 
     #[test]
     fn gpu_clean_z19_removes_dark_crown_under_hero_oak_and_keeps_clearing() {
-        let (mosaics, _) = load_gpu_mosaics(HOME).expect("gpu mosaics");
-        let z19_clean = &mosaics[0];
-        let raw_img = image::load_from_memory_with_format(LEVELS[0].3, image::ImageFormat::Jpeg)
-            .expect("raw z19")
-            .into_rgb8();
+        let z19_clean = &gpu_mosaics(HOME).expect("gpu mosaics")[0];
+        let clean_img = pixels(gpu_jpegs()[0]);
+        let raw_img = pixels(LEVELS[0].3);
         let lum = |rgb: &[u8], w: u32, x: usize, y: usize| -> f64 {
             let i = (y * w as usize + x) * 3;
             0.299 * f64::from(rgb[i])
@@ -476,7 +457,7 @@ mod tests {
         // Under hero oak 1 (-10, 11): raw has a dark green crown; clean is bright soil.
         let (hx, hy) = to_px(-10.0, 11.0);
         let raw_lum = lum(raw_img.as_raw(), z19_clean.width, hx, hy);
-        let clean_lum = lum(&z19_clean.rgb, z19_clean.width, hx, hy);
+        let clean_lum = lum(clean_img.as_raw(), z19_clean.width, hx, hy);
         assert!(
             clean_lum > raw_lum + 35.0,
             "hero 1 should be brightened from crown ({raw_lum:.1}) to soil ({clean_lum:.1})"
@@ -484,7 +465,7 @@ mod tests {
         // At HOME clearing (0, 0): unchanged except JPEG re-encoding tolerance.
         let (cx, cy) = to_px(0.0, 0.0);
         let raw_c = lum(raw_img.as_raw(), z19_clean.width, cx, cy);
-        let clean_c = lum(&z19_clean.rgb, z19_clean.width, cx, cy);
+        let clean_c = lum(clean_img.as_raw(), z19_clean.width, cx, cy);
         assert!(
             (raw_c - clean_c).abs() < 6.0,
             "clearing should stay intact ({raw_c:.1} vs {clean_c:.1})"

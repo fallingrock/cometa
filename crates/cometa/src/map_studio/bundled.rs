@@ -76,9 +76,12 @@ mod tests {
     #[test]
     fn native_sheet_covers_the_example_inside_its_nine_by_nine_tiles() {
         assert_eq!(
-            image::ImageReader::with_format(std::io::Cursor::new(photos()[0].3), image::ImageFormat::Jpeg)
-                .into_dimensions()
-                .unwrap(),
+            image::ImageReader::with_format(
+                std::io::Cursor::new(photos()[0].3),
+                image::ImageFormat::Jpeg
+            )
+            .into_dimensions()
+            .unwrap(),
             (9 * 256, 9 * 256)
         );
         assert_eq!(

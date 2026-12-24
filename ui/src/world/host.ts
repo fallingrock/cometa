@@ -14,6 +14,9 @@ import type { Pose, Scene } from './types'
 /** How often the core hears that the page is drawing. */
 const REPORT_MS = 250
 const RETRY_MS = 10_000
+/** Without anyone to show it to, the world is let go: it takes 200 MB. */
+const UNUSED_MS = 30_000
+const RELEASED = 'released'
 
 const canvas = document.createElement('canvas')
 canvas.className = 'invisible block h-full w-full'
@@ -28,6 +31,7 @@ let loading = false
 /** Everyone showing the world. The last one has the canvas; the others, their copy. */
 const hosts: { box: HTMLElement; copy: HTMLCanvasElement }[] = []
 let frame = 0
+let unused = 0
 
 let older: { pose: Pose; at: number } | null = null
 let newer: { pose: Pose; at: number } | null = null
@@ -104,7 +108,7 @@ async function prepare(scene: Scene) {
 canvas.addEventListener('webglcontextlost', (event) => {
   // Asks the browser to give the context back.
   event.preventDefault()
-  fail('context lost', false)
+  if (failed !== RELEASED) fail('context lost', false)
 })
 canvas.addEventListener('webglcontextrestored', () => {
   failed = ''
@@ -213,6 +217,17 @@ function settle() {
   lastTick = 0
 }
 
+/** Losing the context frees its pictures. It comes back empty, for the next time. */
+function release() {
+  const context = gl?.getExtension('WEBGL_lose_context')
+  if (!context) return
+  failed = RELEASED
+  renderer = null
+  reveal(false)
+  context.loseContext()
+  setTimeout(() => context.restoreContext(), 1000)
+}
+
 /** Shows the world inside `box` until the function it returns is called. */
 export function show(box: HTMLElement) {
   const copy = document.createElement('canvas')
@@ -220,6 +235,7 @@ export function show(box: HTMLElement) {
   copy.setAttribute('aria-hidden', 'true')
   const host = { box, copy }
   hosts.push(host)
+  clearTimeout(unused)
   settle()
   if (!frame) frame = requestAnimationFrame(tick)
   return () => {
@@ -229,5 +245,6 @@ export function show(box: HTMLElement) {
     if (hosts.length) return
     cancelAnimationFrame(frame)
     frame = 0
+    unused = setTimeout(release, UNUSED_MS)
   }
 }

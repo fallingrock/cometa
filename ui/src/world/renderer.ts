@@ -112,6 +112,7 @@ export function createRenderer(gl: Gl, assets: Assets) {
   assets.photos.forEach((photo, level) => {
     texture(gl, 1 + level, gl.LINEAR_MIPMAP_LINEAR)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, photo.image)
+    photo.image.close()
     gl.generateMipmap(gl.TEXTURE_2D)
     if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8)
   })
