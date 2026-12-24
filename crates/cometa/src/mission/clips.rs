@@ -2,12 +2,14 @@
 //! by a recording's metadata are never opened.
 use super::{entries, local_time, Mission, Sample, SourceFile};
 use cometa_core::mp4_reader::{indexed_video_pts_s, probe_duration_s, MAX_TIMELINE_ROWS};
+use cometa_core::{sync::lock, update::hex};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 // The recorder stores whole milliseconds. Allow half a tick for rounding
@@ -108,7 +110,7 @@ fn read_rows<'a>(
         match n {
             Ok(0) => {
                 if let (Some(out), Some(digest)) = (snapshot.take(), hash.take()) {
-                    *out = SourceFile::recorded(&path, len, format!("{:x}", digest.finalize()));
+                    *out = SourceFile::recorded(&path, len, hex(digest.finalize()));
                 }
                 return None;
             }
@@ -170,13 +172,27 @@ impl Owner {
         entry.ok()
     }
 
+    /// Reads the whole recording, so the answer is kept until the file changes.
     fn scan(folder: &Path) -> Self {
+        static SEEN: Mutex<BTreeMap<PathBuf, (TrackStamp, Owner)>> = Mutex::new(BTreeMap::new());
+        let path = folder.join("timeline.jsonl");
+        let before = TrackStamp::read(&path).ok();
+        if let Some((seen, owner)) = lock(&SEEN).get(&path) {
+            if Some(seen) == before.as_ref() {
+                return owner.clone();
+            }
+        }
         let mut owner = Self::Unknown;
         for entry in rows(folder) {
             owner.observe(entry);
             if owner == Self::Unverified {
                 break;
             }
+        }
+        // Unverified can be a single failed read, so that one is always asked again.
+        let same = |s: &TrackStamp| TrackStamp::read(&path).is_ok_and(|now| now == *s);
+        if let Some(stamp) = before.filter(|s| owner != Self::Unverified && same(s)) {
+            lock(&SEEN).insert(path, (stamp, owner.clone()));
         }
         owner
     }
@@ -932,6 +948,26 @@ mod tests {
         solo.attach(root);
         assert!(solo.clip_at(0., false).is_some());
         assert!(solo.videos[0].partial);
+    }
+
+    #[test]
+    fn an_owner_that_could_not_be_verified_is_asked_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("timeline.jsonl");
+        let write = |text: &str| {
+            fs::write(&path, text).unwrap();
+            let file = fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH).unwrap();
+            TrackStamp::read(&path).unwrap()
+        };
+        let good: String = (1000..1500)
+            .map(|t| format!("{{\"pts_ms\":{t},\"journal_id\":\"flight-A\"}}\n"))
+            .collect();
+        // One bad row where the stamp does not look: for it, the file is the same.
+        let stamp = write(&good.replacen(":1120", ":x120", 1));
+        assert!(Owner::scan(tmp.path()) == Owner::Unverified);
+        assert!(write(&good) == stamp);
+        assert!(matches!(Owner::scan(tmp.path()), Owner::Journal { id, .. } if id == "flight-A"));
     }
 
     #[test]
