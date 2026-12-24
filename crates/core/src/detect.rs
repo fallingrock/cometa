@@ -1693,11 +1693,14 @@ impl DetectionWorker {
             }
             confirmed = cf;
         }
-        *crate::sync::lock(&self.latest) = Some(Latest {
+        let mut latest = crate::sync::lock(&self.latest);
+        let fps = latest.as_ref().map_or(0.0, |l| l.fps);
+        *latest = Some(Latest {
             boxes: boxes.clone(),
             ts: now,
-            fps: 0.0,
+            fps,
         });
+        drop(latest);
         *crate::sync::lock(&self.latest_result) = Some(DetectionResult {
             sampled_at: metadata.captured_at,
             seq,

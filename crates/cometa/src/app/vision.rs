@@ -409,9 +409,18 @@ pub(crate) mod tests {
         let service = Arc::new(DetectionService::new(provider, vec![Arc::new(Fake)]));
         service.apply(true, 0.25);
         let until = Instant::now() + Duration::from_secs(3);
-        while service.latest_result().is_none() && Instant::now() < until {
+        // Wait for the steady state: rate measured and the person confirmed (3 of 5
+        // frames). Neither field changes afterwards, so slow runners see the same shape.
+        let steady = || {
+            service.latest().2 > 0.0
+                && service
+                    .latest_result()
+                    .is_some_and(|r| !r.confirmed.is_empty())
+        };
+        while !steady() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
+        app.last_frame_at = Some(Instant::now());
         app.detection = Some(service);
     }
 

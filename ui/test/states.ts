@@ -2317,8 +2317,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "y": 0,
         "w": 0,
         "h": 0,
-        "label": "Guía: Copas",
-        "tone": "ok"
+        "label": "+ persona 0 %",
+        "tone": "danger"
       }
     ],
     [
@@ -2327,8 +2327,8 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "y": 0,
         "w": 0,
         "h": 0,
-        "label": "persona 0 %",
-        "tone": "danger"
+        "label": "Guía: Copas",
+        "tone": "ok"
       }
     ]
   ],
@@ -12424,14 +12424,14 @@ export const states: { [K in keyof Slices]: Slices[K][] } = {
         "id": "yolo0n-coco",
         "name": "YOLO0n · RGB"
       },
-      "rate": null,
+      "rate": 0,
       "late": 0,
       "seen": [
         {
           "label": "persona",
           "count": 0,
           "conf": 0,
-          "sure": false,
+          "sure": true,
           "tone": "danger"
         }
       ],
