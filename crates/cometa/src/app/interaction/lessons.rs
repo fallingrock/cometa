@@ -188,6 +188,37 @@ fn overlay_accepts_only_recent_detections_at_the_displayed_resolution() {
 }
 
 #[test]
+fn boxes_do_not_flicker_when_the_model_misses_one_picture() {
+    use cometa_core::{detect::DetectMode, settings::Performance};
+    let start = Instant::now();
+    let looks = |performance: Performance| performance.vision_hz(DetectMode::Census);
+    for looks in [looks(Performance::Max), looks(Performance::Balanced)] {
+        let look = |n: u32| start + Duration::from_secs_f64(f64::from(n) / looks);
+        let picture =
+            |n: u32, boxes: &[cometa_core::encounters::Box]| cometa_core::detect::DetectionResult {
+                sampled_at: look(n),
+                seq: u64::from(n),
+                boxes: boxes.to_vec(),
+                confirmed: Default::default(),
+                ts: 1.,
+                ips: 1.,
+                rgb: Arc::default(),
+                w: 16,
+                h: 12,
+            };
+        let tree = [[0., 0., 4., 4., 0.9, 0.]];
+        let mut held = None;
+        let mut shown = |result, now| CometaApp::hold(&mut held, result, looks, now).is_some();
+        assert!(shown(picture(0, &tree), look(0)));
+        // Missed once, and the next look takes a quarter of a second to answer.
+        let late = look(2) + Duration::from_millis(250);
+        assert!(shown(picture(1, &[]), late), "{looks} looks a second");
+        // Gone for good: they do not stay a second over an empty picture.
+        assert!(!shown(picture(4, &[]), start + Duration::from_secs(1)));
+    }
+}
+
+#[test]
 fn observation_without_a_model_says_so_and_starts_nothing() {
     let mut app = isolated_app();
     app.library.catalog = Arc::new(cometa_core::detect::Catalog {

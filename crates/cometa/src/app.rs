@@ -236,6 +236,14 @@ type HoldState = (
     (u32, u32),
 );
 
+/// Boxes, which of them are confirmed, and the size of their picture.
+type HeldBoxes = (
+    Vec<cometa_core::encounters::Box>,
+    std::collections::BTreeSet<usize>,
+    u32,
+    u32,
+);
+
 /// A queued HEVC chunk can contain several frames. These independent session
 /// counters must not be added into a single loss total.
 pub(crate) struct HevcCounters {
@@ -4109,25 +4117,36 @@ impl CometaApp {
             .filter(|sample| Self::detection_fits(sample, size, Instant::now()))
     }
 
-    /// Boxes to draw now, and the size of their picture. The last ones stay for
-    /// half a second so they do not flicker when the model misses a frame.
-    fn held_detections(
-        &self,
-    ) -> Option<(
-        Vec<cometa_core::encounters::Box>,
-        std::collections::BTreeSet<usize>,
-        u32,
-        u32,
-    )> {
-        let fresh = self.current_detection()?;
+    /// Boxes to draw now, and the size of their picture.
+    fn held_detections(&self) -> Option<HeldBoxes> {
+        let looks = self
+            .settings
+            .performance
+            .vision_hz(self.settings.detect_mode);
+        Self::hold(
+            &mut lock(&self.hold_state),
+            self.current_detection()?,
+            looks,
+            Instant::now(),
+        )
+    }
+
+    /// The last boxes stay for two looks, and the time the second one takes to answer: they
+    /// do not flicker when the model misses a frame.
+    fn hold(
+        held: &mut Option<HoldState>,
+        fresh: cometa_core::detect::DetectionResult,
+        looks: f64,
+        now: Instant,
+    ) -> Option<HeldBoxes> {
         let size = (fresh.w, fresh.h);
-        let mut held = lock(&self.hold_state);
         if !fresh.boxes.is_empty() {
             *held = Some((fresh.boxes, fresh.confirmed, fresh.sampled_at, size));
         }
+        let stay = Duration::from_secs_f64(2. / looks + 0.3);
         let (boxes, confirmed, ..) = held
             .as_ref()
-            .filter(|(_, _, at, of)| *of == size && at.elapsed() <= Duration::from_millis(500))?;
+            .filter(|(_, _, at, of)| *of == size && now.duration_since(*at) <= stay)?;
         Some((boxes.clone(), confirmed.clone(), size.0, size.1))
     }
 
