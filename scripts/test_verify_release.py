@@ -723,6 +723,15 @@ class PinTests(unittest.TestCase):
             text = (self.repo / ".github" / "workflows" / f"{name}.yml").read_text(encoding="utf-8")
             self.assertNotIn("toolchain: stable", text, name)
 
+    def test_ci_matrix_covers_every_screen_size(self):
+        import re
+
+        script = (self.repo / "ui" / "scripts" / "screens.mjs").read_text(encoding="utf-8")
+        workflow = (self.repo / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        sizes = re.findall(r"\d+x\d+", re.search(r"const SIZES = \[(.*?)\]", script).group(1))
+        matrix = re.search(r"size: \[(.*?)\]", workflow).group(1).split(", ")
+        self.assertEqual(matrix, sizes)
+
     def test_windows_ffmpeg_pin_is_the_same_everywhere_and_not_a_daily_build(self):
         import re
 
