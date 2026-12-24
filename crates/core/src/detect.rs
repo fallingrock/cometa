@@ -377,6 +377,58 @@ pub fn model_path() -> PathBuf {
     model_path_for(FaunaModel::Own)
 }
 
+/// What each output pixel takes from the input with a triangle filter: the first pixel and the weights.
+fn triangle(from: u32, to: u32) -> impl Iterator<Item = (usize, Vec<f32>)> {
+    let ratio = from as f32 / to as f32;
+    let reach = ratio.max(1.);
+    (0..to).map(move |at| {
+        let center = (at as f32 + 0.5) * ratio;
+        let left = ((center - reach).floor() as i64).clamp(0, i64::from(from) - 1);
+        let right = ((center + reach).ceil() as i64).clamp(left + 1, i64::from(from));
+        let weight = |i| (1. - ((i as f32 - (center - 0.5)) / reach).abs()).max(0.);
+        let sum: f32 = (left..right).map(weight).sum();
+        (
+            left as usize,
+            (left..right).map(|i| weight(i) / sum).collect(),
+        )
+    })
+}
+
+/// The frame at `nw`×`nh` in the middle of a `size`×`size` canvas, CHW from 0 to 1.
+/// The numbers of `image::imageops::resize`, by rows so the CPU can vectorize them: ten times faster.
+/// Without enough pixels, the frame is black.
+fn tensor(rgb: &[u8], (w, h): (u32, u32), (nw, nh): (u32, u32), size: u32) -> Vec<f32> {
+    let (plane, stride) = ((size * size) as usize, w as usize * 3);
+    if stride == 0 || h == 0 || rgb.len() < stride * h as usize {
+        return tensor(&[0; 3], (1, 1), (nw, nh), size);
+    }
+    let corner = ((size - nh) / 2 * size + (size - nw) / 2) as usize;
+    let mut out = vec![114.0f32 / 255.0; plane * 3];
+    let columns: Vec<_> = triangle(w, nw).collect();
+    let mut line = vec![0f32; stride];
+    for (y, (top, rows)) in triangle(h, nh).enumerate() {
+        let start = corner + y * size as usize;
+        line.fill(0.);
+        for (row, weight) in rgb[top * stride..].chunks_exact(stride).zip(rows) {
+            for (sum, v) in line.iter_mut().zip(row) {
+                *sum += f32::from(*v) * weight;
+            }
+        }
+        for (x, (left, weights)) in columns.iter().enumerate() {
+            let mut sum = [0f32; 3];
+            for (px, weight) in line[left * 3..].as_chunks::<3>().0.iter().zip(weights) {
+                for c in 0..3 {
+                    sum[c] += px[c] * weight;
+                }
+            }
+            for c in 0..3 {
+                out[c * plane + start + x] = sum[c].round() / 255.0;
+            }
+        }
+    }
+    out
+}
+
 /// Frame RGB uint8 HxWx3 → tensor [1,3,size,size] float32 con letterbox 114.
 /// `size` es la entrada que declara el modelo (imgsz del manifest).
 /// Devuelve (datos CHW, ratio, dw, dh).
@@ -385,38 +437,8 @@ pub fn preprocess_sized(rgb: &[u8], w: u32, h: u32, size: u32) -> (Vec<f32>, f64
     let r = (size as f64 / h as f64).min(size as f64 / w as f64);
     let nw = ((w as f64 * r).round() as u32).max(1);
     let nh = ((h as f64 * r).round() as u32).max(1);
-    let dw = ((size - nw) / 2) as i32;
-    let dh = ((size - nh) / 2) as i32;
-    let resized = if w == 0 || h == 0 {
-        image::RgbImage::new(1, 1)
-    } else {
-        // Borrow the pixels: copying a full frame per model per cycle is 6 MB at 1080p.
-        match image::ImageBuffer::<image::Rgb<u8>, &[u8]>::from_raw(w, h, rgb) {
-            Some(img) => {
-                image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle)
-            }
-            None => image::imageops::resize(
-                &image::RgbImage::new(w, h),
-                nw,
-                nh,
-                image::imageops::FilterType::Triangle,
-            ),
-        }
-    };
-    // Canvas 114 con el frame centrado; CHW float32 /255.
-    let mut out = vec![114.0f32 / 255.0; (size * size * 3) as usize];
-    for y in 0..nh {
-        for x in 0..nw {
-            let px = resized.get_pixel(x, y);
-            for (c, &v) in px.0.iter().enumerate() {
-                let dst = (c * (size * size) as usize)
-                    + ((dh + y as i32) as usize * size as usize)
-                    + (dw + x as i32) as usize;
-                out[dst] = v as f32 / 255.0;
-            }
-        }
-    }
-    (out, r, dw, dh)
+    let (dw, dh) = (((size - nw) / 2) as i32, ((size - nh) / 2) as i32);
+    (tensor(rgb, (w, h), (nw, nh), size), r, dw, dh)
 }
 
 /// Igual que `preprocess_sized` pero estirando el frame a size×size sin letterbox.
@@ -425,27 +447,8 @@ pub fn preprocess_sized(rgb: &[u8], w: u32, h: u32, size: u32) -> (Vec<f32>, f64
 /// los factores para volver del tensor al frame (x/sx, y/sy).
 pub fn preprocess_stretch_sized(rgb: &[u8], w: u32, h: u32, size: u32) -> (Vec<f32>, f64, f64) {
     let size = size.max(16);
-    let sx = size as f64 / w.max(1) as f64;
-    let sy = size as f64 / h.max(1) as f64;
-    let mut out = vec![0.0f32; (size * size * 3) as usize];
-    if w == 0 || h == 0 {
-        return (out, sx, sy);
-    }
-    let resized = match image::ImageBuffer::<image::Rgb<u8>, &[u8]>::from_raw(w, h, rgb) {
-        Some(img) => {
-            image::imageops::resize(&img, size, size, image::imageops::FilterType::Triangle)
-        }
-        None => image::imageops::resize(
-            &image::RgbImage::new(w, h),
-            size,
-            size,
-            image::imageops::FilterType::Triangle,
-        ),
-    };
-    for (i, v) in resized.into_raw().into_iter().enumerate() {
-        out[(i % 3) * (size * size) as usize + i / 3] = v as f32 / 255.0;
-    }
-    (out, sx, sy)
+    let (sx, sy) = (size as f64 / w.max(1) as f64, size as f64 / h.max(1) as f64);
+    (tensor(rgb, (w, h), (size, size), size), sx, sy)
 }
 
 /// output0 [1,300,6] (x1,y1,x2,y2,conf,clase; sin NMS) → cajas en el frame original, recortadas.
@@ -1843,12 +1846,14 @@ mod tests {
                 }
             }
         }
-        // A buffer shorter than w*h*3 still degrades to a blank image instead of panicking.
-        assert_eq!(preprocess_sized(&rgb[..10], w, h, 64).0.len(), 64 * 64 * 3);
-        assert_eq!(
-            preprocess_stretch_sized(&rgb[..10], w, h, 32).0.len(),
-            32 * 32 * 3
-        );
+        // Too few bytes, or no width or height, is a black image and never a panic.
+        for (w, h) in [(w, h), (0, h), (w, 0), (0, 0)] {
+            let (x, _, _, _) = preprocess_sized(&rgb[..10], w, h, 64);
+            assert_eq!(x.len(), 64 * 64 * 3);
+            assert!(x.iter().all(|v| [0., 114. / 255.].contains(v)) && x.contains(&0.));
+            let (x, _, _) = preprocess_stretch_sized(&rgb[..10], w, h, 32);
+            assert_eq!(x, vec![0.; 32 * 32 * 3]);
+        }
     }
 
     #[test]
