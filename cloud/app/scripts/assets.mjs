@@ -48,7 +48,7 @@ writeFileSync(
     "  X-Content-Type-Options: nosniff",
     "  X-Frame-Options: DENY",
     "  Referrer-Policy: no-referrer",
-    "  Cache-Control: no-store",
+    "  Cache-Control: no-cache",
     "",
   ].join("\n"),
 );
